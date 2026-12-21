@@ -158,7 +158,11 @@ class NotebookFile(private val notes: NotesRepository, private val workFolder: F
                     // When it was open last and on which page is a matter of this device.
                     notes.adopt(theirs.placedLike(place).copy(openedAt = mine.openedAt, lastPageId = lastPageId, shared = theirs.shared + theirs.changedAt), folder)
                 }
-                Change.Both -> notes.adopt(separate(theirs, folder).placedLike(mine ?: theirs.placedBy(notebook)), folder)
+                Change.Both -> if (mine != null) {
+                    val copy = separate(theirs, folder).placedLike(mine)
+                    notes.adopt(copy, folder)
+                    putBehind(mine, copy)
+                }
             }
         }
         // Notebooks and sections without lessons are only in a file when they were meant to be, in a backup.
@@ -173,6 +177,12 @@ class NotebookFile(private val notes: NotesRepository, private val workFolder: F
         withContext(Dispatchers.IO) { workFolder.deleteRecursively() }
         val shown = incoming.items.firstOrNull()?.let { notes.lesson(it.lesson.id)?.notebookId }
         return shown ?: incoming.notebooks.firstNotNullOfOrNull { notes.library.value.like(it)?.id }
+    }
+
+    private fun putBehind(lesson: Lesson, copy: Lesson) {
+        val group = notes.library.value.groupsIn(lesson.notebookId).firstOrNull { group -> group.lessons.any { it.id == lesson.id } } ?: return
+        val next = group.lessons.filter { it.id != copy.id }.run { getOrNull(indexOfFirst { it.id == lesson.id } + 1) }
+        notes.fileLessons(listOf(copy.id), lesson.notebookId, group.section?.id, before = next?.id)
     }
 
     /** A lesson from a file with its place on this device. The place is made if there is none yet. */
