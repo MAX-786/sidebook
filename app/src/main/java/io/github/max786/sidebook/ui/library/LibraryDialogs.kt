@@ -31,6 +31,7 @@ import io.github.max786.sidebook.data.Cover
 import io.github.max786.sidebook.data.Lesson
 import io.github.max786.sidebook.data.Library
 import io.github.max786.sidebook.data.Section
+import io.github.max786.sidebook.data.nextLessonName
 import io.github.max786.sidebook.ui.kit.ButtonKind
 import io.github.max786.sidebook.ui.kit.Icons
 import io.github.max786.sidebook.ui.kit.MenuItem
@@ -104,7 +105,7 @@ internal fun NewLessonDialog(
     val sections = library.notebook(notebookId)?.sections.orEmpty()
     var section by rememberSaveable { mutableStateOf(sectionId) }
     // Many courses count their lessons through. The next number is a guess that is easy to change.
-    var text by rememberSaveable { mutableStateOf("Lesson ${library.lessons.count { it.notebookId == notebookId } + 1}") }
+    var text by rememberSaveable { mutableStateOf(library.nextLessonName(notebookId)) }
     val save = { if (text.isNotBlank()) onSave(text.trim(), section) }
     SbDialog(
         title = "New lesson",

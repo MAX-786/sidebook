@@ -2,6 +2,7 @@ package io.github.max786.sidebook
 
 import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
 import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -9,9 +10,14 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.core.content.IntentCompat
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
+import androidx.lifecycle.Lifecycle
+import io.github.max786.sidebook.capture.AppPlace
+import io.github.max786.sidebook.capture.CaptureActivity
+import io.github.max786.sidebook.capture.CaptureService
 import io.github.max786.sidebook.capture.CaptureTarget
 import io.github.max786.sidebook.ui.AppHost
 import io.github.max786.sidebook.ui.Arrival
+import io.github.max786.sidebook.ui.ClipDestination
 import io.github.max786.sidebook.ui.LessonDestination
 import io.github.max786.sidebook.ui.SidebookRoot
 import kotlinx.coroutines.channels.Channel
@@ -42,30 +48,63 @@ class MainActivity : ComponentActivity(), AppHost {
             else -> null
         }
         when {
-            lessonId != null -> arrivals.trySend(
-                Arrival.Place(LessonDestination(lessonId, intent.getStringExtra(EXTRA_PAGE), write = true, fromCapture = true)),
-            )
+            lessonId != null -> {
+                val pageId = intent.getStringExtra(EXTRA_PAGE)
+                val clipId = intent.getStringExtra(EXTRA_CLIP)
+                val places = listOfNotNull(
+                    LessonDestination(lessonId, pageId, write = true, fromCapture = true),
+                    if (pageId != null && clipId != null) ClipDestination(lessonId, pageId, clipId, fromCapture = true) else null,
+                )
+                arrivals.trySend(Arrival.Places(places, intent.getStringExtra(EXTRA_WORDS)))
+                CaptureService.clearOffer(this)
+            }
             file != null -> arrivals.trySend(Arrival.Document(file))
         }
     }
 
-    override fun startCapture(target: CaptureTarget) = Unit
+    override fun onStart() {
+        super.onStart()
+        tellPlace()
+    }
 
-    override fun stopCapture() = Unit
+    override fun onStop() {
+        graph.capture.appIs(AppPlace.Hidden)
+        super.onStop()
+    }
+
+    override fun onMultiWindowModeChanged(isInMultiWindowMode: Boolean, newConfig: Configuration) {
+        super.onMultiWindowModeChanged(isInMultiWindowMode, newConfig)
+        if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) tellPlace()
+    }
+
+    private fun tellPlace() = graph.capture.appIs(if (isInMultiWindowMode) AppPlace.BesideOthers else AppPlace.InFront)
+
+    override fun startCapture(target: CaptureTarget) = startActivity(CaptureActivity.start(this, target, fromApp = true))
+
+    override fun stopCapture() = graph.capture.stop()
 
     override fun returnToVideo() {
-        moveTaskToBack(true)
+        if (!isInMultiWindowMode) moveTaskToBack(true)
+        graph.capture.resumeVideo()
     }
 
     companion object {
         private const val EXTRA_LESSON = "lesson"
         private const val EXTRA_PAGE = "page"
+        private const val EXTRA_CLIP = "clip"
+        private const val EXTRA_WORDS = "words"
 
-        /** Opens a page that was just captured, ready to write on. */
-        fun openPage(context: Context, lessonId: String, pageId: String): Intent =
+        /** Opens a page that was just captured, ready to write on. [words] are shown to the user there. */
+        fun openPage(context: Context, lessonId: String, pageId: String, clipId: String? = null, words: String? = null): Intent =
             Intent(context, MainActivity::class.java)
                 .putExtra(EXTRA_LESSON, lessonId)
                 .putExtra(EXTRA_PAGE, pageId)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_NO_ANIMATION)
+                .putExtra(EXTRA_CLIP, clipId)
+                .putExtra(EXTRA_WORDS, words)
+                .addFlags(
+                    // The last one tells the video app that the user did not leave it, so it stays full size.
+                    Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                        Intent.FLAG_ACTIVITY_NO_ANIMATION or Intent.FLAG_ACTIVITY_NO_USER_ACTION,
+                )
     }
 }

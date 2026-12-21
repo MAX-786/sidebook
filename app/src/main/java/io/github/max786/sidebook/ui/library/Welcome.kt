@@ -130,7 +130,8 @@ private fun DrawScope.drawLesson(frame: Rect, radius: Float) {
     note(10, 0.62f, 1f, Mint)
 }
 
-private fun DrawScope.drawVideo(tab: Boolean, touched: Boolean) {
+/** The same lesson on a screen, with the tab at its edge. */
+internal fun DrawScope.drawVideo(tab: Boolean, touched: Boolean) {
     val radius = size.width * 0.035f
     val frame = Rect(0f, 0f, size.width, size.height)
     drawLesson(frame, radius)

@@ -2,4 +2,6 @@
 <resources>
     <string name="app_name">Sidebook</string>
     <string name="media_watch">Find my place in the video</string>
+    <string name="capture_tile">Video notes</string>
+    <string name="share_target">Take notes</string>
 </resources>

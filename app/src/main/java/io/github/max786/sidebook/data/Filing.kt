@@ -24,6 +24,12 @@ internal fun Library.positionsFor(ids: List<String>, notebookId: String, section
 /** The section a new lesson goes into when nobody chooses one. */
 fun Notebook.sectionForNew(): Section? = section(currentSectionId)
 
+/** "Lesson 4" for the fourth lesson, or the next number that is free. */
+fun Library.nextLessonName(notebookId: String): String {
+    val taken = lessons.filter { it.notebookId == notebookId }.mapTo(HashSet()) { it.title }
+    return generateSequence(taken.size + 1) { it + 1 }.map { "Lesson $it" }.first { it !in taken }
+}
+
 /** For example "Unit 2 in Piano". */
 fun Library.placeOf(lesson: Lesson): String {
     val notebook = notebook(lesson.notebookId) ?: return ""

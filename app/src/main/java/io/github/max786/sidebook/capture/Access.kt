@@ -15,6 +15,13 @@ object Access {
     fun tabSettings(context: Context): Intent =
         Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}"))
 
+    /** The page of this app, where Android hides the permission to change "restricted settings". */
+    fun appSettings(context: Context): Intent =
+        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}"))
+
+    /** Android may block both switches for apps that do not come from a store, until the user allows it. */
+    val canBeRestricted: Boolean get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+
     fun canFindVideo(context: Context): Boolean =
         context.getSystemService(NotificationManager::class.java).isNotificationListenerAccessGranted(watcher(context))
 

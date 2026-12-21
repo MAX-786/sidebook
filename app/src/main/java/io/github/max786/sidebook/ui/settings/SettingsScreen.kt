@@ -1,8 +1,5 @@
 package io.github.max786.sidebook.ui.settings
 
-import android.content.ActivityNotFoundException
-import android.content.Context
-import android.content.Intent
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -30,6 +27,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -57,7 +55,6 @@ import io.github.max786.sidebook.graph
 import io.github.max786.sidebook.ink.PageGeometry
 import io.github.max786.sidebook.ui.kit.ButtonKind
 import io.github.max786.sidebook.ui.kit.Icons
-import io.github.max786.sidebook.ui.kit.LocalNotices
 import io.github.max786.sidebook.ui.kit.SbButton
 import io.github.max786.sidebook.ui.kit.SbIconButton
 import io.github.max786.sidebook.ui.kit.SbSlider
@@ -65,11 +62,14 @@ import io.github.max786.sidebook.ui.kit.Segmented
 import io.github.max786.sidebook.ui.kit.SwitchRow
 import io.github.max786.sidebook.ui.kit.pressable
 import io.github.max786.sidebook.ui.lesson.PaperPicker
+import io.github.max786.sidebook.ui.overlay.AccessSwitch
+import io.github.max786.sidebook.ui.overlay.AskForAccess
+import io.github.max786.sidebook.ui.overlay.openSettings
 import io.github.max786.sidebook.ui.theme.Theme
 import io.github.max786.sidebook.ui.theme.Type
 
 @Composable
-fun SettingsScreen(onBack: () -> Unit, onImport: () -> Unit, onBackup: () -> Unit) {
+fun SettingsScreen(onBack: () -> Unit, onLicences: () -> Unit, onImport: () -> Unit, onBackup: () -> Unit) {
     val context = LocalContext.current
     val store = context.graph.settings
     val settings by store.state.collectAsStateWithLifecycle()
@@ -109,6 +109,10 @@ fun SettingsScreen(onBack: () -> Unit, onImport: () -> Unit, onBackup: () -> Uni
                 SwitchRow(
                     "Pause the video while I write", settings.pauseVideo, { on -> set { it.copy(pauseVideo = on) } },
                     detail = "It plays on when you tap Done",
+                )
+                SwitchRow(
+                    "A lesson for every video", settings.lessonPerVideo, { on -> set { it.copy(lessonPerVideo = on) } },
+                    detail = "When the next video of a playlist starts, its notes go to a lesson of their own",
                 )
                 SwitchRow("Record clips with sound", settings.clipSound, { on -> set { it.copy(clipSound = on) } })
                 Choice("Longest clip") {
@@ -150,7 +154,10 @@ fun SettingsScreen(onBack: () -> Unit, onImport: () -> Unit, onBackup: () -> Uni
                     SbButton("Open a file", onImport, kind = ButtonKind.Quiet, icon = Icons.Import)
                 }
             }
-            Text("Sidebook ${BuildConfig.VERSION_NAME}, free and open source", style = Type.meta, color = colors.inkSoft)
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("Sidebook ${BuildConfig.VERSION_NAME}, free and open source", style = Type.meta, color = colors.inkSoft)
+                SbButton("Licences", onLicences, kind = ButtonKind.Quiet, modifier = Modifier.padding(top = 10.dp))
+            }
         }
     }
 }
@@ -245,21 +252,23 @@ private fun AccessSection() {
         canShowTab = Access.canShowTab(context)
         canFindVideo = Access.canFindVideo(context)
     }
-    val notices = LocalNotices.current
-    fun open(intent: Intent) {
-        if (!context.openSettings(intent)) notices.show("Open Android's settings and look for Sidebook under apps")
+    var asksFor by rememberSaveable { mutableStateOf<AccessSwitch?>(null) }
+    asksFor?.let { switch -> AskForAccess(switch) { asksFor = null } }
+    fun change(switch: AccessSwitch) {
+        // What is on already needs no explanation, only the way to turn it off.
+        if (switch.isOn(context)) context.openSettings(switch.page(context)) else asksFor = switch
     }
     Section("Permissions") {
         AccessRow(
             "Show the tab over other apps",
             "Needed to capture while a video plays",
             canShowTab,
-        ) { open(Access.tabSettings(context)) }
+        ) { change(AccessSwitch.Tab) }
         AccessRow(
             "Find my place in the video",
             "Names lessons after the video, notes the time on each page, and pauses and resumes. Android calls this notification access. Sidebook does not read notifications.",
             canFindVideo,
-        ) { open(Access.videoSettings(context)) }
+        ) { change(AccessSwitch.Video) }
     }
 }
 
@@ -272,12 +281,4 @@ private fun AccessRow(title: String, detail: String, allowed: Boolean, onOpen: (
         }
         SbButton(if (allowed) "Allowed" else "Allow", onOpen, kind = if (allowed) ButtonKind.Quiet else ButtonKind.Primary)
     }
-}
-
-/** Some makers leave a settings page out. Returns false then. */
-fun Context.openSettings(intent: Intent): Boolean = try {
-    startActivity(intent)
-    true
-} catch (missing: ActivityNotFoundException) {
-    false
 }

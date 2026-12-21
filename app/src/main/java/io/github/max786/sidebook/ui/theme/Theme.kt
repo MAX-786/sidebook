@@ -130,20 +130,23 @@ fun SidebookTheme(colors: SidebookColors, content: @Composable () -> Unit) {
     }
 }
 
+/** Every role is set. Any that is left out would show up somewhere in Material's own violet. */
 private fun SidebookColors.toMaterial(): ColorScheme {
     val base = if (isDark) darkColorScheme() else lightColorScheme()
     return base.copy(
-        primary = ink,
-        onPrimary = sheet,
-        background = desk,
-        onBackground = ink,
-        surface = sheet,
-        onSurface = ink,
-        surfaceVariant = selected,
-        onSurfaceVariant = inkSoft,
-        outline = line,
-        outlineVariant = line,
-        error = signal,
-        onError = onSignal,
+        primary = ink, onPrimary = sheet, primaryContainer = selected, onPrimaryContainer = ink, inversePrimary = selected,
+        secondary = inkSoft, onSecondary = sheet, secondaryContainer = selected, onSecondaryContainer = ink,
+        tertiary = ink, onTertiary = sheet, tertiaryContainer = selected, onTertiaryContainer = ink,
+        background = desk, onBackground = ink,
+        surface = sheet, onSurface = ink, surfaceVariant = selected, onSurfaceVariant = inkSoft, surfaceTint = sheet,
+        surfaceDim = desk, surfaceBright = sheet,
+        surfaceContainerLowest = sheet, surfaceContainerLow = sheet, surfaceContainer = sheet,
+        surfaceContainerHigh = sheet, surfaceContainerHighest = selected,
+        inverseSurface = ink, inverseOnSurface = sheet,
+        outline = inkFaint, outlineVariant = line,
+        error = signal, onError = onSignal, errorContainer = selected, onErrorContainer = ink,
+        primaryFixed = selected, primaryFixedDim = selected, onPrimaryFixed = ink, onPrimaryFixedVariant = ink,
+        secondaryFixed = selected, secondaryFixedDim = selected, onSecondaryFixed = ink, onSecondaryFixedVariant = ink,
+        tertiaryFixed = selected, tertiaryFixedDim = selected, onTertiaryFixed = ink, onTertiaryFixedVariant = ink,
     )
 }

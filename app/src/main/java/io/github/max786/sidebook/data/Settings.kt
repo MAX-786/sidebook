@@ -24,8 +24,10 @@ data class Settings(
     val clipSeconds: Int = 60,
     /** The part of the screen chosen last, as fractions of its width and height. */
     val area: Area? = null,
-    /** New captures go into this lesson. */
+    /** The lesson that was captured into last. */
     val captureLessonId: String? = null,
+    /** Another video gets a lesson of its own. Works when the app may find the playing video. */
+    val lessonPerVideo: Boolean = true,
 
     // The tab at the edge of the screen
     val tabOpacity: Float = 0.38f,

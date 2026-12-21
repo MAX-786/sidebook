@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.pager.rememberPagerState
@@ -64,8 +65,11 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import io.github.max786.sidebook.capture.Access
 import io.github.max786.sidebook.capture.VideoLinks
 import io.github.max786.sidebook.data.Clip
 import io.github.max786.sidebook.data.Cover
@@ -81,10 +85,14 @@ import io.github.max786.sidebook.ui.kit.LocalNotices
 import io.github.max786.sidebook.ui.kit.SbButton
 import io.github.max786.sidebook.ui.kit.SbDialog
 import io.github.max786.sidebook.ui.kit.SbTextField
+import io.github.max786.sidebook.ui.kit.staysOn
+import io.github.max786.sidebook.ui.overlay.AccessSwitch
+import io.github.max786.sidebook.ui.overlay.AskForAccess
 import io.github.max786.sidebook.ui.theme.LocalReducedMotion
 import io.github.max786.sidebook.ui.theme.Theme
 import io.github.max786.sidebook.ui.theme.Type
 import io.github.max786.sidebook.ui.theme.color
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
@@ -97,6 +105,8 @@ fun LessonScreen(
     onBack: () -> Unit,
     onOpenClip: (PageRef, Clip) -> Unit,
     onShare: (lessonId: String) -> Unit,
+    onOpenLesson: (lessonId: String, pageId: String?) -> Unit,
+    onCapture: (lessonId: String) -> Unit,
     /** Set when the page was opened from the tab over a video. Done then goes back to the video. */
     onReturnToVideo: (() -> Unit)? = null,
 ) {
@@ -123,6 +133,7 @@ fun LessonScreen(
 
     var overview by rememberSaveable { mutableStateOf(false) }
     var renaming by rememberSaveable { mutableStateOf(false) }
+    var asksForVideo by rememberSaveable { mutableStateOf(false) }
     var chrome by rememberSaveable { mutableStateOf(true) }
     val viewport = remember { Viewport() }
     val focus = remember { FocusRequester() }
@@ -131,7 +142,7 @@ fun LessonScreen(
         val at = model.currentPageId
         val into = model.lessonOf(at)
         if (uri != null && at != null && into != null) scope.launch {
-            val file = graph.notes.newMediaFile(into.id, "webp")
+            val file = graph.notes.newMediaFile(into.id, "jpg")
             val size = graph.images.import(context, uri, file)
             if (size == null) notices.show("That picture could not be opened") else {
                 model.startWriting()
@@ -140,18 +151,32 @@ fun LessonScreen(
         }
     }
 
-    BackHandler(enabled = model.editing != null || model.selection != null || (model.writing && onReturnToVideo == null && !write)) {
+    // Whoever came from a video goes back to it. Otherwise back leaves the writing first.
+    BackHandler(enabled = model.editing != null || model.selection != null || onReturnToVideo != null || (model.writing && !write)) {
         when {
             model.editing != null -> model.finishText()
             model.selection != null -> model.clearSelection()
+            onReturnToVideo != null -> onReturnToVideo()
             else -> model.stopWriting()
         }
     }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { model.finishText() }
+
+    LaunchedEffect(onReturnToVideo != null) {
+        val shown = settings.hintsSeen.count { it.startsWith(VIDEO_HINT) }
+        if (onReturnToVideo == null || shown >= 3 || Access.canFindVideo(context)) return@LaunchedEffect
+        // First let the user see the page, and whatever else there is to say about it.
+        delay(4_000)
+        graph.settings.update { it.copy(hintsSeen = it.hintsSeen + "$VIDEO_HINT $shown") }
+        notices.show("Sidebook can add the time and the name of the video", "Allow", forMs = 12_000) { asksForVideo = true }
+    }
+    if (asksForVideo) AskForAccess(AccessSwitch.Video) { asksForVideo = false }
 
     BoxWithConstraints(
         Modifier
             .fillMaxSize()
             .background(colors.desk)
+            .staysOn()
             .ignoreHandWhilePenWrites()
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top)),
     ) {
@@ -208,7 +233,7 @@ fun LessonScreen(
         val openMoment: (PageRef) -> Unit = { ref ->
             val from = library.lesson(ref.lessonId)?.source
             if (!VideoLinks.open(context, from, ref.page.moment)) {
-                notices.show("There is no link to this video yet. In the video app, share it to Sidebook to add one.")
+                notices.show("There is no link to this video yet. In the video app, share it to Sidebook to add one.", forMs = 6_000)
             }
         }
         val actions = object : CanvasActions {
@@ -246,12 +271,11 @@ fun LessonScreen(
             onDuplicate = { model.currentPageId?.let(model::duplicatePage) },
             onDelete = {
                 val undo = model.currentPageId?.let(model::deletePage)
-                if (undo != null) notices.show("Page deleted", "Undo", undo)
+                if (undo != null) notices.show("Page deleted", "Undo", onAction = undo)
             },
             onOverview = { overview = true },
-            onOpenVideo = if (lesson?.source?.url != null) {
-                { VideoLinks.open(context, lesson.source, current?.page?.moment) }
-            } else null,
+            onOpenVideo = if (current != null && lesson?.source != null) ({ openMoment(current) }) else null,
+            onCapture = if (practising || width >= CaptureInBar) null else lesson?.let { { onCapture(it.id) } },
             onShare = lesson?.let { { onShare(it.id) } },
             onFingerDraws = { on -> graph.settings.update { it.copy(fingerDraws = on) } },
         )
@@ -301,6 +325,7 @@ fun LessonScreen(
                             onOpenMoment = { current?.let(openMoment) },
                             onFlag = { current?.let { model.toggleFlag(it.id) } },
                             onHideNotes = { model.notesHidden = !model.notesHidden },
+                            onCapture = if (practising || width < CaptureInBar) null else lesson?.let { { onCapture(it.id) } },
                             onWrite = model::startWriting,
                         ) { close -> PageMenu(current?.page, settings.drawWithFinger, writing = false, menuActions, close) }
                     }
@@ -365,6 +390,19 @@ fun LessonScreen(
                         )
                     }
                 }
+                // The notebook reads on like a book.
+                val next = remember(library, lesson?.id) {
+                    if (lesson == null || practising) null
+                    else library.lessonsIn(lesson.notebookId).let { all -> all.getOrNull(all.indexOfFirst { it.id == lesson.id } + 1) }
+                }
+                if (next != null) {
+                    Fade(
+                        atEnd && !model.writing && !pager.isScrollInProgress,
+                        modifier = Modifier.align(Alignment.TopCenter).offset { IntOffset(0, (area.center.y + 62.dp.toPx()).roundToInt()) },
+                    ) {
+                        SbButton("Next: ${next.title}", { onOpenLesson(next.id, next.pages.firstOrNull()?.id) }, Modifier.widthIn(max = 360.dp))
+                    }
+                }
                 if (toolsBelow) {
                     ToolGroup(
                         model, settings.pen, onPen,
@@ -401,6 +439,8 @@ fun LessonScreen(
 }
 
 private const val FINGER_HINT = "finger"
+private const val VIDEO_HINT = "find video"
+private val CaptureInBar = 600.dp
 
 @Composable
 fun RenameDialog(title: String, name: String, confirm: String = "Save", onDismiss: () -> Unit, onSave: (String) -> Unit) {

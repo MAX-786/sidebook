@@ -39,7 +39,7 @@ class Previews(
         memory[key]?.let { return it }
         return withContext(worker) {
             memory[key] ?: try {
-                val file = File(folder, "$key.webp")
+                val file = File(folder, "$key.jpg")
                 val bitmap = (if (file.exists()) BitmapFactory.decodeFile(file.path) else null)
                     ?: draw(lessonId, page).also { save(it, page, file) }
                 bitmap.asImageBitmap().also { memory.put(key, it) }
@@ -66,7 +66,7 @@ class Previews(
     private fun save(bitmap: Bitmap, page: Page, file: File) {
         folder.mkdirs()
         folder.listFiles { old -> old.name.startsWith(page.id) }?.forEach { it.delete() }
-        file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.WEBP_LOSSY, 88, it) }
+        file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, 90, it) }
     }
 
     private fun key(page: Page) = "${page.id}-${page.editedAt}"

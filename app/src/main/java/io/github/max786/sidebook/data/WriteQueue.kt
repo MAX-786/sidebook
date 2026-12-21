@@ -65,12 +65,14 @@ internal class WriteQueue(scope: CoroutineScope) {
             } ?: break
             try {
                 task()
+                // Or an older version that failed before would later replace this one.
+                retry.remove(key)
             } catch (failure: IOException) {
                 Log.e("Sidebook", "Could not write $key", failure)
                 retry[key] = task
             }
         }
-        // Keep what could not be written. A newer write under the same key wins.
+        // Keep what could not be written, unless something newer is waiting under the same key.
         synchronized(tasks) { retry.forEach { (key, task) -> tasks.putIfAbsent(key, task) } }
         failed.value = retry.isNotEmpty()
     }

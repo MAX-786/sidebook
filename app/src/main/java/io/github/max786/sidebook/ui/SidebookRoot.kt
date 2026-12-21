@@ -30,6 +30,8 @@ import androidx.compose.runtime.toMutableStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
 import androidx.navigation3.runtime.entryProvider
@@ -46,6 +48,7 @@ import io.github.max786.sidebook.ui.lesson.LessonScreen
 import io.github.max786.sidebook.ui.lesson.PageSource
 import io.github.max786.sidebook.ui.library.LibraryActions
 import io.github.max786.sidebook.ui.library.LibraryScreen
+import io.github.max786.sidebook.ui.settings.LicencesScreen
 import io.github.max786.sidebook.ui.settings.SettingsScreen
 import io.github.max786.sidebook.ui.share.ImportDialog
 import io.github.max786.sidebook.ui.share.ShareDialog
@@ -68,7 +71,8 @@ private val stackSaver = listSaver<SnapshotStateList<Destination>, String>(
 
 /** Something that was opened from outside the app. */
 sealed interface Arrival {
-    data class Place(val destination: Destination) : Arrival
+    /** Screens on top of the library, the last one in front. */
+    data class Places(val destinations: List<Destination>, val words: String? = null) : Arrival
 
     data class Document(val uri: Uri) : Arrival
 }
@@ -112,6 +116,7 @@ private fun Screens(host: AppHost, arrivals: Flow<Arrival>) {
     /** A name, followed by the lessons that are being shared under it. */
     var sharing by rememberSaveable { mutableStateOf<List<String>?>(null) }
     val shareLesson: (String) -> Unit = { id -> sharing = listOf(graph.notes.lesson(id)?.title.orEmpty(), id) }
+    val captureTarget by graph.capture.target.collectAsStateWithLifecycle()
     val reducedMotion = LocalReducedMotion.current
     fun open(destination: Destination) {
         if (stack.lastOrNull() != destination) stack += destination
@@ -125,11 +130,29 @@ private fun Screens(host: AppHost, arrivals: Flow<Arrival>) {
             stack.clear()
             stack += LibraryDestination
             when (arrival) {
-                is Arrival.Place -> if (arrival.destination != LibraryDestination) stack += arrival.destination
+                is Arrival.Places -> {
+                    stack += arrival.destinations
+                    if (arrival.words != null) notices.show(arrival.words)
+                }
                 is Arrival.Document -> document = arrival.uri
             }
         }
     }
+    // Only while there is a tab to go back to.
+    var wentBack by remember { mutableStateOf(false) }
+    val returnToVideo: (() -> Unit)? = if (captureTarget == null) null else ({
+        wentBack = true
+        host.returnToVideo()
+    })
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
+        if (!wentBack) return@LifecycleEventEffect
+        wentBack = false
+        // Whoever opens the app from the launcher after that finds the page to read, with nothing left over.
+        stack.removeAll { it is ClipDestination && it.fromCapture }
+        for (i in stack.indices) (stack[i] as? LessonDestination)?.takeIf { it.fromCapture }?.let { stack[i] = it.copy(write = false, fromCapture = false) }
+    }
+    val openLesson: (String, String?) -> Unit = { lessonId, pageId -> stack[stack.lastIndex] = LessonDestination(lessonId, pageId) }
+    val capture: (String) -> Unit = { lessonId -> host.startCapture(CaptureTarget.Into(lessonId)) }
     val pickDocument = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { if (it != null) document = it }
     val saveBackup = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(Format.Sidebook.mime)) { uri ->
         if (uri != null) scope.launch {
@@ -152,7 +175,7 @@ private fun Screens(host: AppHost, arrivals: Flow<Arrival>) {
         entryProvider = entryProvider {
             entry<LibraryDestination> {
                 LibraryScreen(
-                    capturing = false,
+                    capturing = captureTarget != null,
                     actions = LibraryActions(
                         onOpenLesson = { lessonId, pageId, write -> open(LessonDestination(lessonId, pageId, write)) },
                         onPractice = { notebookId, sectionId -> open(PracticeDestination(notebookId, sectionId)) },
@@ -172,7 +195,9 @@ private fun Screens(host: AppHost, arrivals: Flow<Arrival>) {
                     onBack = ::back,
                     onOpenClip = { ref, clip -> open(ClipDestination(ref.lessonId, ref.id, clip.id)) },
                     onShare = shareLesson,
-                    onReturnToVideo = if (place.fromCapture) host::returnToVideo else null,
+                    onOpenLesson = openLesson,
+                    onCapture = capture,
+                    onReturnToVideo = returnToVideo.takeIf { place.fromCapture },
                 )
             }
             entry<PracticeDestination> { place ->
@@ -183,6 +208,8 @@ private fun Screens(host: AppHost, arrivals: Flow<Arrival>) {
                     onBack = ::back,
                     onOpenClip = { ref, clip -> open(ClipDestination(ref.lessonId, ref.id, clip.id)) },
                     onShare = shareLesson,
+                    onOpenLesson = openLesson,
+                    onCapture = capture,
                 )
             }
             entry<ClipDestination> { place ->
@@ -192,16 +219,18 @@ private fun Screens(host: AppHost, arrivals: Flow<Arrival>) {
                     clipId = place.clipId,
                     onBack = ::back,
                     onShareClip = shareClip,
-                    onReturnToVideo = if (place.fromCapture) host::returnToVideo else null,
+                    onReturnToVideo = returnToVideo.takeIf { place.fromCapture },
                 )
             }
             entry<SettingsDestination> {
                 SettingsScreen(
                     onBack = ::back,
+                    onLicences = { open(LicencesDestination) },
                     onImport = import,
                     onBackup = { saveBackup.launch("Sidebook backup ${LocalDate.now()}.${Format.Sidebook.extension}") },
                 )
             }
+            entry<LicencesDestination> { LicencesScreen(onBack = ::back) }
         },
     )
 

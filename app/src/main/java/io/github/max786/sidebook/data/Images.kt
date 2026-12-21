@@ -2,6 +2,8 @@ package io.github.max786.sidebook.data
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.ImageDecoder
 import android.net.Uri
 import android.util.Log
@@ -40,24 +42,37 @@ class Images {
         }
     }
 
+    /** Remembers an image that was just written to [file], so that it can be shown at once. */
+    fun keep(file: File, image: Bitmap) {
+        cache.put(key(file, FULL, false), image)
+    }
+
     fun trim() = cache.evictAll()
 
     /**
      * Copies a photo from another app into [target], upright and no larger than a page needs.
      * Returns its size, or null when it cannot be read.
      */
-    suspend fun import(context: Context, from: Uri, target: File): IntSize? = withContext(Dispatchers.IO) {
+    suspend fun import(context: Context, from: Uri, target: File): IntSize? =
+        copy(ImageDecoder.createSource(context.contentResolver, from), target, IMPORT_SIDE, quality = 92)
+
+    /** Makes a smaller copy for a file that is sent. Returns its size, or null when it cannot be read. */
+    suspend fun shrink(from: File, target: File, longestSide: Int): IntSize? = copy(ImageDecoder.createSource(from), target, longestSide, quality = 82)
+
+    private suspend fun copy(from: ImageDecoder.Source, target: File, longestSide: Int, quality: Int): IntSize? = withContext(Dispatchers.IO) {
         try {
-            val bitmap = ImageDecoder.decodeBitmap(ImageDecoder.createSource(context.contentResolver, from)) { decoder, info, _ ->
-                val shrink = IMPORT_SIDE.toFloat() / max(info.size.width, info.size.height)
+            val bitmap = ImageDecoder.decodeBitmap(from) { decoder, info, _ ->
+                val shrink = longestSide.toFloat() / max(info.size.width, info.size.height)
                 if (shrink < 1f) decoder.setTargetSize((info.size.width * shrink).roundToInt(), (info.size.height * shrink).roundToInt())
                 decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
             }
-            target.outputStream().use { bitmap.compress(Bitmap.CompressFormat.WEBP_LOSSY, 90, it) }
-            IntSize(bitmap.width, bitmap.height).also { bitmap.recycle() }
+            // JPEG has no transparency. On a page, what is behind a picture is white.
+            val opaque = if (bitmap.hasAlpha()) bitmap.onWhite() else bitmap
+            target.outputStream().use { opaque.compress(Bitmap.CompressFormat.JPEG, quality, it) }
+            IntSize(bitmap.width, bitmap.height)
         } catch (failure: Exception) {
             // Other apps hand out what they like, so anything can go wrong here.
-            Log.w("Sidebook", "Could not import a picture", failure)
+            Log.w("Sidebook", "Could not copy a picture", failure)
             target.delete()
             null
         }
@@ -71,6 +86,15 @@ class Images {
             decoder.setTargetSampleSize(sample)
             decoder.allocator = if (software) ImageDecoder.ALLOCATOR_SOFTWARE else ImageDecoder.ALLOCATOR_HARDWARE
         }
+
+    private fun Bitmap.onWhite(): Bitmap {
+        val result = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        Canvas(result).apply {
+            drawColor(Color.WHITE)
+            drawBitmap(this@onWhite, 0f, 0f, null)
+        }
+        return result
+    }
 
     private fun key(file: File, longestSide: Int, software: Boolean) = "${file.path}@$longestSide$software"
 

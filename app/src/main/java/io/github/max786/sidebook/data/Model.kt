@@ -76,7 +76,14 @@ data class VideoSource(
     val title: String? = null,
     /** Package name of the app the video was playing in. */
     val app: String? = null,
-)
+) {
+    /** Players and share menus do not always write a name in quite the same way. */
+    fun isNamed(name: String): Boolean = title != null && plain(title) == plain(name)
+
+    private fun plain(name: String) = name.removeSuffix(" - YouTube").trim().replace(spaces, " ").lowercase()
+}
+
+private val spaces = Regex("\\s+")
 
 /**
  * One sheet of paper. All positions on a page are in points (1/72 inch) from its top left corner,

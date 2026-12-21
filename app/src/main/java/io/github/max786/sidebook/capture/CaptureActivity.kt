@@ -1,0 +1,189 @@
+package io.github.max786.sidebook.capture
+
+import android.Manifest
+import android.app.Activity
+import android.app.AppOpsManager
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.media.projection.MediaProjectionConfig
+import android.media.projection.MediaProjectionManager
+import android.os.Build
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.github.max786.sidebook.graph
+import io.github.max786.sidebook.ui.overlay.AccessDialog
+import io.github.max786.sidebook.ui.overlay.AccessSwitch
+import io.github.max786.sidebook.ui.overlay.openSettings
+import io.github.max786.sidebook.ui.theme.DarkColors
+import io.github.max786.sidebook.ui.theme.LightColors
+import io.github.max786.sidebook.ui.theme.SidebookTheme
+import io.github.max786.sidebook.ui.theme.isDark
+import kotlinx.serialization.json.Json
+
+/**
+ * Asks for what capturing needs, one thing after the other, and starts it. It is transparent, so
+ * whatever was open before stays in sight.
+ */
+class CaptureActivity : ComponentActivity() {
+    private val target by lazy { intent.getStringExtra(EXTRA_TARGET)?.let { Json.decodeFromString(CaptureTarget.serializer(), it) } }
+    private var asksForTab by mutableStateOf(false)
+
+    /** The user has been to the settings, but the switch is still off. */
+    private var cameBackWithout by mutableStateOf(false)
+    private var isInSettings = false
+    private var tabWatch: AppOpsManager.OnOpChangedListener? = null
+
+    private val askForNotifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) { next() }
+    private val askForSound = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        graph.capture.answerSound(granted)
+        finish()
+    }
+    private val askForScreen = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val consent = result.data
+        val target = target
+        if (result.resultCode == Activity.RESULT_OK && consent != null && target != null) {
+            graph.capture.aimAt(target)
+            CaptureService.begin(this, consent)
+            leave(target)
+        } else {
+            finish()
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge()
+        super.onCreate(savedInstanceState)
+        setContent {
+            val settings by graph.settings.state.collectAsStateWithLifecycle()
+            SidebookTheme(if (settings.theme.isDark()) DarkColors else LightColors) {
+                if (asksForTab) {
+                    AccessDialog(AccessSwitch.Tab, cameBackWithout, onOpenSettings = ::openTabSettings, onOpenApp = ::openAppSettings, onCancel = ::finish)
+                }
+            }
+        }
+        if (savedInstanceState != null) {
+            asksForTab = savedInstanceState.getBoolean(EXTRA_TAB)
+            return
+        }
+        if (intent.action == SOUND) askForSound.launch(Manifest.permission.RECORD_AUDIO) else next()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean(EXTRA_TAB, asksForTab)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (!asksForTab) return
+        if (Access.canShowTab(this)) next() else if (isInSettings) cameBackWithout = true
+        isInSettings = false
+    }
+
+    private fun next() {
+        val target = target
+        when {
+            target == null -> finish()
+            !Access.canShowTab(this) -> asksForTab = true
+            shouldAskForNotifications() -> {
+                asksForTab = false
+                graph.settings.update { it.copy(hintsSeen = it.hintsSeen + NOTIFICATIONS) }
+                askForNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+            graph.capture.isSharing.value -> {
+                graph.capture.aimAt(target)
+                leave(target)
+            }
+            else -> {
+                asksForTab = false
+                askForScreen.launch(screenRequest())
+            }
+        }
+    }
+
+    /** The notification has "Stop" and brings back a lost tab. Capturing works without it, so this is asked once. */
+    private fun shouldAskForNotifications() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+        NOTIFICATIONS !in graph.settings.value.hintsSeen &&
+        checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+
+    private fun screenRequest(): Intent {
+        val manager = getSystemService(MediaProjectionManager::class.java)
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            // Sharing a single app would not work: the tab and the page are never part of it.
+            manager.createScreenCaptureIntent(MediaProjectionConfig.createConfigForDefaultDisplay())
+        } else {
+            manager.createScreenCaptureIntent()
+        }
+    }
+
+    private fun openTabSettings() {
+        isInSettings = true
+        comeBackWhenAllowed()
+        openSettings(Access.tabSettings(this))
+    }
+
+    private fun openAppSettings() {
+        isInSettings = true
+        openSettings(Access.appSettings(this))
+    }
+
+    /** The settings do not close by themselves when the switch is turned on. */
+    private fun comeBackWhenAllowed() {
+        if (tabWatch != null) return
+        val listener = AppOpsManager.OnOpChangedListener { _, _ ->
+            runOnUiThread {
+                if (Access.canShowTab(this) && !isFinishing) {
+                    startActivity(Intent(this, CaptureActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP))
+                }
+            }
+        }
+        tabWatch = listener
+        getSystemService(AppOpsManager::class.java).startWatchingMode(AppOpsManager.OPSTR_SYSTEM_ALERT_WINDOW, packageName, listener)
+    }
+
+    override fun onDestroy() {
+        tabWatch?.let { getSystemService(AppOpsManager::class.java).stopWatchingMode(it) }
+        // Closed without an answer, by going back for example.
+        if (isFinishing && intent.action == SOUND) graph.capture.answerSound(false)
+        super.onDestroy()
+    }
+
+    /** Makes room for the video, and opens it if it is known. */
+    private fun leave(target: CaptureTarget) {
+        if (intent.getBooleanExtra(EXTRA_FROM_APP, false)) {
+            val lesson = (target as? CaptureTarget.Into)?.let { graph.notes.lesson(it.lessonId) }
+            val last = lesson?.pages?.lastOrNull { it.moment?.positionMs != null }?.moment
+            // Only with a link. Without one, the video is most likely the app that was open before.
+            if (lesson?.source?.url == null || !VideoLinks.open(this, lesson.source, last)) moveTaskToBack(true)
+        }
+        finish()
+    }
+
+    companion object {
+        private const val SOUND = "sound"
+        private const val EXTRA_TARGET = "target"
+        private const val EXTRA_FROM_APP = "from app"
+        private const val EXTRA_TAB = "asks for tab"
+        private const val NOTIFICATIONS = "notifications"
+
+        /** [fromApp]: started from a screen of the app, which then has to make room for the video. */
+        fun start(context: Context, target: CaptureTarget, fromApp: Boolean = false): Intent =
+            Intent(context, CaptureActivity::class.java)
+                .putExtra(EXTRA_TARGET, Json.encodeToString(CaptureTarget.serializer(), target))
+                .putExtra(EXTRA_FROM_APP, fromApp)
+                .addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION or Intent.FLAG_ACTIVITY_NO_USER_ACTION)
+
+        internal fun askForSound(context: Context): Intent =
+            Intent(context, CaptureActivity::class.java)
+                .setAction(SOUND)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION or Intent.FLAG_ACTIVITY_NO_USER_ACTION)
+    }
+}

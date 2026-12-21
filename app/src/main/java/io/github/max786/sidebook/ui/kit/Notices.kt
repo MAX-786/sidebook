@@ -37,12 +37,12 @@ import kotlinx.coroutines.delay
 class Notices {
     internal var current by mutableStateOf<Notice?>(null)
 
-    fun show(text: String, action: String? = null, onAction: () -> Unit = {}) {
-        current = Notice(text, action, onAction)
+    fun show(text: String, action: String? = null, forMs: Long = if (action != null) 6_000 else 3_200, onAction: () -> Unit = {}) {
+        current = Notice(text, action, forMs, onAction)
     }
 }
 
-internal class Notice(val text: String, val action: String?, val onAction: () -> Unit)
+internal class Notice(val text: String, val action: String?, val forMs: Long, val onAction: () -> Unit)
 
 val LocalNotices = staticCompositionLocalOf { Notices() }
 
@@ -54,7 +54,7 @@ fun NoticeHost(notices: Notices, modifier: Modifier = Modifier) {
     if (notice != null) shown[0] = notice
     LaunchedEffect(notice) {
         if (notice != null) {
-            delay(if (notice.action != null) 6_000 else 3_200)
+            delay(notice.forMs)
             if (notices.current === notice) notices.current = null
         }
     }

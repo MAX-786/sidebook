@@ -1,0 +1,496 @@
+package io.github.max786.sidebook.capture
+
+import android.content.Intent
+import android.graphics.Bitmap
+import android.media.projection.MediaProjection
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.util.Log
+import android.view.View
+import android.view.WindowManager.LayoutParams
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.unit.IntRect
+import io.github.max786.sidebook.AppGraph
+import io.github.max786.sidebook.MainActivity
+import io.github.max786.sidebook.data.AfterCapture
+import io.github.max786.sidebook.data.Area
+import io.github.max786.sidebook.data.Moment
+import io.github.max786.sidebook.data.TapAction
+import io.github.max786.sidebook.data.newId
+import io.github.max786.sidebook.ui.overlay.AreaSelector
+import io.github.max786.sidebook.ui.overlay.Beside
+import io.github.max786.sidebook.ui.overlay.CapturePanel
+import io.github.max786.sidebook.ui.overlay.RecordedArea
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import java.io.File
+import kotlin.math.max
+import kotlin.math.roundToInt
+
+/** What can be chosen in the panel. */
+interface OverlayActions {
+    fun onAim(target: CaptureTarget)
+
+    fun onScreenshot()
+
+    fun onChooseArea()
+
+    /** [fromBefore]: goes back ten seconds in the video first. */
+    fun onRecord(fromBefore: Boolean)
+
+    fun onWrite()
+
+    fun onStop()
+}
+
+/**
+ * One stretch of taking notes, from "Start capturing" until "Stop". Android may end the sharing of
+ * the screen in between, for example when the screen is locked. The tab stays then, and the next
+ * tap asks for it again.
+ *
+ * Everything here runs on the main thread. Only one thing is captured at a time.
+ */
+internal class Capturing(private val service: CaptureService, private val graph: AppGraph) : OverlayActions {
+    private class Share(val projection: MediaProjection, val screen: ScreenSource)
+
+    private class Choice(val area: Area, val record: Boolean)
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val encoding = Dispatchers.IO.limitedParallelism(1)
+    private val control = graph.capture
+    private val settings get() = graph.settings.value
+    private val windows = OverlayWindows(service)
+    private val playback = Playback(service)
+    private val pages = PageMaker(graph.notes, { settings }, graph.images::keep)
+    private val tab = EdgeTab(windows, graph.settings, ::onTap, ::openPanel)
+    private val beside = BesideWindow(windows, tab, scope)
+    private val clips = File(service.cacheDir, "clips")
+
+    private var share: Share? = null
+    private var size = windows.screen()
+    private var panel: View? = null
+    private var work: Job? = null
+    private var recording: Job? = null
+    private var choosing: CompletableDeferred<Choice?>? = null
+    private var endOfClip: CompletableDeferred<Unit>? = null
+    private var isClosing = false
+
+    init {
+        // What was left when the app was closed in the middle of a clip.
+        clips.deleteRecursively()
+        scope.launch {
+            control.place.collect { place ->
+                val isInFront = place == AppPlace.InFront
+                tab.isVisible = !isInFront
+                if (isInFront) {
+                    closePanel()
+                    beside.close()
+                } else {
+                    explainOnce()
+                }
+            }
+        }
+    }
+
+    // Sharing the screen
+
+    fun shareScreen(projection: MediaProjection) {
+        endSharing()
+        projection.registerCallback(
+            object : MediaProjection.Callback() {
+                override fun onStop() {
+                    if (share?.projection === projection) endSharing()
+                }
+            },
+            Handler(Looper.getMainLooper()),
+        )
+        size = windows.screen()
+        share = try {
+            Share(projection, ScreenSource(projection, size))
+        } catch (failure: Exception) {
+            Log.w(TAG, "Could not share the screen", failure)
+            projection.stop()
+            beside.show(Beside.Words("Android did not share the screen. Tap the tab to try again."))
+            null
+        }
+        sharingChanged()
+    }
+
+    /** Stopped by the user, by Android, or because a new permission replaces the old one. */
+    private fun endSharing() {
+        val ended = share ?: return
+        share = null
+        endOfClip?.complete(Unit)
+        val clip = recording
+        // Not in the scope of this object, which may be about to end.
+        graph.scope.launch {
+            // A clip still needs the screen for its last picture.
+            clip?.join()
+            ended.screen.release()
+            ended.projection.stop()
+        }
+        sharingChanged()
+    }
+
+    private fun sharingChanged() {
+        control.sharingIs(share != null)
+        if (tab.look !is TabLook.Recording) tab.look = restingLook()
+        service.sharingIs(share != null)
+    }
+
+    private fun restingLook() = if (share == null) TabLook.Asleep else TabLook.Ready
+
+    // The tab
+
+    private fun onTap() {
+        val clip = endOfClip
+        if (clip != null) {
+            clip.complete(Unit)
+            return
+        }
+        beside.close()
+        if (share == null) return askForScreen()
+        val area = settings.area
+        when {
+            settings.tap == TapAction.WholeScreen -> takePicture(null)
+            area != null -> takePicture(area)
+            else -> chooseArea()
+        }
+    }
+
+    private fun askForScreen() {
+        val target = control.target.value ?: return
+        service.startActivity(CaptureActivity.start(service, target).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+
+    private fun openPanel() {
+        if (panel != null || work?.isActive == true) return
+        beside.close()
+        val canGoBack = playback.video()?.canSeek == true
+        panel = windows.add(windows.params(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)) {
+            CapturePanel(graph, tab.bounds, windows.area(clearOfCameras = true), tab.onRight, canGoBack, this, onClose = ::closePanel)
+        }
+    }
+
+    private fun closePanel() {
+        panel?.let(windows::remove)
+        panel = null
+    }
+
+    fun findTab() {
+        tab.reset()
+        beside.show(Beside.Words("Here it is. Drag it to where it suits you."))
+    }
+
+    fun screenChanged() {
+        val now = windows.screen()
+        closePanel()
+        tab.place()
+        if (now == size) return
+        size = now
+        // The chosen part of the screen belongs to the way it was held before.
+        endOfClip?.complete(Unit)
+        choosing?.complete(null)
+    }
+
+    private fun explainOnce() {
+        if (HINT in settings.hintsSeen) return
+        beside.show(Beside.Words("Tap to capture this moment. Hold for more."), HINT_MS)
+        graph.settings.update { it.copy(hintsSeen = it.hintsSeen + HINT) }
+    }
+
+    // What the panel offers
+
+    override fun onAim(target: CaptureTarget) {
+        control.aimAt(target)
+        service.updateNotification()
+    }
+
+    override fun onScreenshot() = onceShared { takePicture(if (settings.tap == TapAction.Area) settings.area else null) }
+
+    override fun onChooseArea() = onceShared(::chooseArea)
+
+    override fun onRecord(fromBefore: Boolean) =
+        onceShared { recordClip(if (settings.tap == TapAction.Area) settings.area else null, fromBefore) }
+
+    override fun onWrite() {
+        closePanel()
+        alone {
+            val moment = playback.video()?.moment()
+            playback.pause()
+            open(pages.addEmpty(target(), moment))
+        }
+    }
+
+    override fun onStop() = stop()
+
+    private fun onceShared(action: () -> Unit) {
+        if (share != null) return action()
+        closePanel()
+        askForScreen()
+    }
+
+    // Capturing
+
+    private fun alone(action: suspend () -> Unit) {
+        if (work?.isActive == true) return
+        work = scope.launch { action() }
+    }
+
+    private fun target(): CaptureTarget = control.target.value ?: CaptureTarget.NewLesson(settings.lastNotebookId.orEmpty())
+
+    private val opensPage get() = settings.afterCapture == AfterCapture.OpenPage && !isClosing
+
+    private fun takePicture(area: Area?) = alone {
+        // Read before the video is paused, and before the user can move on.
+        val moment = playback.video()?.moment()
+        val screen = look() ?: return@alone
+        keepPicture(screen, area, moment)
+    }
+
+    private suspend fun keepPicture(screen: Bitmap, area: Area?, moment: Moment?) {
+        // Only now, because players show their controls when they are paused.
+        if (opensPage && settings.pauseVideo) playback.pause()
+        val pixels = screen.pixels()
+        val picture = withContext(Dispatchers.Default) {
+            if (pixels.isBlack()) null else screen.cut(area?.on(screen.width, screen.height) ?: pixels.withoutBars())
+        }
+        if (picture == null) {
+            // What was seen cannot be kept, but the place in the video can.
+            open(pages.addEmpty(target(), moment), "The screen was black. This app may not allow screenshots, so here is an empty page.")
+        } else {
+            val isDoubtful = withContext(Dispatchers.Default) { pixels.isBlack(share = 0.97f) }
+            present(pages.addPicture(target(), picture, moment), picture, if (isDoubtful) "Is the picture black? Then this app does not allow screenshots." else null)
+        }
+    }
+
+    private fun chooseArea() = alone {
+        val moment = playback.video()?.moment()
+        val screen = look() ?: return@alone
+        playback.pause()
+        val choice = CompletableDeferred<Choice?>()
+        choosing = choice
+        val still = screen.asImageBitmap()
+        val window = windows.add(windows.params(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)) {
+            AreaSelector(still, settings.area, onCancel = { choice.complete(null) }, onChosen = { area, record -> choice.complete(Choice(area, record)) })
+        }
+        val chosen = try {
+            choice.await()
+        } finally {
+            choosing = null
+            windows.remove(window)
+        }
+        if (chosen == null) {
+            playback.resume()
+            return@alone
+        }
+        graph.settings.update { it.copy(area = chosen.area) }
+        if (chosen.record) {
+            val from = playback.resume()
+            record(chosen.area, if (from != null) moment?.copy(positionMs = from) else moment)
+        } else {
+            keepPicture(screen, chosen.area, moment)
+            if (!opensPage) playback.resume()
+        }
+    }
+
+    private fun recordClip(area: Area?, fromBefore: Boolean) = alone {
+        closePanel()
+        val video = playback.video()
+        val moment = video?.moment()
+        val position = moment?.positionMs
+        if (fromBefore && video != null && position != null) {
+            val from = (position - BACK_MS).coerceAtLeast(0)
+            if (video.seekTo(from)) {
+                video.play()
+                // Players need a moment to show the new place.
+                delay(500)
+                record(area, moment.copy(positionMs = from))
+                return@alone
+            }
+        }
+        record(area, moment)
+    }
+
+    private suspend fun record(area: Area?, moment: Moment?) {
+        val withSound = settings.clipSound && control.askForSound(service)
+        if (settings.clipSound && !withSound) {
+            // Asking again before every clip would be a nuisance. The switch in the settings asks again.
+            graph.settings.update { it.copy(clipSound = false) }
+        }
+        val screen = look() ?: return
+        val share = share ?: return
+        val region = withContext(Dispatchers.Default) {
+            if (screen.pixels().isBlack()) null else area?.on(screen.width, screen.height) ?: screen.pixels().withoutBars()
+        } ?: return beside.show(Beside.Words("The screen is black. This app may not allow recording."))
+
+        val limitMs = settings.clipSeconds * 1000L
+        val isInClip = region.overlaps(tab.bounds)
+        tab.look = TabLook.Recording(SystemClock.elapsedRealtime(), limitMs, isInClip)
+        val outline = if (area != null) outline(region) else null
+        val end = CompletableDeferred<Unit>()
+        endOfClip = end
+        var clip: RecordedClip? = null
+        val job = scope.launch {
+            try {
+                clips.mkdirs()
+                val recorder = withContext(encoding) {
+                    ClipRecorder(share.screen, share.projection, service.applicationInfo.uid, region, File(clips, "${newId()}.mp4"), withSound)
+                }
+                tab.look = TabLook.Recording(SystemClock.elapsedRealtime(), limitMs, isInClip)
+                try {
+                    withTimeoutOrNull(limitMs) { end.await() }
+                } finally {
+                    withContext(NonCancellable) { clip = withContext(encoding) { recorder.stop() } }
+                }
+            } catch (failure: CancellationException) {
+                throw failure
+            } catch (failure: Exception) {
+                Log.w(TAG, "Could not record a clip", failure)
+            }
+        }
+        recording = job
+        job.join()
+        recording = null
+        endOfClip = null
+        outline?.let(windows::remove)
+        tab.look = restingLook()
+
+        val recorded = clip ?: return beside.show(Beside.Words("The clip could not be recorded."))
+        if (opensPage && settings.pauseVideo) playback.pause()
+        val isSilent = withSound && !recorded.hasSound && playback.wasHeard
+        present(
+            pages.addClip(target(), recorded, moment),
+            recorded.poster,
+            if (isSilent) "This clip has no sound. The app may not allow recording it." else null,
+        )
+    }
+
+    private fun outline(region: IntRect): View {
+        val params = windows.params(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT, LayoutParams.FLAG_NOT_TOUCHABLE)
+        // Android passes touches on to the app below only through windows that are not quite opaque.
+        params.alpha = 0.78f
+        return windows.add(params) {
+            RecordedArea(Rect(region.left.toFloat(), region.top.toFloat(), region.right.toFloat(), region.bottom.toFloat()))
+        }
+    }
+
+    /** The screen without the windows of this app. Null when it did not work, and the user knows. */
+    private suspend fun look(): Bitmap? {
+        val share = share
+        if (share == null) {
+            closePanel()
+            askForScreen()
+            return null
+        }
+        windows.hide()
+        closePanel()
+        beside.close()
+        val now = windows.screen()
+        var picture = share.screen.still(now)
+        val first = picture
+        if (first != null && withContext(Dispatchers.Default) { first.pixels().isBlack() }) {
+            // Right after the sharing starts, the first picture can be empty.
+            delay(150)
+            picture = share.screen.still(now) ?: first
+        }
+        windows.show()
+        if (picture == null) beside.show(Beside.Words("The screen could not be captured. Please try again."))
+        return picture
+    }
+
+    // Afterwards
+
+    private suspend fun present(made: NewPage?, picture: Bitmap, words: String? = null) {
+        if (made == null) {
+            beside.show(Beside.Words("This could not be saved. The storage may be full."))
+            playback.resume()
+            return
+        }
+        if (opensPage) return open(made, words)
+        aim(made)
+        val lesson = graph.notes.lesson(made.lesson.id) ?: return
+        val number = lesson.pages.indexOfFirst { it.id == made.page.id } + 1
+        beside.show(
+            Beside.Saved(small(picture).asImageBitmap(), "Page $number", words ?: lesson.title) {
+                beside.close()
+                alone {
+                    playback.pause()
+                    open(made)
+                }
+            },
+        )
+    }
+
+    private fun aim(made: NewPage) = onAim(CaptureTarget.Into(made.lesson.id))
+
+    private suspend fun open(made: NewPage, words: String? = null) {
+        aim(made)
+        val intent = MainActivity.openPage(service, made.lesson.id, made.page.id, made.clipId, words)
+        service.startActivity(intent)
+        // Some makers, Xiaomi for example, silently refuse to open an app from the background.
+        if (withTimeoutOrNull(OPEN_MS) { control.place.first { it != AppPlace.Hidden } } == null) {
+            service.offer(intent)
+            beside.show(Beside.Words("Your page is ready. Open it from the notification."))
+        }
+    }
+
+    private fun small(picture: Bitmap): Bitmap {
+        val scale = 240f / max(picture.width, picture.height)
+        if (scale >= 1) return picture
+        return Bitmap.createScaledBitmap(picture, max(1, (picture.width * scale).roundToInt()), max(1, (picture.height * scale).roundToInt()), true)
+    }
+
+    fun resumeVideo() {
+        scope.launch {
+            withTimeoutOrNull(2_000) { control.place.first { it != AppPlace.InFront } }
+            // Players ignore the request while their window is still coming back.
+            delay(350)
+            playback.resume()
+        }
+    }
+
+    // The end
+
+    fun stop() {
+        if (isClosing) return
+        isClosing = true
+        closePanel()
+        choosing?.complete(null)
+        endOfClip?.complete(Unit)
+        scope.launch {
+            // A clip is saved before everything goes away.
+            withTimeoutOrNull(8_000) { work?.join() }
+            service.finish()
+        }
+    }
+
+    /** Removes everything at once. */
+    fun close() {
+        isClosing = true
+        endSharing()
+        windows.close()
+        scope.cancel()
+    }
+
+    private companion object {
+        const val TAG = "Sidebook"
+        const val HINT = "tab"
+        const val HINT_MS = 7_000L
+        const val BACK_MS = 10_000L
+        const val OPEN_MS = 1_500L
+    }
+}

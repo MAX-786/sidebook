@@ -1,0 +1,185 @@
+package io.github.max786.sidebook.ui.overlay
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.drag
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
+import io.github.max786.sidebook.data.Area
+import io.github.max786.sidebook.ui.kit.Icons
+import io.github.max786.sidebook.ui.kit.pressable
+import io.github.max786.sidebook.ui.theme.Theme
+import io.github.max786.sidebook.ui.theme.Type
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
+
+/** Choosing a part of the screen, on a picture of it that holds still. */
+@Composable
+fun AreaSelector(still: ImageBitmap, last: Area?, onCancel: () -> Unit, onChosen: (Area, record: Boolean) -> Unit) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val screen = with(LocalDensity.current) { Size(maxWidth.toPx(), maxHeight.toPx()) }
+        var frame by remember(screen) {
+            val start = last ?: Area(0.2f, 0.16f, 0.8f, 0.8f)
+            mutableStateOf(Rect(start.left * screen.width, start.top * screen.height, start.right * screen.width, start.bottom * screen.height))
+        }
+        Canvas(
+            Modifier.fillMaxSize().pointerInput(screen) {
+                val smallest = 64.dp.toPx()
+                val reach = 30.dp.toPx()
+                awaitEachGesture {
+                    val down = awaitFirstDown()
+                    val before = frame
+                    val grip = gripAt(before, down.position, reach)
+                    var isMoving = false
+                    drag(down.id) { change ->
+                        val by = change.position - down.position
+                        // A tap beside the frame must not throw it away.
+                        if (!isMoving && by.getDistance() < viewConfiguration.touchSlop) return@drag
+                        isMoving = true
+                        frame = if (grip == null) drawn(down.position, change.position, screen, smallest) else before.pulled(grip, by, screen, smallest)
+                        change.consume()
+                    }
+                }
+            },
+        ) {
+            drawImage(still, dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt()))
+            around(frame)
+        }
+        val area = Area(frame.left / screen.width, frame.top / screen.height, frame.right / screen.width, frame.bottom / screen.height)
+        Row(
+            Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = 34.dp)
+                .background(Theme.colors.sheet, RoundedCornerShape(18.dp))
+                .border(1.dp, Theme.colors.line, RoundedCornerShape(18.dp))
+                .padding(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            PillButton("Cancel", onClick = onCancel)
+            PillButton("Record clip", Icons.Clip) { onChosen(area, true) }
+            PillButton("Screenshot", Icons.Capture, isMain = true) { onChosen(area, false) }
+        }
+    }
+}
+
+@Composable
+private fun PillButton(text: String, icon: ImageVector? = null, isMain: Boolean = false, onClick: () -> Unit) {
+    val colors = Theme.colors
+    val shape = RoundedCornerShape(13.dp)
+    val content = if (isMain) colors.onSignal else colors.ink
+    Row(
+        Modifier
+            .pressable(shape, onClick = onClick)
+            .background(if (isMain) colors.signal else Color.Transparent, shape)
+            .height(48.dp)
+            .padding(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (icon != null) Icon(icon, null, tint = content, modifier = Modifier.size(20.dp))
+        Text(text, style = Type.label, color = content, maxLines = 1)
+    }
+}
+
+/** Which sides of the frame follow the finger. All of them when it is moved as a whole. */
+private data class Grip(val left: Boolean, val top: Boolean, val right: Boolean, val bottom: Boolean)
+
+private fun gripAt(frame: Rect, at: Offset, reach: Float): Grip? {
+    if (!frame.inflate(reach).contains(at)) return null
+    // Inside a small frame the sides must leave some room in the middle to move it.
+    val inner = min(reach, min(frame.width, frame.height) / 3)
+    val left = at.x < frame.left + inner
+    val right = !left && at.x > frame.right - inner
+    val top = at.y < frame.top + inner
+    val bottom = !top && at.y > frame.bottom - inner
+    return if (left || right || top || bottom) Grip(left, top, right, bottom) else Grip(true, true, true, true)
+}
+
+private fun Rect.pulled(grip: Grip, by: Offset, screen: Size, smallest: Float): Rect {
+    if (grip.left && grip.right) {
+        val dx = by.x.coerceIn(-left, screen.width - right)
+        val dy = by.y.coerceIn(-top, screen.height - bottom)
+        return translate(dx, dy)
+    }
+    return Rect(
+        left = if (grip.left) (left + by.x).coerceIn(0f, right - smallest) else left,
+        top = if (grip.top) (top + by.y).coerceIn(0f, bottom - smallest) else top,
+        right = if (grip.right) (right + by.x).coerceIn(left + smallest, screen.width) else right,
+        bottom = if (grip.bottom) (bottom + by.y).coerceIn(top + smallest, screen.height) else bottom,
+    )
+}
+
+/** A new frame between two points. */
+private fun drawn(from: Offset, to: Offset, screen: Size, smallest: Float): Rect {
+    fun span(a: Float, b: Float, end: Float): Pair<Float, Float> {
+        val size = max(abs(b - a), smallest)
+        val start = (if (b < a) a - size else a).coerceIn(0f, end - size)
+        return start to start + size
+    }
+    val (left, right) = span(from.x, to.x.coerceIn(0f, screen.width), screen.width)
+    val (top, bottom) = span(from.y, to.y.coerceIn(0f, screen.height), screen.height)
+    return Rect(left, top, right, bottom)
+}
+
+private fun DrawScope.around(frame: Rect) {
+    val dim = Color(0xFF090A0C).copy(alpha = 0.62f)
+    drawRect(dim, size = Size(size.width, frame.top))
+    drawRect(dim, Offset(0f, frame.bottom), Size(size.width, size.height - frame.bottom))
+    drawRect(dim, Offset(0f, frame.top), Size(frame.left, frame.height))
+    drawRect(dim, Offset(frame.right, frame.top), Size(size.width - frame.right, frame.height))
+    drawRect(Color.White, frame.topLeft, frame.size, style = Stroke(2.dp.toPx()))
+    val thick = 5.dp.toPx()
+    val long = 26.dp.toPx()
+    // The corners stay inside the screen, where a finger can get at them.
+    val inner = thick / 2
+    for ((x, wayX) in listOf(frame.left to 1f, frame.right to -1f)) {
+        for ((y, wayY) in listOf(frame.top to 1f, frame.bottom to -1f)) {
+            val corner = Offset(x + inner * wayX, y + inner * wayY)
+            drawLine(Color.White, corner - Offset(inner * wayX, 0f), corner + Offset(long * wayX, 0f), thick)
+            drawLine(Color.White, corner - Offset(0f, inner * wayY), corner + Offset(0f, long * wayY), thick)
+        }
+    }
+}
+
+/** A frame around the area that is being recorded, just outside of it so that it is not in the clip. */
+@Composable
+fun RecordedArea(area: Rect) {
+    val color = Theme.colors.signal
+    Canvas(Modifier.fillMaxSize()) {
+        val stroke = 2.5.dp.toPx()
+        val outside = area.inflate(stroke / 2 + 1f)
+        drawRect(color, outside.topLeft, outside.size, style = Stroke(stroke))
+    }
+}

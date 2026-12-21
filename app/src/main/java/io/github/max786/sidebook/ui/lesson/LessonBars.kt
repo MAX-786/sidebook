@@ -91,6 +91,7 @@ internal fun ReadBar(
     onOpenMoment: () -> Unit,
     onFlag: () -> Unit,
     onHideNotes: () -> Unit,
+    onCapture: (() -> Unit)?,
     onWrite: () -> Unit,
     menu: @Composable (close: () -> Unit) -> Unit,
 ) {
@@ -116,6 +117,7 @@ internal fun ReadBar(
                 onHideNotes,
             )
             MoreButton(menu)
+            if (onCapture != null) SbIconButton(Icons.Capture, "Capture more from the video", onCapture, tint = Theme.colors.signal)
             SbButton("Write", onWrite, Modifier.padding(start = 6.dp), icon = if (width >= 480.dp) Icons.Write else null)
         }
     }
@@ -153,6 +155,8 @@ internal class PageMenuActions(
     val onDelete: () -> Unit,
     val onOverview: () -> Unit,
     val onOpenVideo: (() -> Unit)?,
+    /** Null when there is a button for it already. */
+    val onCapture: (() -> Unit)?,
     val onShare: (() -> Unit)?,
     val onFingerDraws: (Boolean) -> Unit,
 )
@@ -175,6 +179,7 @@ internal fun PageMenu(page: Page?, fingerDraws: Boolean, writing: Boolean, actio
         }
         MenuItem("All pages", then(actions.onOverview), icon = Icons.Contents)
         if (actions.onOpenVideo != null) MenuItem("Open the video", then(actions.onOpenVideo), icon = Icons.OpenVideo)
+        if (!writing && actions.onCapture != null) MenuItem("Capture more from the video", then(actions.onCapture), icon = Icons.Capture)
         if (actions.onShare != null) MenuItem("Share, print or save", then(actions.onShare), icon = Icons.Share)
         if (writing) {
             MenuItem("Draw with a finger", { actions.onFingerDraws(!fingerDraws) }, icon = Icons.Hand, checked = fingerDraws)

@@ -111,7 +111,7 @@ fun LibraryScreen(capturing: Boolean, actions: LibraryActions) {
         val target = notes.notebook(notebookId) ?: return
         val name = target.section(sectionId)?.name ?: target.name
         // Within the open notebook the move can be seen. Undo is offered anyway, a slip is easy.
-        notices.show(if (ids.size == 1) "Moved to $name" else "${ids.size} lessons moved to $name", "Undo", undo)
+        notices.show(if (ids.size == 1) "Moved to $name" else "${ids.size} lessons moved to $name", "Undo", onAction = undo)
     }
 
     fun drop(ids: List<String>, target: Drop) {
@@ -154,7 +154,7 @@ fun LibraryScreen(capturing: Boolean, actions: LibraryActions) {
         onMove = { section, by -> notes.moveSection(notebook.id, section.id, notebook.sections.indexOf(section) + by) },
         onRemove = {
             val undo = notes.removeSection(notebook.id, it.id)
-            notices.show("${it.name} removed", "Undo", undo)
+            notices.show("${it.name} removed", "Undo", onAction = undo)
         },
         onFold = { section -> notes.updateSection(notebook.id, section.id) { it.copy(folded = !it.folded) } },
     )

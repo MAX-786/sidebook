@@ -1,0 +1,168 @@
+package io.github.max786.sidebook.capture
+
+import android.app.Activity
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.content.res.Configuration
+import android.media.projection.MediaProjection
+import android.media.projection.MediaProjectionManager
+import android.os.Build
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import android.util.Log
+import androidx.core.app.NotificationCompat
+import androidx.core.app.ServiceCompat
+import androidx.core.content.IntentCompat
+import io.github.max786.sidebook.R
+import io.github.max786.sidebook.graph
+
+/** Keeps the tab on the screen while other apps are in front. What the tab does is in [Capturing]. */
+class CaptureService : Service() {
+    private var capturing: Capturing? = null
+    private var isSharing = false
+    private val notifications by lazy { getSystemService(NotificationManager::class.java) }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action) {
+            BEGIN -> begin(intent)
+            FIND_TAB -> capturing?.findTab()
+            STOP -> capturing?.stop()
+        }
+        if (capturing == null) stopSelf()
+        // Android gives the permission to see the screen for one time only, so a restart is of no use.
+        return START_NOT_STICKY
+    }
+
+    private fun begin(intent: Intent) {
+        // Android wants to know that the screen will be shared before it is.
+        isSharing = true
+        toForeground()
+        val projection = projection(intent)
+        if (projection == null || !Access.canShowTab(this)) return finish()
+        val run = capturing ?: Capturing(this, graph).also {
+            capturing = it
+            graph.capture.running = it
+        }
+        run.shareScreen(projection)
+    }
+
+    private fun projection(intent: Intent): MediaProjection? {
+        val consent = IntentCompat.getParcelableExtra(intent, EXTRA_CONSENT, Intent::class.java) ?: return null
+        return try {
+            getSystemService(MediaProjectionManager::class.java).getMediaProjection(Activity.RESULT_OK, consent)
+        } catch (refused: SecurityException) {
+            Log.w("Sidebook", "The permission to share the screen was used up", refused)
+            null
+        }
+    }
+
+    internal fun sharingIs(on: Boolean) {
+        isSharing = on
+        toForeground()
+    }
+
+    /** The type has to be repeated in every call, or Android 14 ends the sharing. */
+    private fun toForeground() {
+        var types = if (isSharing) ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION else 0
+        // To Android 11, recording the sound of other apps is using the microphone.
+        if (isSharing && Build.VERSION.SDK_INT == Build.VERSION_CODES.R) types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+        ServiceCompat.startForeground(this, RUNNING, runningNotification(), types)
+    }
+
+    internal fun updateNotification() = notifications.notify(RUNNING, runningNotification())
+
+    private fun runningNotification(): Notification {
+        val target = graph.capture.target.value
+        val library = graph.notes.library.value
+        val name = when (target) {
+            is CaptureTarget.Into -> library.lesson(target.lessonId)?.title
+            is CaptureTarget.NewLesson -> library.notebook(target.notebookId)?.name
+            null -> null
+        }
+        return NotificationCompat.Builder(this, channel(RUNNING_CHANNEL, "While you watch", NotificationManager.IMPORTANCE_LOW))
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle(if (name == null) "Ready to capture" else "Capturing into $name")
+            .setContentText("Tap the tab at the edge of the screen. Hold it for more.")
+            .setContentIntent(openApp())
+            .setOngoing(true)
+            .setSilent(true)
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
+            .addAction(0, "Find the tab", ask(FIND_TAB))
+            .addAction(0, "Stop", ask(STOP))
+            .build()
+    }
+
+    private fun openApp(): PendingIntent = PendingIntent.getActivity(
+        this, 0, checkNotNull(packageManager.getLaunchIntentForPackage(packageName)), PendingIntent.FLAG_IMMUTABLE,
+    )
+
+    private fun ask(action: String): PendingIntent =
+        PendingIntent.getService(this, 0, Intent(this, CaptureService::class.java).setAction(action), PendingIntent.FLAG_IMMUTABLE)
+
+    /** Offers a page that Android did not let the app open by itself. */
+    internal fun offer(page: Intent) {
+        val open = PendingIntent.getActivity(this, 1, page, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        notifications.notify(
+            READY,
+            NotificationCompat.Builder(this, channel(READY_CHANNEL, "Page ready", NotificationManager.IMPORTANCE_HIGH))
+                .setSmallIcon(R.drawable.ic_notification)
+                .setContentTitle("Your page is ready")
+                .setContentText("Tap to write on it")
+                .setContentIntent(open)
+                .setAutoCancel(true)
+                .build(),
+        )
+    }
+
+    private fun channel(id: String, name: String, importance: Int): String {
+        notifications.createNotificationChannel(NotificationChannel(id, name, importance))
+        return id
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        // The windows get their new measures a moment after the service does.
+        Handler(Looper.getMainLooper()).post { capturing?.screenChanged() }
+    }
+
+    internal fun finish() {
+        capturing?.close()
+        capturing = null
+        graph.capture.ended()
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
+    }
+
+    override fun onDestroy() {
+        if (capturing != null) finish()
+        super.onDestroy()
+    }
+
+    companion object {
+        private const val RUNNING = 1
+        private const val READY = 2
+        private const val RUNNING_CHANNEL = "capture"
+        private const val READY_CHANNEL = "ready"
+        private const val BEGIN = "begin"
+        private const val FIND_TAB = "find tab"
+        private const val STOP = "stop"
+        private const val EXTRA_CONSENT = "consent"
+
+        /** [consent] is what Android returned when the user allowed sharing the screen. */
+        fun begin(context: Context, consent: Intent) {
+            context.startForegroundService(Intent(context, CaptureService::class.java).setAction(BEGIN).putExtra(EXTRA_CONSENT, consent))
+        }
+
+        fun clearOffer(context: Context) = context.getSystemService(NotificationManager::class.java).cancel(READY)
+    }
+}

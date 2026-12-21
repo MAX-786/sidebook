@@ -76,6 +76,7 @@ import io.github.max786.sidebook.ui.kit.SbChip
 import io.github.max786.sidebook.ui.kit.SbIconButton
 import io.github.max786.sidebook.ui.kit.SbSlider
 import io.github.max786.sidebook.ui.kit.Segmented
+import io.github.max786.sidebook.ui.kit.staysOn
 import io.github.max786.sidebook.ui.lesson.LinePreview
 import io.github.max786.sidebook.ui.lesson.Palette
 import io.github.max786.sidebook.ui.lesson.ToolButton
@@ -136,8 +137,12 @@ fun ClipScreen(
 
     val focus = remember { FocusRequester() }
     LaunchedEffect(model.editing == null) { if (model.editing == null) focus.requestFocus() }
-    BackHandler(enabled = model.editing != null || model.selectedId != null) {
-        if (model.editing != null) model.finishText() else model.select(null)
+    BackHandler(enabled = model.editing != null || model.selectedId != null || onReturnToVideo != null) {
+        when {
+            model.editing != null -> model.finishText()
+            model.selectedId != null -> model.select(null)
+            else -> onReturnToVideo?.invoke()
+        }
     }
 
     val viewport = remember { Viewport() }
@@ -145,6 +150,7 @@ fun ClipScreen(
         Modifier
             .fillMaxSize()
             .background(colors.desk)
+            .staysOn()
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top))
             .focusRequester(focus)
             .focusable()
