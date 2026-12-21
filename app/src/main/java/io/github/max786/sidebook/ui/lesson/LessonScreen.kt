@@ -69,6 +69,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.max786.sidebook.capture.VideoLinks
 import io.github.max786.sidebook.data.Clip
 import io.github.max786.sidebook.data.Cover
+import io.github.max786.sidebook.data.NotesRepository.Touch
 import io.github.max786.sidebook.data.PenSettings
 import io.github.max786.sidebook.graph
 import io.github.max786.sidebook.ui.canvas.Viewport
@@ -393,7 +394,7 @@ fun LessonScreen(
 
     if (renaming && lesson != null) {
         RenameDialog("Lesson name", lesson.title, onDismiss = { renaming = false }) { name ->
-            graph.notes.updateLesson(lesson.id, touch = false) { it.copy(title = name) }
+            graph.notes.updateLesson(lesson.id, Touch.Details) { it.copy(title = name) }
             renaming = false
         }
     }

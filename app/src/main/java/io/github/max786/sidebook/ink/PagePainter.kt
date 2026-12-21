@@ -12,6 +12,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipPath
@@ -146,16 +147,12 @@ class PagePainter(context: Context) {
         }
     }
 
-    fun DrawScope.drawTexts(page: Page, except: String? = null) {
-        val ruled = page.paper == Paper.Ruled
-        for (element in page.elements) {
-            if (element is TextBox && element.id != except) drawText(measure(element, ruled), topLeft = Offset(element.frame.x, element.frame.y))
-        }
-    }
+    fun DrawScope.drawTexts(page: Page, except: String? = null) =
+        drawTexts(page.elements.filterIsInstance<TextBox>(), ruled = page.paper == Paper.Ruled, except = except)
 
-    fun DrawScope.drawTexts(texts: List<TextBox>, ruled: Boolean = false, except: String? = null) {
+    fun DrawScope.drawTexts(texts: List<TextBox>, ruled: Boolean = false, onVideo: Boolean = false, except: String? = null) {
         for (box in texts) {
-            if (box.id != except) drawText(measure(box, ruled), topLeft = Offset(box.frame.x, box.frame.y))
+            if (box.id != except) drawText(measure(box, ruled, onVideo), topLeft = Offset(box.frame.x, box.frame.y))
         }
     }
 
@@ -198,9 +195,9 @@ class PagePainter(context: Context) {
         canvas.restoreToCount(saved)
     }
 
-    fun measure(box: TextBox, ruled: Boolean): TextLayoutResult = measurer.measure(
+    fun measure(box: TextBox, ruled: Boolean, onVideo: Boolean = false): TextLayoutResult = measurer.measure(
         text = box.text,
-        style = textStyle(box, ruled),
+        style = textStyle(box, ruled, onVideo),
         constraints = Constraints(maxWidth = box.frame.width.roundToInt().coerceAtLeast(1)),
     )
 
@@ -258,11 +255,13 @@ class PagePainter(context: Context) {
             textMotion = TextMotion.Animated,
         )
 
-        fun textStyle(box: TextBox, ruled: Boolean): TextStyle = TextStyle(
+        fun textStyle(box: TextBox, ruled: Boolean, onVideo: Boolean = false): TextStyle = TextStyle(
             fontFamily = if (box.hand) Kalam else Schibsted,
             fontSize = box.size.sp,
             lineHeight = PageGeometry.lineHeight(ruled, box.size).sp,
             color = Color(box.color),
+            // A moving picture has light and dark places. The shadow keeps letters readable on both.
+            shadow = if (onVideo) Shadow(Color(0xCC000000), Offset(0f, box.size * 0.03f), box.size * 0.16f) else null,
             // Letters keep their exact spacing at every zoom, so lines always break in the same place.
             textMotion = TextMotion.Animated,
             platformStyle = PlatformTextStyle(includeFontPadding = false),

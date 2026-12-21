@@ -19,6 +19,7 @@ import io.github.max786.sidebook.data.Element
 import io.github.max786.sidebook.data.Frame
 import io.github.max786.sidebook.data.Lesson
 import io.github.max786.sidebook.data.Library
+import io.github.max786.sidebook.data.NotesRepository.Touch
 import io.github.max786.sidebook.data.Page
 import io.github.max786.sidebook.data.Paper
 import io.github.max786.sidebook.data.Picture
@@ -144,7 +145,7 @@ class LessonModel(
         }
         currentPageId = pageId
         val lesson = lessonOf(pageId) ?: return
-        notes.updateLesson(lesson.id, touch = false) {
+        notes.updateLesson(lesson.id, Touch.Nothing) {
             it.copy(lastPageId = pageId, openedAt = System.currentTimeMillis())
         }
     }
@@ -513,7 +514,7 @@ class LessonModel(
 
     fun toggleFlag(pageId: String) {
         val ref = find(pageId) ?: return
-        notes.updateLesson(ref.lessonId, touch = false) { lesson ->
+        notes.updateLesson(ref.lessonId, Touch.Details) { lesson ->
             lesson.copy(pages = lesson.pages.map { if (it.id == pageId) it.copy(flagged = !it.flagged) else it })
         }
     }

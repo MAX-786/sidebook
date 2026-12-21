@@ -57,13 +57,7 @@ class Previews(
             (page.height * scale).roundToInt(),
             Bitmap.Config.ARGB_8888,
         )
-        val pictures = page.elements.mapNotNull { element ->
-            when (element) {
-                is Picture -> element.file
-                is Clip -> element.poster
-                is TextBox -> null
-            }
-        }.associateWith { images.load(notes.mediaFile(lessonId, it), LONGEST_SIDE.toInt(), software = true)?.asImageBitmap() }
+        val pictures = page.pictureNames().associateWith { images.load(notes.mediaFile(lessonId, it), LONGEST_SIDE.toInt(), software = true)?.asImageBitmap() }
         val ink = notes.ink(lessonId, page.id)[PAGE_LAYER].orEmpty()
         painter().drawPage(Canvas(bitmap), page, ink, scale) { pictures[it] }
         return bitmap

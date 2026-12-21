@@ -1,0 +1,321 @@
+package io.github.max786.sidebook.ui.clip
+
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import io.github.max786.sidebook.AppGraph
+import io.github.max786.sidebook.data.Clip
+import io.github.max786.sidebook.data.Frame
+import io.github.max786.sidebook.data.Library
+import io.github.max786.sidebook.data.Mark
+import io.github.max786.sidebook.data.TextBox
+import io.github.max786.sidebook.data.newId
+import io.github.max786.sidebook.ink.InkLayers
+import io.github.max786.sidebook.ink.InkStroke
+import io.github.max786.sidebook.ink.erasePart
+import io.github.max786.sidebook.ink.isTouchedBy
+import kotlinx.coroutines.launch
+import kotlin.math.max
+
+enum class ClipTool { Pen, Eraser, Text }
+
+/** Text being typed on a clip. [markId] is null until the first words make a new note. */
+@Immutable
+data class ClipText(val markId: String?, val atMs: Long, val box: TextBox, val field: TextFieldState)
+
+/**
+ * The notes on one clip. Each note, called a mark, belongs to a few seconds of the clip or to all
+ * of it, and holds ink and typed text.
+ */
+@Stable
+class ClipModel(
+    private val graph: AppGraph,
+    val lessonId: String,
+    private val pageId: String,
+    private val clipId: String,
+) : ViewModel() {
+    private val notes = graph.notes
+    private val done = mutableStateListOf<Edit>()
+    private val undone = mutableStateListOf<Edit>()
+    private var gestureStart: Content? = null
+
+    /** What the ink file holds. */
+    private var savedInk: InkLayers? = null
+
+    /** Null while it is being read. */
+    var ink by mutableStateOf<InkLayers?>(null)
+        private set
+    var tool by mutableStateOf(ClipTool.Pen)
+        private set
+    var selectedId by mutableStateOf<String?>(null)
+        private set
+    var editing by mutableStateOf<ClipText?>(null)
+        private set
+    var notesHidden by mutableStateOf(false)
+
+    val canUndo: Boolean get() = done.isNotEmpty()
+    val canRedo: Boolean get() = undone.isNotEmpty()
+
+    init {
+        viewModelScope.launch { read() }
+    }
+
+    private suspend fun read() {
+        val layers = notes.ink(lessonId, clipId)
+        if (ink != null) return
+        savedInk = layers
+        ink = layers
+    }
+
+    fun clip(library: Library = notes.library.value): Clip? =
+        library.lesson(lessonId)?.pages?.firstOrNull { it.id == pageId }?.elements?.firstOrNull { it.id == clipId } as? Clip
+
+    fun pick(tool: ClipTool) {
+        finishText()
+        this.tool = tool
+        notesHidden = false
+    }
+
+    fun select(markId: String?) {
+        if (markId != selectedId) finishText()
+        selectedId = markId
+    }
+
+    /** Notes that belong to this place in the clip. */
+    fun shown(clip: Clip, positionMs: Long): List<Mark> = clip.marks.filter { it.isShownAt(positionMs) }
+
+    // Writing
+
+    /** Adds strokes to the selected note while it is visible, or starts a new one here. */
+    fun write(strokes: List<InkStroke>, atMs: Long) {
+        if (strokes.isEmpty()) return
+        if (ink == null) {
+            // Never write a file that lacks the ink that is still being read.
+            viewModelScope.launch {
+                read()
+                write(strokes, atMs)
+            }
+            return
+        }
+        val clip = clip() ?: return
+        val mark = target(clip, atMs)
+        edit { content ->
+            Content(
+                marks = if (content.marks.any { it.id == mark.id }) content.marks else content.marks + mark,
+                ink = content.ink + (mark.id to content.ink[mark.id].orEmpty() + strokes),
+            )
+        }
+        selectedId = mark.id
+    }
+
+    private fun target(clip: Clip, atMs: Long): Mark =
+        clip.marks.firstOrNull { it.id == selectedId && it.isShownAt(atMs) } ?: newMark(clip, atMs)
+
+    private fun newMark(clip: Clip, atMs: Long): Mark {
+        // A note at the very end would never be seen, so it starts a little earlier.
+        val start = atMs.coerceIn(0, (clip.durationMs - SHORTEST_NOTE_MS).coerceAtLeast(0))
+        return Mark(newId(), start, (start + NOTE_MS).coerceAtMost(clip.durationMs))
+    }
+
+    fun beginGesture() {
+        gestureStart = content()
+    }
+
+    fun erase(atMs: Long, from: Offset, to: Offset, radius: Float, whole: Boolean) {
+        val layers = ink ?: return
+        val clip = clip() ?: return
+        var changed = false
+        val after = layers.toMutableMap()
+        for (mark in shown(clip, atMs)) {
+            val before = layers[mark.id] ?: continue
+            val rest = if (whole) before.filterNot { it.isTouchedBy(from, to, radius) } else before.flatMap { it.erasePart(from, to, radius) }
+            if (rest.size != before.size || rest.indices.any { rest[it] !== before[it] }) {
+                after[mark.id] = rest
+                changed = true
+            }
+        }
+        if (changed) ink = after
+    }
+
+    /** Ends a sweep of the eraser, or the dragging of a note along the timeline. */
+    fun endGesture() {
+        val before = gestureStart ?: return
+        gestureStart = null
+        val now = content() ?: return
+        // A note with nothing left on it goes away.
+        val after = now.copy(marks = now.marks.filterNot { mark ->
+            mark.texts.isEmpty() && now.ink[mark.id].isNullOrEmpty() && !before.ink[mark.id].isNullOrEmpty()
+        })
+        if (after == before) return
+        apply(after)
+        remember(Edit(before, after))
+    }
+
+    // Notes in time
+
+    fun setWhole(markId: String, whole: Boolean) = editMark(markId) { it.copy(whole = whole) }
+
+    /** Moves a note or changes how long it is shown. Part of a gesture: call [beginGesture] first. */
+    fun dragMark(markId: String, startMs: Long, endMs: Long) {
+        val content = content() ?: return
+        apply(content.copy(marks = content.marks.map { if (it.id == markId) it.copy(startMs = startMs, endMs = endMs) else it }))
+    }
+
+    fun deleteMark(markId: String) {
+        edit { content -> content.copy(marks = content.marks.filterNot { it.id == markId }) }
+        if (selectedId == markId) selectedId = null
+    }
+
+    private fun editMark(markId: String, change: (Mark) -> Mark) =
+        edit { content -> content.copy(marks = content.marks.map { if (it.id == markId) change(it) else it }) }
+
+    // Text
+
+    /** Starts typing at [point], or in the text that is already there. */
+    fun editTextAt(point: Offset, atMs: Long) {
+        val clip = clip() ?: return
+        val visible = shown(clip, atMs)
+        val present = visible.firstNotNullOfOrNull { mark ->
+            mark.texts.lastOrNull { Rect(it.frame.x, it.frame.y, it.frame.right, it.frame.bottom).inflate(clip.unit * 8).contains(point) }
+                ?.let { mark to it }
+        }
+        if (editing != null) {
+            finishText()
+            // The first tap outside only ends typing.
+            if (present == null) return
+        }
+        if (present != null) {
+            selectedId = present.first.id
+            editing = ClipText(present.first.id, atMs, present.second, TextFieldState(present.second.text))
+            return
+        }
+        val pen = graph.settings.value.pen
+        val size = clip.unit * TEXT_SIZE
+        val x = point.x.coerceIn(0f, clip.videoWidth * 0.8f)
+        val box = TextBox(
+            id = newId(),
+            frame = Frame(x, (point.y - size * 0.7f).coerceIn(0f, clip.videoHeight - size * 1.4f), clip.videoWidth - x - clip.unit * 12, size * 1.4f),
+            text = "",
+            size = size,
+            color = pen.clipColor,
+            hand = pen.textHand,
+        )
+        editing = ClipText(selectedId?.takeIf { id -> visible.any { it.id == id } }, atMs, box, TextFieldState())
+    }
+
+    fun colorText(color: Int) {
+        editing = editing?.let { it.copy(box = it.box.copy(color = color)) }
+    }
+
+    fun widenText(by: Float) {
+        val clip = clip() ?: return
+        editing = editing?.let { typed ->
+            val frame = typed.box.frame
+            val most = clip.videoWidth - frame.x
+            typed.copy(box = typed.box.copy(frame = frame.copy(width = (frame.width + by).coerceIn(minOf(clip.unit * 80, most), most))))
+        }
+    }
+
+    fun finishText() {
+        val typed = editing ?: return
+        editing = null
+        val clip = clip() ?: return
+        val text = typed.field.text.toString().trimEnd()
+        val box = typed.box.copy(text = text).let { it.copy(frame = it.frame.copy(height = graph.painter.heightOf(it, ruled = false))) }
+        if (typed.markId == null) {
+            if (text.isBlank()) return
+            val mark = newMark(clip, typed.atMs).copy(texts = listOf(box))
+            edit { it.copy(marks = it.marks + mark) }
+            selectedId = mark.id
+            return
+        }
+        edit { content ->
+            val marks = content.marks.map { mark ->
+                if (mark.id != typed.markId) return@map mark
+                val others = mark.texts.filterNot { it.id == box.id }
+                mark.copy(texts = if (text.isBlank()) others else if (others.size == mark.texts.size) others + box else mark.texts.map { if (it.id == box.id) box else it })
+            }
+            content.copy(marks = marks.filterNot { it.id == typed.markId && it.texts.isEmpty() && content.ink[it.id].isNullOrEmpty() })
+        }
+    }
+
+    // Playing
+
+    fun update(change: (Clip) -> Clip) {
+        notes.updatePage(lessonId, pageId) { page ->
+            page.copy(elements = page.elements.map { if (it.id == clipId && it is Clip) change(it) else it })
+        }
+    }
+
+    // Undo
+
+    fun undo() {
+        if (editing != null) {
+            finishText()
+            return
+        }
+        val edit = done.removeLastOrNull() ?: return
+        undone += edit
+        selectedId = null
+        apply(edit.before)
+    }
+
+    fun redo() {
+        finishText()
+        val edit = undone.removeLastOrNull() ?: return
+        done += edit
+        selectedId = null
+        apply(edit.after)
+    }
+
+    private fun content(): Content? = clip()?.let { Content(it.marks, ink ?: return null) }
+
+    private fun edit(change: (Content) -> Content) {
+        val before = content() ?: return
+        val after = change(before)
+        if (after == before) return
+        apply(after)
+        remember(Edit(before, after))
+    }
+
+    private fun apply(content: Content) {
+        ink = content.ink
+        val kept = content.marks.mapTo(HashSet()) { it.id }
+        val layers = content.ink.filterKeys { it in kept }
+        if (layers != savedInk) {
+            savedInk = layers
+            notes.saveInk(lessonId, clipId, layers)
+        }
+        update { it.copy(marks = content.marks) }
+    }
+
+    private fun remember(edit: Edit) {
+        undone.clear()
+        done += edit
+        if (done.size > MAX_HISTORY) done.removeAt(0)
+    }
+
+    override fun onCleared() = finishText()
+
+    private data class Content(val marks: List<Mark>, val ink: InkLayers)
+
+    private class Edit(val before: Content, val after: Content)
+
+    companion object {
+        const val NOTE_MS = 3_000L
+        const val SHORTEST_NOTE_MS = 500L
+        private const val TEXT_SIZE = 42f
+        private const val MAX_HISTORY = 100
+    }
+}
+
+/** A thousandth of the clip's longer side. Pen and text sizes are given in it, so they look the same on every clip. */
+val Clip.unit: Float get() = max(videoWidth, videoHeight) / 1000f

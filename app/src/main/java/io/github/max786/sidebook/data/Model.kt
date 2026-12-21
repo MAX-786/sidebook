@@ -23,13 +23,28 @@ data class Lesson(
     val notebookId: String,
     val title: String,
     val createdAt: Long = 0,
+    /** The last change to a page. */
     val editedAt: Long = 0,
+    /** The last change of any kind, a new name for example. Tells versions of a lesson apart. */
+    val changedAt: Long = 0,
     val openedAt: Long = 0,
+    /** Versions of this lesson that were sent to another device or came from one, by [changedAt]. */
+    val shared: List<Long> = emptyList(),
     val source: VideoSource? = null,
     val pages: List<Page> = emptyList(),
     /** The page that was open last, so reopening a lesson returns to it. */
     val lastPageId: String? = null,
-)
+) {
+    /** Names of the pictures, clips and stills on the pages. */
+    fun mediaNames(): Set<String> = pages.flatMapTo(LinkedHashSet()) { page ->
+        page.pictureNames() + page.elements.filterIsInstance<Clip>().map { it.file }
+    }
+
+    /** Everything that can have ink of its own: the pages, and the clips on them. */
+    fun inkOwners(): Set<String> = pages.flatMapTo(LinkedHashSet()) { page ->
+        page.elements.filterIsInstance<Clip>().map { it.id } + page.id
+    }
+}
 
 @Serializable
 data class VideoSource(
@@ -59,6 +74,15 @@ data class Page(
     val editedAt: Long = 0,
 ) {
     val isLandscape: Boolean get() = width > height
+
+    /** The images to read before this page can be drawn. A clip is drawn as its still. */
+    fun pictureNames(): List<String> = elements.mapNotNull { element ->
+        when (element) {
+            is Picture -> element.file
+            is Clip -> element.poster
+            is TextBox -> null
+        }
+    }
 
     companion object {
         const val A4_LONG = 842f
@@ -124,9 +148,15 @@ data class Clip(
     val videoHeight: Int,
     val hasSound: Boolean = false,
     val marks: List<Mark> = emptyList(),
+    /** The part that repeats. Null while the clip simply plays to its end. */
+    val loop: Loop? = null,
+    val speed: Float = 1f,
 ) : Element {
     override fun withFrame(frame: Frame) = copy(frame = frame)
 }
+
+@Serializable
+data class Loop(val startMs: Long, val endMs: Long)
 
 /**
  * A note written on a clip, shown while the clip plays through [startMs]..[endMs].
@@ -157,6 +187,9 @@ data class TextBox(
 ) : Element {
     override fun withFrame(frame: Frame) = copy(frame = frame)
 }
+
+/** For example 0:09.4, for places inside a clip. */
+fun formatTenths(ms: Long): String = "${formatTime(ms)}.${ms / 100 % 10}"
 
 /** For example 4:07 or 1:02:03. */
 fun formatTime(ms: Long): String {

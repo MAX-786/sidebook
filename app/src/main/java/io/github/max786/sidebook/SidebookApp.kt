@@ -6,6 +6,9 @@ import io.github.max786.sidebook.data.Images
 import io.github.max786.sidebook.data.NotesRepository
 import io.github.max786.sidebook.data.Previews
 import io.github.max786.sidebook.data.SettingsStore
+import io.github.max786.sidebook.export.NotebookFile
+import io.github.max786.sidebook.export.Outbox
+import io.github.max786.sidebook.export.PdfFile
 import io.github.max786.sidebook.ink.PagePainter
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -28,13 +31,15 @@ class SidebookApp : Application() {
 }
 
 /** Everything that lives as long as the app does. */
-class AppGraph(app: Application) {
+class AppGraph(val app: Application) {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     val settings = SettingsStore(File(app.filesDir, "settings.json"), scope)
     val notes = NotesRepository(File(app.filesDir, "notes"), scope)
     val images = Images()
     val painter by lazy { PagePainter(app) }
     val previews = Previews(File(app.cacheDir, "previews"), notes, images) { painter }
+    val notebookFile = NotebookFile(notes, File(app.cacheDir, "incoming"))
+    val outbox = Outbox(app, notes, notebookFile, PdfFile(notes, images) { painter })
 }
 
 val Context.graph: AppGraph get() = (applicationContext as SidebookApp).graph

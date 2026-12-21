@@ -150,7 +150,7 @@ internal fun ToolGroup(
     }
 }
 
-private fun List<Int>.replaced(index: Int, color: Int): List<Int> {
+internal fun List<Int>.replaced(index: Int, color: Int): List<Int> {
     val present = indexOf(color)
     // Picking a colour that is already in the toolbar swaps the two.
     return mapIndexed { i, old ->
@@ -163,7 +163,7 @@ private fun List<Int>.replaced(index: Int, color: Int): List<Int> {
 }
 
 @Composable
-private fun ToolButton(icon: ImageVector, label: String, selected: Boolean, onClick: () -> Unit) {
+internal fun ToolButton(icon: ImageVector, label: String, selected: Boolean, onClick: () -> Unit) {
     val colors = Theme.colors
     val shape = RoundedCornerShape(12.dp)
     Box(
@@ -291,8 +291,7 @@ private fun ToolOptions(
 
 /** A line as it will look on the page. */
 @Composable
-private fun LinePreview(color: Color, thickness: Float) {
-    val paper = Theme.colors.paper
+internal fun LinePreview(color: Color, thickness: Float, paper: Color = Theme.colors.paper) {
     Canvas(Modifier.fillMaxWidth().height(64.dp).background(paper, RoundedCornerShape(10.dp))) {
         val path = Path().apply {
             moveTo(size.width * 0.12f, size.height * 0.62f)

@@ -53,6 +53,7 @@ import io.github.max786.sidebook.data.Hit
 import io.github.max786.sidebook.data.Lesson
 import io.github.max786.sidebook.data.Library
 import io.github.max786.sidebook.data.Notebook
+import io.github.max786.sidebook.data.NotesRepository.Touch
 import io.github.max786.sidebook.data.search
 import io.github.max786.sidebook.graph
 import io.github.max786.sidebook.ui.kit.ButtonKind
@@ -186,7 +187,7 @@ fun LibraryScreen(capturing: Boolean, actions: LibraryActions) {
             dialog = null
         }
         is LibraryDialog.RenameLesson -> RenameDialog("Lesson name", open.lesson.title, onDismiss = { dialog = null }) { name ->
-            notes.updateLesson(open.lesson.id, touch = false) { it.copy(title = name) }
+            notes.updateLesson(open.lesson.id, Touch.Details) { it.copy(title = name) }
             dialog = null
         }
         is LibraryDialog.NewLesson -> RenameDialog("New lesson", open.name, confirm = "Create", onDismiss = { dialog = null }) { name ->
@@ -195,7 +196,7 @@ fun LibraryScreen(capturing: Boolean, actions: LibraryActions) {
             actions.onOpenLesson(lesson.id, null, true)
         }
         is LibraryDialog.MoveLesson -> MoveDialog(library, open.lesson, onDismiss = { dialog = null }) { target ->
-            notes.updateLesson(open.lesson.id, touch = false) { it.copy(notebookId = target) }
+            notes.updateLesson(open.lesson.id, Touch.Details) { it.copy(notebookId = target) }
             dialog = null
             library.notebook(target)?.let { notices.show("Moved to ${it.name}", "Open") { open(it.id) } }
         }

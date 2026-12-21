@@ -1,0 +1,283 @@
+package io.github.max786.sidebook.ui.settings
+
+import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.Intent
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.github.max786.sidebook.BuildConfig
+import io.github.max786.sidebook.capture.Access
+import io.github.max786.sidebook.data.AfterCapture
+import io.github.max786.sidebook.data.CaptureLayout
+import io.github.max786.sidebook.data.Settings
+import io.github.max786.sidebook.data.TapAction
+import io.github.max786.sidebook.data.ThemeChoice
+import io.github.max786.sidebook.graph
+import io.github.max786.sidebook.ink.PageGeometry
+import io.github.max786.sidebook.ui.kit.ButtonKind
+import io.github.max786.sidebook.ui.kit.Icons
+import io.github.max786.sidebook.ui.kit.LocalNotices
+import io.github.max786.sidebook.ui.kit.SbButton
+import io.github.max786.sidebook.ui.kit.SbIconButton
+import io.github.max786.sidebook.ui.kit.SbSlider
+import io.github.max786.sidebook.ui.kit.Segmented
+import io.github.max786.sidebook.ui.kit.SwitchRow
+import io.github.max786.sidebook.ui.kit.pressable
+import io.github.max786.sidebook.ui.lesson.PaperPicker
+import io.github.max786.sidebook.ui.theme.Theme
+import io.github.max786.sidebook.ui.theme.Type
+
+@Composable
+fun SettingsScreen(onBack: () -> Unit, onImport: () -> Unit, onBackup: () -> Unit) {
+    val context = LocalContext.current
+    val store = context.graph.settings
+    val settings by store.state.collectAsStateWithLifecycle()
+    val library by context.graph.notes.library.collectAsStateWithLifecycle()
+    fun set(change: (Settings) -> Settings) = store.update(change)
+    val colors = Theme.colors
+
+    Column(
+        Modifier.fillMaxSize().background(colors.sheet)
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)),
+    ) {
+        Row(Modifier.fillMaxWidth().height(64.dp).padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            SbIconButton(Icons.Back, "Back", onBack)
+            Text("Settings", style = Type.title, modifier = Modifier.padding(start = 6.dp).semantics { heading() })
+        }
+        Column(
+            Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(start = 24.dp, end = 24.dp, bottom = 40.dp)
+                .navigationBarsPadding(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(38.dp),
+        ) {
+            Section("Capturing") {
+                Choice("A tap on the tab takes") {
+                    Segmented(TapAction.entries, settings.tap, { tap -> set { it.copy(tap = tap) } }, { if (it == TapAction.Area) "My area" else "The whole screen" })
+                }
+                Choice("Then") {
+                    Segmented(
+                        AfterCapture.entries, settings.afterCapture, { after -> set { it.copy(afterCapture = after) } },
+                        { if (it == AfterCapture.OpenPage) "Open the page to write" else "Keep watching" },
+                    )
+                }
+                Choice("Where the picture goes") { LayoutPicker(settings.layout) { layout -> set { it.copy(layout = layout) } } }
+                Choice("Paper") { PaperPicker(settings.paper, { paper -> set { it.copy(paper = paper) } }) }
+                SwitchRow(
+                    "Pause the video while I write", settings.pauseVideo, { on -> set { it.copy(pauseVideo = on) } },
+                    detail = "It plays on when you tap Done",
+                )
+                SwitchRow("Record clips with sound", settings.clipSound, { on -> set { it.copy(clipSound = on) } })
+                Choice("Longest clip") {
+                    Segmented(listOf(30, 60, 120, 300), settings.clipSeconds, { s -> set { it.copy(clipSeconds = s) } }, { if (it < 60) "$it s" else "${it / 60} min" })
+                }
+            }
+            Section("The tab at the edge") {
+                Choice("How visible it is") {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+                        SbSlider(settings.tabOpacity, { value -> set { it.copy(tabOpacity = value) } }, 0.12f..1f, "How visible the tab is", Modifier.weight(1f))
+                        TabSample(settings.tabOpacity, settings.tabOnRight)
+                    }
+                }
+                Choice("Side") {
+                    Segmented(listOf(false, true), settings.tabOnRight, { right -> set { it.copy(tabOnRight = right) } }, { if (it) "Right" else "Left" })
+                }
+            }
+            Section("Writing") {
+                SwitchRow(
+                    "Draw with a finger", settings.drawWithFinger, { on -> set { it.copy(fingerDraws = on) } },
+                    detail = "A pen always writes. When this is off, fingers only turn, move and zoom pages.",
+                )
+            }
+            AccessSection()
+            Section("Appearance") {
+                Segmented(
+                    ThemeChoice.entries, settings.theme, { theme -> set { it.copy(theme = theme) } },
+                    { if (it == ThemeChoice.System) "Same as the device" else it.name },
+                )
+            }
+            Section("Your notes") {
+                Text(
+                    "Everything stays on this device. Sidebook has no account and no access to the internet, so a backup is a file that you keep somewhere else.",
+                    style = Type.body,
+                    color = colors.inkSoft,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    SbButton("Save a backup", onBackup, kind = ButtonKind.Quiet, icon = Icons.Share, enabled = library.lessons.isNotEmpty())
+                    SbButton("Open a file", onImport, kind = ButtonKind.Quiet, icon = Icons.Import)
+                }
+            }
+            Text("Sidebook ${BuildConfig.VERSION_NAME}, free and open source", style = Type.meta, color = colors.inkSoft)
+        }
+    }
+}
+
+@Composable
+private fun Section(title: String, content: @Composable () -> Unit) {
+    Column(Modifier.widthIn(max = 620.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(20.dp)) {
+        Text(title, style = Type.title, modifier = Modifier.semantics { heading() })
+        content()
+    }
+}
+
+@Composable
+private fun Choice(title: String, content: @Composable () -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+        Text(title, style = Type.label)
+        content()
+    }
+}
+
+/** Small drawings of a page with the picture beside, above, or on all of it. */
+@Composable
+private fun LayoutPicker(selected: CaptureLayout, onPick: (CaptureLayout) -> Unit) {
+    val colors = Theme.colors
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        for (layout in CaptureLayout.entries) {
+            val name = when (layout) {
+                CaptureLayout.NotesBeside -> "Room beside it"
+                CaptureLayout.NotesBelow -> "Room below it"
+                CaptureLayout.FullPage -> "Fills the page"
+            }
+            val shape = RoundedCornerShape(6.dp)
+            Column(
+                Modifier
+                    .semantics { this.selected = layout == selected }
+                    .pressable(RoundedCornerShape(12.dp), role = Role.RadioButton) { onPick(layout) }
+                    .padding(8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(7.dp),
+            ) {
+                Box(Modifier.height(96.dp), contentAlignment = Alignment.Center) {
+                    val (width, height, frame) = PageGeometry.captureLayout(layout, 16, 9)
+                    Canvas(
+                        Modifier
+                            .size((width / 8.2f).dp, (height / 8.8f).dp)
+                            .background(colors.paper, shape)
+                            .border(if (layout == selected) 2.dp else 1.dp, if (layout == selected) colors.ink else colors.line, shape),
+                    ) {
+                        val scale = size.width / width
+                        val picture = Rect(frame.x * scale, frame.y * scale, frame.right * scale, frame.bottom * scale)
+                        drawRect(Color(0xFF55606B), picture.topLeft, picture.size)
+                        if (layout == CaptureLayout.FullPage) return@Canvas
+                        val step = 9.dp.toPx()
+                        var y = step
+                        while (y < size.height - 4.dp.toPx()) {
+                            val from = if (y < picture.bottom + 3.dp.toPx() && layout == CaptureLayout.NotesBelow) size.width
+                            else if (y < picture.bottom + 3.dp.toPx()) picture.right + 4.dp.toPx() else 5.dp.toPx()
+                            if (from < size.width) drawLine(Color(0xFFB9C3CE), Offset(from, y), Offset(size.width - 5.dp.toPx(), y), 1.dp.toPx())
+                            y += step
+                        }
+                    }
+                }
+                Text(name, style = Type.meta, color = if (layout == selected) colors.ink else colors.inkSoft)
+            }
+        }
+    }
+}
+
+/** The tab as it will look over a video. */
+@Composable
+private fun TabSample(opacity: Float, onRight: Boolean) {
+    val radius = 13.dp
+    Box(Modifier.size(112.dp, 68.dp).background(Color(0xFF20252A), RoundedCornerShape(10.dp))) {
+        val shape = if (onRight) RoundedCornerShape(topStart = radius, bottomStart = radius) else RoundedCornerShape(topEnd = radius, bottomEnd = radius)
+        Box(
+            Modifier
+                .align(if (onRight) Alignment.CenterEnd else Alignment.CenterStart)
+                .alpha(opacity)
+                .size(16.dp, 46.dp)
+                .background(Theme.colors.signal, shape),
+        )
+    }
+}
+
+/** What Android has to allow, with its present state. */
+@Composable
+private fun AccessSection() {
+    val context = LocalContext.current
+    var canShowTab by remember { mutableStateOf(Access.canShowTab(context)) }
+    var canFindVideo by remember { mutableStateOf(Access.canFindVideo(context)) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        canShowTab = Access.canShowTab(context)
+        canFindVideo = Access.canFindVideo(context)
+    }
+    val notices = LocalNotices.current
+    fun open(intent: Intent) {
+        if (!context.openSettings(intent)) notices.show("Open Android's settings and look for Sidebook under apps")
+    }
+    Section("Permissions") {
+        AccessRow(
+            "Show the tab over other apps",
+            "Needed to capture while a video plays",
+            canShowTab,
+        ) { open(Access.tabSettings(context)) }
+        AccessRow(
+            "Find my place in the video",
+            "Names lessons after the video, notes the time on each page, and pauses and resumes. Android calls this notification access. Sidebook does not read notifications.",
+            canFindVideo,
+        ) { open(Access.videoSettings(context)) }
+    }
+}
+
+@Composable
+private fun AccessRow(title: String, detail: String, allowed: Boolean, onOpen: () -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(title, style = Type.label)
+            Text(detail, style = Type.bodySoft, color = Theme.colors.inkSoft)
+        }
+        SbButton(if (allowed) "Allowed" else "Allow", onOpen, kind = if (allowed) ButtonKind.Quiet else ButtonKind.Primary)
+    }
+}
+
+/** Some makers leave a settings page out. Returns false then. */
+fun Context.openSettings(intent: Intent): Boolean = try {
+    startActivity(intent)
+    true
+} catch (missing: ActivityNotFoundException) {
+    false
+}

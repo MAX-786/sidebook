@@ -1,0 +1,376 @@
+package io.github.max786.sidebook.ui.clip
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import io.github.max786.sidebook.data.Clip
+import io.github.max786.sidebook.data.Loop
+import io.github.max786.sidebook.data.PenColors
+import io.github.max786.sidebook.data.PenSettings
+import io.github.max786.sidebook.data.formatTenths
+import io.github.max786.sidebook.data.formatTime
+import io.github.max786.sidebook.graph
+import io.github.max786.sidebook.ui.canvas.Viewport
+import io.github.max786.sidebook.ui.kit.ButtonKind
+import io.github.max786.sidebook.ui.kit.ColorDot
+import io.github.max786.sidebook.ui.kit.Divider
+import io.github.max786.sidebook.ui.kit.Icons
+import io.github.max786.sidebook.ui.kit.LocalNotices
+import io.github.max786.sidebook.ui.kit.MenuItem
+import io.github.max786.sidebook.ui.kit.Popover
+import io.github.max786.sidebook.ui.kit.SbButton
+import io.github.max786.sidebook.ui.kit.SbChip
+import io.github.max786.sidebook.ui.kit.SbIconButton
+import io.github.max786.sidebook.ui.kit.SbSlider
+import io.github.max786.sidebook.ui.kit.Segmented
+import io.github.max786.sidebook.ui.lesson.LinePreview
+import io.github.max786.sidebook.ui.lesson.Palette
+import io.github.max786.sidebook.ui.lesson.ToolButton
+import io.github.max786.sidebook.ui.lesson.rememberImage
+import io.github.max786.sidebook.ui.lesson.replaced
+import io.github.max786.sidebook.ui.theme.Theme
+import io.github.max786.sidebook.ui.theme.Type
+import java.io.File
+
+/** One clip: play it slowly, repeat a part of it, and write notes on its moments. */
+@Composable
+fun ClipScreen(
+    lessonId: String,
+    pageId: String,
+    clipId: String,
+    onBack: () -> Unit,
+    onShareClip: (File, String) -> Unit,
+    /** Set when the clip was just recorded. Done then goes back to the video. */
+    onReturnToVideo: (() -> Unit)? = null,
+) {
+    val context = LocalContext.current
+    val graph = context.graph
+    val library by graph.notes.library.collectAsStateWithLifecycle()
+    val settings by graph.settings.state.collectAsStateWithLifecycle()
+    val model = viewModel { ClipModel(graph, lessonId, pageId, clipId) }
+    val clip = model.clip(library)
+    val colors = Theme.colors
+    if (clip == null) {
+        // Deleted, or not read yet.
+        Box(Modifier.fillMaxSize().background(colors.desk))
+        if (library.loaded) LaunchedEffect(Unit) { onBack() }
+        return
+    }
+    val lesson = library.lesson(lessonId)
+    val file = remember(clip.file) { graph.notes.mediaFile(lessonId, clip.file) }
+    val poster = rememberImage(graph.notes.mediaFile(lessonId, clip.poster))
+    val player = remember(file) {
+        ClipPlayer(context, file, clip.durationMs).apply {
+            setSpeed(clip.speed)
+            repeat(clip.loop)
+            play()
+        }
+    }
+    DisposableEffect(player) { onDispose { player.release() } }
+    LaunchedEffect(player) { player.follow() }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
+        player.pause()
+        model.finishText()
+    }
+    LaunchedEffect(player.isPlaying) {
+        if (player.isPlaying) {
+            model.finishText()
+            model.select(null)
+        }
+    }
+    val notices = LocalNotices.current
+    LaunchedEffect(player.failed) { if (player.failed) notices.show("This clip cannot be played") }
+
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(model.editing == null) { if (model.editing == null) focus.requestFocus() }
+    BackHandler(enabled = model.editing != null || model.selectedId != null) {
+        if (model.editing != null) model.finishText() else model.select(null)
+    }
+
+    val viewport = remember { Viewport() }
+    BoxWithConstraints(
+        Modifier
+            .fillMaxSize()
+            .background(colors.desk)
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top))
+            .focusRequester(focus)
+            .focusable()
+            .onKeyEvent { event ->
+                if (event.type != KeyEventType.KeyDown || model.editing != null) return@onKeyEvent false
+                when {
+                    event.isCtrlPressed && event.key == Key.Z -> if (event.isShiftPressed) model.redo() else model.undo()
+                    event.isCtrlPressed && event.key == Key.Y -> model.redo()
+                    event.key == Key.Spacebar || event.key == Key.MediaPlayPause -> player.toggle()
+                    event.key == Key.DirectionRight -> player.step(1)
+                    event.key == Key.DirectionLeft -> player.step(-1)
+                    event.key == Key.Delete -> model.selectedId?.let(model::deleteMark)
+                    else -> return@onKeyEvent false
+                }
+                true
+            },
+    ) {
+        val width = maxWidth
+        val compact = width < 700.dp
+        val short = maxHeight < 480.dp
+        val density = LocalDensity.current
+        val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+        val onPen: ((PenSettings) -> PenSettings) -> Unit = graph.settings::updatePen
+        Column(Modifier.fillMaxSize()) {
+            Row(
+                Modifier.fillMaxWidth().height(64.dp).padding(horizontal = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                SbIconButton(Icons.Back, "Back", onBack)
+                Column(Modifier.weight(1f).padding(horizontal = 6.dp)) {
+                    Text("Clip, ${formatTime(clip.durationMs + 500)}", style = Type.name, maxLines = 1)
+                    Text(lesson?.title.orEmpty(), style = Type.meta, color = colors.inkSoft, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                if (!compact) ClipTools(model, settings.pen, onPen)
+                Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+                    SbIconButton(Icons.Undo, "Undo", model::undo, enabled = model.canUndo || model.editing != null)
+                    SbIconButton(Icons.Redo, "Redo", model::redo, enabled = model.canRedo)
+                    ClipMenu(model, clip) { onShareClip(file, lesson?.title.orEmpty()) }
+                    if (onReturnToVideo != null) {
+                        SbButton("Done", { model.finishText(); onReturnToVideo() }, Modifier.padding(start = 6.dp))
+                    } else if (!compact) {
+                        SbButton("Done", onBack, Modifier.padding(start = 6.dp))
+                    }
+                }
+            }
+            Box(
+                Modifier.weight(1f).onSizeChanged {
+                    val margin = with(density) { 14.dp.toPx() }
+                    viewport.area = Rect(margin, margin / 2, it.width - margin, (it.height - margin).coerceAtLeast(margin + 1))
+                },
+            ) {
+                ClipStage(
+                    model, clip, player, poster, settings, viewport,
+                    onPenSeen = { if (!settings.penSeen) graph.settings.update { it.copy(penSeen = true) } },
+                )
+                if (compact) ClipTools(model, settings.pen, onPen, Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp))
+            }
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .background(colors.sheet, RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp))
+                    .padding(start = 18.dp, end = 18.dp, top = 6.dp, bottom = bottom + if (short) 8.dp else 16.dp),
+            ) {
+                PlayRow(model, clip, player, compact)
+                ClipTimeline(
+                    model, clip, player, file, poster,
+                    stripHeight = if (short) 38.dp else 58.dp,
+                    mostLanes = if (short) 1 else 3,
+                    modifier = Modifier.padding(top = 8.dp),
+                )
+                if (compact) NoteOptions(model, clip, Modifier.padding(top = 10.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlayRow(model: ClipModel, clip: Clip, player: ClipPlayer, compact: Boolean) {
+    val colors = Theme.colors
+    Row(Modifier.fillMaxWidth().height(56.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (!compact) SbIconButton(Icons.StepBack, "One frame back", { player.step(-1) }, tint = colors.inkSoft)
+        SbIconButton(if (player.isPlaying) Icons.Pause else Icons.Play, if (player.isPlaying) "Pause" else "Play", player::toggle, size = 52.dp, iconSize = 30.dp)
+        if (!compact) SbIconButton(Icons.StepForward, "One frame forward", { player.step(1) }, tint = colors.inkSoft)
+        Position(player, clip, Modifier.padding(start = 6.dp, end = 12.dp))
+        SpeedButton(model, clip, player)
+        SbChip(
+            "Loop",
+            {
+                val loop = if (player.loop == null) clip.loop ?: Loop(0, clip.durationMs) else null
+                player.repeat(loop)
+                model.update { it.copy(loop = loop) }
+            },
+            Modifier.padding(start = 6.dp),
+            selected = player.loop != null,
+            icon = Icons.Loop,
+        )
+        Spacer(Modifier.weight(1f))
+        if (!compact) NoteOptions(model, clip)
+    }
+}
+
+@Composable
+private fun Position(player: ClipPlayer, clip: Clip, modifier: Modifier = Modifier) {
+    Text("${formatTenths(player.positionMs)} / ${formatTime(clip.durationMs + 500)}", style = Type.number, modifier = modifier)
+}
+
+@Composable
+private fun SpeedButton(model: ClipModel, clip: Clip, player: ClipPlayer) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        SbChip(speedName(clip.speed), { open = true }, Modifier.semantics { contentDescription = "Speed, ${speedName(clip.speed)}" }, selected = clip.speed != 1f)
+        Popover(open, onDismiss = { open = false }) {
+            Column(Modifier.width(300.dp).padding(10.dp)) {
+                Segmented(
+                    options = listOf(0.25f, 0.5f, 0.75f, 1f),
+                    selected = clip.speed,
+                    onSelect = { speed ->
+                        player.setSpeed(speed)
+                        model.update { it.copy(speed = speed) }
+                    },
+                    label = ::speedName,
+                )
+            }
+        }
+    }
+}
+
+private fun speedName(speed: Float): String = if (speed == 1f) "1x" else "${speed}x"
+
+/** How long the selected note stays on the picture. */
+@Composable
+private fun NoteOptions(model: ClipModel, clip: Clip, modifier: Modifier = Modifier) {
+    val mark = clip.marks.firstOrNull { it.id == model.selectedId }
+    val colors = Theme.colors
+    if (mark == null) {
+        if (clip.marks.isEmpty()) {
+            Text("Stop where it matters and write on the picture", style = Type.meta, color = colors.inkSoft, maxLines = 1, modifier = modifier)
+        }
+        return
+    }
+    Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text("Show this note", style = Type.labelSmall, color = colors.inkSoft, maxLines = 1)
+        val seconds = (mark.endMs - mark.startMs + 50) / 100 / 10f
+        Segmented(
+            options = listOf(false, true),
+            selected = mark.whole,
+            onSelect = { model.setWhole(mark.id, it) },
+            label = { whole -> if (whole) "Whole clip" else "${if (seconds % 1f == 0f) seconds.toInt() else seconds} seconds" },
+            modifier = Modifier.width(236.dp),
+        )
+        SbIconButton(Icons.Trash, "Delete this note", { model.deleteMark(mark.id) }, tint = colors.inkSoft)
+    }
+}
+
+@Composable
+private fun ClipTools(model: ClipModel, pen: PenSettings, onPen: ((PenSettings) -> PenSettings) -> Unit, modifier: Modifier = Modifier) {
+    var options by remember { mutableStateOf(false) }
+    var palette by remember { mutableStateOf<Int?>(null) }
+    Row(
+        modifier.background(Theme.colors.sheet, RoundedCornerShape(16.dp)).height(52.dp).padding(horizontal = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box {
+            ToolButton(Icons.Pen, "Pen", model.tool == ClipTool.Pen) { if (model.tool == ClipTool.Pen) options = true else model.pick(ClipTool.Pen) }
+            Popover(options, onDismiss = { options = false }) {
+                Column(Modifier.width(300.dp).padding(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Thickness", style = Type.meta, color = Theme.colors.inkSoft)
+                    LinePreview(Color(pen.clipColor), pen.clipPenSize, paper = Color(0xFF17191C))
+                    SbSlider(pen.clipPenSize, { size -> onPen { it.copy(clipPenSize = size) } }, 2f..14f, "Thickness")
+                }
+            }
+        }
+        ToolButton(Icons.Eraser, "Eraser", model.tool == ClipTool.Eraser) { model.pick(ClipTool.Eraser) }
+        ToolButton(Icons.Text, "Text", model.tool == ClipTool.Text) { model.pick(ClipTool.Text) }
+        Divider(Modifier.padding(horizontal = 6.dp))
+        val usesColor = model.tool != ClipTool.Eraser
+        fun pick(i: Int) {
+            onPen { it.copy(clipColorIndex = i) }
+            if (!usesColor) model.pick(ClipTool.Pen)
+            model.colorText(pen.clipColors[i])
+        }
+        pen.clipColors.forEachIndexed { i, color ->
+            Box {
+                ColorDot(
+                    color = Color(color),
+                    label = PenColors.name(color),
+                    selected = usesColor && i == pen.clipColorIndex,
+                    onClick = { if (usesColor && i == pen.clipColorIndex) palette = i else pick(i) },
+                    touch = 40.dp,
+                    onLongClickLabel = "Change this colour",
+                    onLongClick = {
+                        pick(i)
+                        palette = i
+                    },
+                )
+                Popover(palette == i, onDismiss = { palette = null }) {
+                    Palette(PenColors.forClip, selected = color) { picked ->
+                        onPen { it.copy(clipColors = it.clipColors.replaced(i, picked)) }
+                        model.colorText(picked)
+                        palette = null
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ClipMenu(model: ClipModel, clip: Clip, onShare: () -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        SbIconButton(Icons.More, "More", { open = true })
+        Popover(open, onDismiss = { open = false }) {
+            fun then(action: () -> Unit): () -> Unit = {
+                open = false
+                action()
+            }
+            if (clip.marks.isNotEmpty()) {
+                MenuItem(
+                    if (model.notesHidden) "Show notes" else "Hide notes",
+                    then { model.notesHidden = !model.notesHidden },
+                    icon = if (model.notesHidden) Icons.Eye else Icons.EyeOff,
+                )
+            }
+            MenuItem("Share the video", then(onShare), icon = Icons.Share, detail = "Without your notes")
+        }
+    }
+}

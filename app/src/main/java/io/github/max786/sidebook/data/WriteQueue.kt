@@ -49,6 +49,12 @@ internal class WriteQueue(scope: CoroutineScope) {
 
     suspend fun flush() = withContext(thread) { runAll() }
 
+    /** Finishes all writes, then runs [task] while no other write can happen. Failures go to the caller. */
+    suspend fun exclusively(task: () -> Unit) = withContext(thread) {
+        runAll()
+        task()
+    }
+
     private fun runAll() {
         val retry = LinkedHashMap<String, () -> Unit>()
         while (true) {

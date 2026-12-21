@@ -23,10 +23,8 @@ import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import io.github.max786.sidebook.data.Clip
 import io.github.max786.sidebook.data.Images
 import io.github.max786.sidebook.data.Page
-import io.github.max786.sidebook.data.Picture
 import io.github.max786.sidebook.graph
 import io.github.max786.sidebook.ink.InkStroke
 import io.github.max786.sidebook.ui.theme.LocalReducedMotion
@@ -94,12 +92,7 @@ fun PageView(
 fun rememberPictures(lessonId: String, page: Page): Map<String, ImageBitmap?> {
     val notes = LocalContext.current.graph.notes
     val result = LinkedHashMap<String, ImageBitmap?>()
-    for (element in page.elements) {
-        val name = when (element) {
-            is Picture -> element.file
-            is Clip -> element.poster
-            else -> continue
-        }
+    for (name in page.pictureNames()) {
         key(name) { result[name] = rememberImage(notes.mediaFile(lessonId, name)) }
     }
     return result

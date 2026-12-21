@@ -1,0 +1,151 @@
+package io.github.max786.sidebook.ui.share
+
+import android.text.format.Formatter
+import android.util.Log
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import io.github.max786.sidebook.data.Clip
+import io.github.max786.sidebook.data.Lesson
+import io.github.max786.sidebook.export.Format
+import io.github.max786.sidebook.graph
+import io.github.max786.sidebook.ui.kit.ButtonKind
+import io.github.max786.sidebook.ui.kit.LocalNotices
+import io.github.max786.sidebook.ui.kit.SbButton
+import io.github.max786.sidebook.ui.kit.SbDialog
+import io.github.max786.sidebook.ui.kit.Segmented
+import io.github.max786.sidebook.ui.theme.Theme
+import io.github.max786.sidebook.ui.theme.Type
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import java.io.File
+
+/** Sends, saves or prints lessons. */
+@Composable
+fun ShareDialog(name: String, lessons: List<Lesson>, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val graph = context.graph
+    val notices = LocalNotices.current
+    val scope = rememberCoroutineScope()
+    val colors = Theme.colors
+    var format by rememberSaveable { mutableStateOf(Format.Sidebook) }
+    var work by remember { mutableStateOf<Job?>(null) }
+    var progress by remember { mutableFloatStateOf(0f) }
+    var ready by remember { mutableStateOf<File?>(null) }
+    val pages = lessons.sumOf { it.pages.size }
+    val clips = lessons.sumOf { lesson -> lesson.pages.sumOf { page -> page.elements.count { it is Clip } } }
+    val bytes by produceState<Long?>(null, lessons) { value = graph.notebookFile.sizeOf(lessons.map { it.id }) }
+
+    /** Makes the file, then does something with it. */
+    fun make(then: suspend (File) -> Unit) {
+        progress = 0f
+        work = scope.launch {
+            try {
+                then(graph.outbox.make(format, name, lessons.map { it.id }) { progress = it })
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                Log.e("Sidebook", "Could not make the file", failure)
+                notices.show("The file could not be made. The storage may be full.")
+            } finally {
+                work = null
+            }
+        }
+    }
+
+    val saveAs = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(format.mime)) { uri ->
+        val file = ready ?: return@rememberLauncherForActivityResult
+        ready = null
+        if (uri != null) scope.launch {
+            try {
+                graph.outbox.save(file, uri)
+                notices.show("${file.name} saved")
+                onDismiss()
+            } catch (failure: Exception) {
+                Log.e("Sidebook", "Could not save the file", failure)
+                notices.show("The file could not be saved there")
+            }
+        }
+    }
+
+    SbDialog(
+        title = "Share $name",
+        onDismiss = onDismiss,
+        actions = {
+            if (work != null) {
+                SbButton("Cancel", { work?.cancel() }, kind = ButtonKind.Quiet)
+            } else {
+                SbButton("Save", { make { ready = it; saveAs.launch(it.name) } }, kind = ButtonKind.Quiet)
+                if (format == Format.Pdf) {
+                    SbButton(
+                        "Print",
+                        {
+                            make { file ->
+                                graph.outbox.print(context, file, pages, landscape = lessons.first().pages.first().isLandscape)
+                                onDismiss()
+                            }
+                        },
+                        kind = ButtonKind.Quiet,
+                    )
+                }
+                SbButton("Send", {
+                    make { file ->
+                        if (graph.outbox.send(context, file, format.mime)) onDismiss() else notices.show("No app on this device takes files")
+                    }
+                })
+            }
+        },
+    ) {
+        Segmented(
+            options = Format.entries,
+            selected = format,
+            onSelect = { if (work == null) format = it },
+            label = { if (it == Format.Pdf) "PDF" else "Sidebook file" },
+        )
+        Column(Modifier.padding(top = 16.dp).height(112.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            when {
+                work != null -> {
+                    Text("Making the file", style = Type.bodySoft, color = colors.inkSoft)
+                    Box(Modifier.padding(top = 6.dp).fillMaxWidth().height(6.dp).clip(CircleShape).background(colors.selected)) {
+                        Box(Modifier.fillMaxHeight().fillMaxWidth(progress.coerceIn(0f, 1f)).background(colors.ink))
+                    }
+                }
+                format == Format.Sidebook -> {
+                    Text("For another phone or tablet with Sidebook. Everything can still be edited there, and clips still play.", style = Type.body)
+                    bytes?.let { Text("About ${Formatter.formatShortFileSize(context, it)}", style = Type.bodySoft, color = colors.inkSoft) }
+                }
+                else -> {
+                    Text("For reading and printing anywhere, on A4 sheets.", style = Type.body)
+                    Text(
+                        (if (pages == 1) "1 page" else "$pages pages") + if (clips > 0) ". Clips appear as pictures." else "",
+                        style = Type.bodySoft,
+                        color = colors.inkSoft,
+                    )
+                }
+            }
+        }
+    }
+}

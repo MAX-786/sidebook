@@ -26,7 +26,7 @@ data class LessonDestination(
 data class PracticeDestination(val notebookId: String) : Destination
 
 @Serializable
-data class ClipDestination(val lessonId: String, val pageId: String, val clipId: String) : Destination
+data class ClipDestination(val lessonId: String, val pageId: String, val clipId: String, val fromCapture: Boolean = false) : Destination
 
 @Serializable
 data object SettingsDestination : Destination

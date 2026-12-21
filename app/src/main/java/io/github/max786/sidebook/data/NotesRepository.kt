@@ -118,6 +118,7 @@ class NotesRepository(
             title = title.trim(),
             createdAt = time,
             editedAt = time,
+            changedAt = time,
             source = source,
         )
         putLesson(lesson)
@@ -135,12 +136,18 @@ class NotesRepository(
         saveLesson(lesson.id)
     }
 
-    /** Changes a lesson. Pass [touch] = false for things the user would not call an edit. */
-    fun updateLesson(id: String, touch: Boolean = true, change: (Lesson) -> Lesson) {
+    fun updateLesson(id: String, touch: Touch = Touch.Pages, change: (Lesson) -> Lesson) {
         var changed = false
         state.update { library ->
             val before = library.lesson(id) ?: return@update library.also { changed = false }
-            val after = change(before).let { if (touch) it.copy(editedAt = now()) else it }
+            val time = now()
+            val after = change(before).let {
+                when (touch) {
+                    Touch.Pages -> it.copy(editedAt = time, changedAt = time)
+                    Touch.Details -> if (it == before) it else it.copy(changedAt = time)
+                    Touch.Nothing -> it
+                }
+            }
             changed = after != before
             if (changed) library.copy(lessons = library.lessons.map { if (it.id == id) after else it }) else library
         }
@@ -187,6 +194,39 @@ class NotesRepository(
         }
         saveNotebooks()
         ids.forEach(::saveLesson)
+    }
+
+    /**
+     * Takes in a lesson that came from a file. Its ink and media are ready in [folder], which is
+     * moved into place. When the lesson is here already, the version it replaces goes to the trash.
+     */
+    suspend fun adopt(lesson: Lesson, folder: File) {
+        val target = lessonFolder(lesson.id)
+        writes.exclusively {
+            target.parentFile?.mkdirs()
+            if (target.exists()) {
+                trash.mkdirs()
+                val old = File(trash, "${lesson.id}-${now()}")
+                if (!target.renameTo(old)) throw IOException("Cannot move ${lesson.id} to the trash")
+                old.setLastModified(now())
+            }
+            if (!folder.renameTo(target)) throw IOException("Cannot move ${lesson.id} into place")
+        }
+        synchronized(inkCache) { inkCache.keys.removeAll { it.startsWith(target.path) } }
+        putLesson(lesson)
+        flush()
+    }
+
+    /** What a change to a lesson means for its dates. */
+    enum class Touch {
+        /** Something on the pages changed. */
+        Pages,
+
+        /** Only the name, the notebook or a flag changed. The lesson keeps its place in the list. */
+        Details,
+
+        /** Nothing worth sending to another device, for example which page was open last. */
+        Nothing,
     }
 
     /** What [deleteLesson] and [deleteNotebook] removed. */
@@ -298,15 +338,7 @@ class NotesRepository(
         val old = now() - KEEP_UNUSED_MS
         trash.listFiles()?.filter { it.lastModified() < old }?.forEach { it.deleteRecursively() }
         for (lesson in library.lessons) {
-            val used = lesson.pages.flatMapTo(HashSet()) { page ->
-                page.elements.flatMap { element ->
-                    when (element) {
-                        is Picture -> listOf(element.file)
-                        is Clip -> listOf(element.file, element.poster, "${element.id}.ink")
-                        is TextBox -> emptyList()
-                    }
-                } + "${page.id}.ink"
-            }
+            val used = lesson.mediaNames() + lesson.inkOwners().map { "$it.ink" }
             listOf("media", "ink").forEach { kind ->
                 File(lessonFolder(lesson.id), kind).listFiles()
                     ?.filter { it.name !in used && !it.name.endsWith(".damaged") && it.lastModified() < old }
