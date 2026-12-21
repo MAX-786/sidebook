@@ -1,0 +1,466 @@
+package io.github.max786.sidebook.ui.lesson
+
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.wrapContentSize
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.min
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import io.github.max786.sidebook.capture.VideoLinks
+import io.github.max786.sidebook.data.Clip
+import io.github.max786.sidebook.data.Cover
+import io.github.max786.sidebook.data.PenSettings
+import io.github.max786.sidebook.graph
+import io.github.max786.sidebook.ui.canvas.Viewport
+import io.github.max786.sidebook.ui.canvas.fit
+import io.github.max786.sidebook.ui.kit.ButtonKind
+import io.github.max786.sidebook.ui.kit.Fade
+import io.github.max786.sidebook.ui.kit.Icons
+import io.github.max786.sidebook.ui.kit.LocalNotices
+import io.github.max786.sidebook.ui.kit.SbButton
+import io.github.max786.sidebook.ui.kit.SbDialog
+import io.github.max786.sidebook.ui.kit.SbTextField
+import io.github.max786.sidebook.ui.theme.LocalReducedMotion
+import io.github.max786.sidebook.ui.theme.Theme
+import io.github.max786.sidebook.ui.theme.Type
+import io.github.max786.sidebook.ui.theme.color
+import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
+
+/** A lesson as a book: read it, or write in it. */
+@Composable
+fun LessonScreen(
+    source: PageSource,
+    pageId: String?,
+    write: Boolean,
+    onBack: () -> Unit,
+    onOpenClip: (PageRef, Clip) -> Unit,
+    onShare: (lessonId: String) -> Unit,
+    /** Set when the page was opened from the tab over a video. Done then goes back to the video. */
+    onReturnToVideo: (() -> Unit)? = null,
+) {
+    val context = LocalContext.current
+    val graph = context.graph
+    val library by graph.notes.library.collectAsStateWithLifecycle()
+    val settings by graph.settings.state.collectAsStateWithLifecycle()
+    val model = viewModel { LessonModel(graph, source, pageId, write) }
+    val colors = Theme.colors
+    if (!library.loaded) {
+        Box(Modifier.fillMaxSize().background(colors.desk))
+        return
+    }
+
+    val notices = LocalNotices.current
+    val scope = rememberCoroutineScope()
+    val pages = model.pages(library)
+    val lesson = model.lessonOf(model.currentPageId)
+    val notebook = lesson?.let { library.notebook(it.notebookId) }
+    val practising = source is PageSource.Practice
+    if (model.currentPageId == null && pages.isNotEmpty()) {
+        SideEffect { model.show(lesson?.lastPageId?.takeIf { last -> pages.any { it.id == last } } ?: pages.first().id) }
+    }
+
+    var overview by rememberSaveable { mutableStateOf(false) }
+    var renaming by rememberSaveable { mutableStateOf(false) }
+    var chrome by rememberSaveable { mutableStateOf(true) }
+    val viewport = remember { Viewport() }
+    val focus = remember { FocusRequester() }
+
+    val pickPicture = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        val at = model.currentPageId
+        val into = model.lessonOf(at)
+        if (uri != null && at != null && into != null) scope.launch {
+            val file = graph.notes.newMediaFile(into.id, "webp")
+            val size = graph.images.import(context, uri, file)
+            if (size == null) notices.show("That picture could not be opened") else {
+                model.startWriting()
+                model.addPicture(at, file, size)
+            }
+        }
+    }
+
+    BackHandler(enabled = model.editing != null || model.selection != null || (model.writing && onReturnToVideo == null && !write)) {
+        when {
+            model.editing != null -> model.finishText()
+            model.selection != null -> model.clearSelection()
+            else -> model.stopWriting()
+        }
+    }
+
+    BoxWithConstraints(
+        Modifier
+            .fillMaxSize()
+            .background(colors.desk)
+            .ignoreHandWhilePenWrites()
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top)),
+    ) {
+        val width = maxWidth
+        val wide = maxWidth > maxHeight
+        val toolsBelow = model.writing && width < 640.dp
+        val density = LocalDensity.current
+        val bottomInset = WindowInsets.systemBars.asPaddingValues().calculateBottomPadding()
+        val canvasHeight = maxHeight - BarHeight
+
+        // The page stays clear of all controls, and in the same place when they come and go.
+        val side = if (wide) 68.dp else 14.dp
+        val below = bottomInset + if (wide) 18.dp else if (toolsBelow) 128.dp else 72.dp
+        val area = with(density) {
+            Rect(side.toPx(), 6.dp.toPx(), (width - side).toPx(), (canvasHeight - below).toPx().coerceAtLeast(60f))
+        }
+        SideEffect { viewport.area = area }
+
+        val screen = Size(area.width, area.height)
+        val pairs = min(maxWidth, maxHeight) >= 560.dp
+        val spreads = remember(pages, screen, pairs) { spreadsFor(pages, screen, pairs) }
+        fun spreadOf(id: String?) = spreads.indexOfFirst { spread -> spread.pages.any { it.ref.id == id } }
+        val pager = rememberPagerState(initialPage = spreadOf(model.currentPageId).coerceAtLeast(0)) { spreads.size + 1 }
+        val reducedMotion = LocalReducedMotion.current
+
+        // The open page follows the model, for example to a page that was just added...
+        LaunchedEffect(model.currentPageId, spreads) {
+            val target = spreadOf(model.currentPageId)
+            if (target >= 0 && target != pager.currentPage && !pager.isScrollInProgress) {
+                if (reducedMotion) pager.scrollToPage(target) else pager.animateScrollToPage(target, animationSpec = tween(280))
+            }
+        }
+        // ...and the model follows the finger.
+        val currentSpreads by rememberUpdatedState(spreads)
+        LaunchedEffect(pager) {
+            snapshotFlow { pager.settledPage }.collect { index ->
+                val spread = currentSpreads.getOrNull(index) ?: return@collect
+                val id = model.currentPageId
+                model.opened(if (spread.pages.any { it.ref.id == id }) id!! else spread.pages.first().ref.id)
+            }
+        }
+
+        fun turn(by: Int) {
+            val target = (pager.currentPage + by).coerceIn(0, spreads.lastIndex.coerceAtLeast(0))
+            model.finishText()
+            spreads.getOrNull(target)?.let { model.show(it.pages.first().ref.id) }
+        }
+
+        fun addPage() {
+            model.addPage(after = pages.lastOrNull()?.id ?: (source as? PageSource.OfLesson)?.lessonId)
+        }
+
+        val current = pages.firstOrNull { it.id == model.currentPageId }
+        val openMoment: (PageRef) -> Unit = { ref ->
+            val from = library.lesson(ref.lessonId)?.source
+            if (!VideoLinks.open(context, from, ref.page.moment)) {
+                notices.show("There is no link to this video yet. In the video app, share it to Sidebook to add one.")
+            }
+        }
+        val actions = object : CanvasActions {
+            override fun onPenSeen() {
+                if (settings.penSeen) return
+                graph.settings.update { it.copy(penSeen = true) }
+                if (settings.fingerDraws == null) notices.show("The pen writes now. Fingers turn pages and zoom.")
+            }
+
+            override fun onOpenClip(ref: PageRef, clip: Clip) = onOpenClip(ref, clip)
+
+            override fun onOpenMoment(ref: PageRef) = openMoment(ref)
+
+            override fun onPageTapped() {
+                if (!model.writing) chrome = !chrome
+            }
+
+            override fun onEndTapped() {
+                if (!practising) addPage()
+            }
+        }
+
+        LaunchedEffect(model.writing, settings.drawWithFinger) {
+            if (model.writing && settings.drawWithFinger && FINGER_HINT !in settings.hintsSeen) {
+                notices.show("Draw with one finger. Two fingers move, zoom and turn pages.")
+                graph.settings.update { it.copy(hintsSeen = it.hintsSeen + FINGER_HINT) }
+            }
+        }
+        LaunchedEffect(model.editing == null, overview, renaming) { if (model.editing == null) focus.requestFocus() }
+
+        val menuActions = PageMenuActions(
+            onPaper = { paper -> model.currentPageId?.let { model.setPaper(it, paper) } },
+            onAddPicture = { pickPicture.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+            onTurn = { model.currentPageId?.let(model::turnPage) },
+            onDuplicate = { model.currentPageId?.let(model::duplicatePage) },
+            onDelete = {
+                val undo = model.currentPageId?.let(model::deletePage)
+                if (undo != null) notices.show("Page deleted", "Undo", undo)
+            },
+            onOverview = { overview = true },
+            onOpenVideo = if (lesson?.source?.url != null) {
+                { VideoLinks.open(context, lesson.source, current?.page?.moment) }
+            } else null,
+            onShare = lesson?.let { { onShare(it.id) } },
+            onFingerDraws = { on -> graph.settings.update { it.copy(fingerDraws = on) } },
+        )
+        val onPen: ((PenSettings) -> PenSettings) -> Unit = graph.settings::updatePen
+        val title = if (practising) "Practice" else lesson?.title.orEmpty()
+        val subtitle = if (practising) lesson?.title.orEmpty() else notebook?.name.orEmpty()
+
+        Column(
+            Modifier
+                .fillMaxSize()
+                .focusRequester(focus)
+                .focusable()
+                .onKeyEvent { event ->
+                    if (event.type != KeyEventType.KeyDown || model.editing != null) return@onKeyEvent false
+                    when {
+                        event.isCtrlPressed && event.key == Key.Z -> if (event.isShiftPressed) model.redo() else model.undo()
+                        event.isCtrlPressed && event.key == Key.Y -> model.redo()
+                        // Bluetooth pedals for sheet music send these keys.
+                        event.key == Key.PageDown || event.key == Key.DirectionRight || event.key == Key.DirectionDown || event.key == Key.Spacebar -> turn(1)
+                        event.key == Key.PageUp || event.key == Key.DirectionLeft || event.key == Key.DirectionUp -> turn(-1)
+                        event.key == Key.Delete && model.selection != null -> model.deleteSelection()
+                        else -> return@onKeyEvent false
+                    }
+                    true
+                },
+        ) {
+            Box(Modifier.height(BarHeight)) {
+                if (model.writing) {
+                    WriteBar(
+                        model, title, subtitle, width, settings.pen, onPen,
+                        onBack = {
+                            model.finishText()
+                            onBack()
+                        },
+                        onTitle = if (practising) null else ({ renaming = true }),
+                        onDone = {
+                            model.finishText()
+                            if (onReturnToVideo != null) onReturnToVideo() else model.stopWriting()
+                        },
+                    ) { close -> PageMenu(current?.page, settings.drawWithFinger, writing = true, menuActions, close) }
+                } else {
+                    Fade(chrome) {
+                        ReadBar(
+                            title, subtitle, width, current?.page, model.notesHidden,
+                            onBack = onBack,
+                            onTitle = if (practising) null else ({ renaming = true }),
+                            onOpenMoment = { current?.let(openMoment) },
+                            onFlag = { current?.let { model.toggleFlag(it.id) } },
+                            onHideNotes = { model.notesHidden = !model.notesHidden },
+                            onWrite = model::startWriting,
+                        ) { close -> PageMenu(current?.page, settings.drawWithFinger, writing = false, menuActions, close) }
+                    }
+                }
+            }
+            Box(Modifier.weight(1f)) {
+                LessonCanvas(model, spreads, pager, viewport, settings, actions) {
+                    AfterLastPage(viewport, spreads.lastOrNull()?.size ?: Size(842f, 595f), practising, empty = spreads.isEmpty())
+                }
+
+                val base = spreads.getOrNull(pager.currentPage)?.let { fit(it.size, area) }
+                val spreadSize = spreads.getOrNull(pager.currentPage)?.size
+                val atEnd = pager.currentPage >= spreads.size
+                val number = pages.indexOfFirst { it.id == model.currentPageId } + 1
+                val showsTabs = wide && !model.writing && width >= 700.dp
+                if (!showsTabs && pages.isNotEmpty()) {
+                    val left = base?.origin?.x ?: area.left
+                    val pillWidth = with(density) { 52.dp.toPx() }
+                    Fade(
+                        chrome || model.writing,
+                        modifier = if (wide) {
+                            Modifier
+                                .align(Alignment.TopStart)
+                                .offset { IntOffset((left - pillWidth - 16.dp.toPx()).coerceAtLeast(8.dp.toPx()).roundToInt(), 0) }
+                                .height(with(density) { area.bottom.toDp() })
+                                .wrapContentSize(Alignment.Center)
+                        } else {
+                            Modifier
+                                .align(Alignment.BottomCenter)
+                                .padding(bottom = bottomInset + if (toolsBelow) 72.dp else 12.dp)
+                        },
+                    ) {
+                        PagePill(
+                            number = number.coerceAtLeast(1),
+                            count = pages.size,
+                            vertical = wide,
+                            onPrevious = if (pager.currentPage > 0) ({ turn(-1) }) else null,
+                            onNext = if (pager.currentPage < spreads.lastIndex) ({ turn(1) }) else null,
+                            onOverview = { overview = true },
+                            paper = current?.page?.paper,
+                            onAdd = if (model.writing && !practising) { before, paper ->
+                                model.addPage(after = model.currentPageId, before = before, paper = paper)
+                            } else null,
+                        )
+                    }
+                }
+                if (showsTabs && !atEnd && base != null && spreadSize != null) {
+                    Fade(
+                        chrome && !viewport.isZoomed,
+                        modifier = Modifier.offset {
+                            IntOffset((base.origin.x + spreadSize.width * base.scale).roundToInt(), (base.origin.y + 22.dp.toPx()).roundToInt())
+                        },
+                    ) {
+                        IndexTabs(
+                            numbers = spreads.map { spread -> pages.indexOfFirst { it.id == spread.key } + 1 },
+                            current = pager.currentPage,
+                            flagged = spreads.indices.filterTo(HashSet()) { i -> spreads[i].pages.any { it.ref.page.flagged } },
+                            cover = (notebook?.cover ?: Cover.Slate).color,
+                            height = with(density) { (spreadSize.height * base.scale).toDp() } - 44.dp,
+                            onOpen = { i -> model.show(spreads[i].pages.first().ref.id) },
+                            onOverview = { overview = true },
+                        )
+                    }
+                }
+                if (toolsBelow) {
+                    ToolGroup(
+                        model, settings.pen, onPen,
+                        compact = true,
+                        modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = bottomInset + 10.dp),
+                    )
+                }
+            }
+        }
+    }
+
+    Fade(overview) {
+        BackHandler { overview = false }
+        PagesOverview(
+            title = if (practising) "Marked for practice" else lesson?.title.orEmpty(),
+            pages = pages,
+            currentPageId = model.currentPageId,
+            canReorder = !practising,
+            onOpen = {
+                model.show(it)
+                overview = false
+            },
+            onMove = model::movePage,
+            onClose = { overview = false },
+        )
+    }
+
+    if (renaming && lesson != null) {
+        RenameDialog("Lesson name", lesson.title, onDismiss = { renaming = false }) { name ->
+            graph.notes.updateLesson(lesson.id, touch = false) { it.copy(title = name) }
+            renaming = false
+        }
+    }
+}
+
+private const val FINGER_HINT = "finger"
+
+@Composable
+fun RenameDialog(title: String, name: String, confirm: String = "Save", onDismiss: () -> Unit, onSave: (String) -> Unit) {
+    var text by rememberSaveable { mutableStateOf(name) }
+    val save = { if (text.isNotBlank()) onSave(text.trim()) }
+    SbDialog(
+        title = title,
+        onDismiss = onDismiss,
+        actions = {
+            SbButton("Cancel", onDismiss, kind = ButtonKind.Quiet)
+            SbButton(confirm, save, enabled = text.isNotBlank())
+        },
+    ) {
+        SbTextField(text, { text = it }, focusAtStart = true, onDone = save)
+    }
+}
+
+/** Where the next page will be. */
+@Composable
+private fun AfterLastPage(viewport: Viewport, size: Size, practising: Boolean, empty: Boolean) {
+    val density = LocalDensity.current
+    val colors = Theme.colors
+    val placement = fit(size, viewport.area)
+    Box(
+        Modifier
+            .offset { IntOffset(placement.origin.x.roundToInt(), placement.origin.y.roundToInt()) }
+            .size(with(density) { (size * placement.scale).toDpSize() })
+            .drawBehind {
+                if (practising) return@drawBehind
+                drawRoundRect(
+                    colors.inkFaint,
+                    topLeft = Offset(1f, 1f),
+                    size = Size(this.size.width - 2f, this.size.height - 2f),
+                    cornerRadius = CornerRadius(6.dp.toPx()),
+                    style = Stroke(1.5.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(7.dp.toPx(), 7.dp.toPx()))),
+                )
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (practising) {
+                Icon(Icons.Check, null, tint = colors.inkSoft)
+                Text(if (empty) "No page is marked for practice" else "That was the last marked page", style = Type.name, color = colors.inkSoft)
+            } else {
+                Icon(Icons.Plus, null, tint = colors.inkSoft)
+                Text("Tap to add a page", style = Type.name, color = colors.inkSoft)
+            }
+        }
+    }
+}
+
+/** A hand resting on the screen while the pen writes must not press buttons. */
+private fun Modifier.ignoreHandWhilePenWrites() = pointerInput(Unit) {
+    awaitPointerEventScope {
+        var penUsed = Long.MIN_VALUE / 2
+        while (true) {
+            val event = awaitPointerEvent(PointerEventPass.Initial)
+            val pen = event.changes.firstOrNull { it.type == PointerType.Stylus || it.type == PointerType.Eraser }
+            if (pen != null && pen.pressed) penUsed = pen.uptimeMillis
+            val now = event.changes.firstOrNull()?.uptimeMillis ?: continue
+            if (now - penUsed < 350) event.changes.forEach { if (it.type == PointerType.Touch) it.consume() }
+        }
+    }
+}

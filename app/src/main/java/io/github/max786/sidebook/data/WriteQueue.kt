@@ -1,0 +1,76 @@
+package io.github.max786.sidebook.data
+
+import android.util.Log
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.IOException
+
+/**
+ * Runs file writes one after the other on a background thread, in the order they were asked for.
+ * Asking again under the same key replaces a write that has not started, so a page being written
+ * on is saved a few times a second at most, always with its newest ink.
+ */
+internal class WriteQueue(scope: CoroutineScope) {
+    private val thread = Dispatchers.IO.limitedParallelism(1)
+    private val tasks = LinkedHashMap<String, () -> Unit>()
+    private val wake = Channel<Unit>(Channel.CONFLATED)
+    private val failed = MutableStateFlow(false)
+
+    val failing: StateFlow<Boolean> = failed.asStateFlow()
+
+    init {
+        scope.launch(thread) {
+            for (signal in wake) {
+                delay(SETTLE_MS)
+                runAll()
+                if (failed.value) {
+                    delay(RETRY_MS)
+                    wake.trySend(Unit)
+                }
+            }
+        }
+    }
+
+    fun put(key: String, task: () -> Unit) {
+        synchronized(tasks) {
+            // Moves to the end of the line, so a delete after an undo stays after it.
+            tasks.remove(key)
+            tasks[key] = task
+        }
+        wake.trySend(Unit)
+    }
+
+    suspend fun flush() = withContext(thread) { runAll() }
+
+    private fun runAll() {
+        val retry = LinkedHashMap<String, () -> Unit>()
+        while (true) {
+            val (key, task) = synchronized(tasks) {
+                val next = tasks.entries.firstOrNull()?.toPair() ?: return@synchronized null
+                tasks.remove(next.first)
+                next
+            } ?: break
+            try {
+                task()
+            } catch (failure: IOException) {
+                Log.e("Sidebook", "Could not write $key", failure)
+                retry[key] = task
+            }
+        }
+        // Keep what could not be written. A newer write under the same key wins.
+        synchronized(tasks) { retry.forEach { (key, task) -> tasks.putIfAbsent(key, task) } }
+        failed.value = retry.isNotEmpty()
+    }
+
+    private companion object {
+        const val SETTLE_MS = 250L
+        const val RETRY_MS = 5_000L
+    }
+}

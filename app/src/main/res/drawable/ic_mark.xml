@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A closed book with one index tab. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#DE3426"
+        android:pathData="M17,7h3.200a1.300,1.300 0 0 1 1.300,1.300v4.400a1.300,1.300 0 0 1 -1.300,1.300H17z" />
+    <path
+        android:fillColor="#17191C"
+        android:pathData="M4.500,2h11.500a2,2 0 0 1 2,2v16a2,2 0 0 1 -2,2H4.500a1.500,1.500 0 0 1 -1.500,-1.500v-17A1.500,1.500 0 0 1 4.500,2z" />
+    <path
+        android:fillColor="#3B3F45"
+        android:pathData="M6,2h1v20H6z" />
+</vector>

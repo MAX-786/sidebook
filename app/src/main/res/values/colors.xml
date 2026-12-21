@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="icon_background">#F2F2F0</color>
+    <!-- Behind the first frame. The same as "desk" in Theme.kt. -->
+    <color name="desk">#EBECEC</color>
+    <color name="splash_book">#17191C</color>
+</resources>

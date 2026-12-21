@@ -1,0 +1,186 @@
+package io.github.max786.sidebook.data
+
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import java.util.UUID
+
+/** A subject, for example "Piano". Shown as an index tab in the library. */
+@Serializable
+data class Notebook(
+    val id: String,
+    val name: String,
+    val cover: Cover = Cover.Green,
+    val createdAt: Long = 0,
+)
+
+@Serializable
+enum class Cover { Green, Brick, Navy, Mustard, Slate, Teal, Plum, Brown }
+
+/** The notes for one video. */
+@Serializable
+data class Lesson(
+    val id: String,
+    val notebookId: String,
+    val title: String,
+    val createdAt: Long = 0,
+    val editedAt: Long = 0,
+    val openedAt: Long = 0,
+    val source: VideoSource? = null,
+    val pages: List<Page> = emptyList(),
+    /** The page that was open last, so reopening a lesson returns to it. */
+    val lastPageId: String? = null,
+)
+
+@Serializable
+data class VideoSource(
+    val url: String? = null,
+    val title: String? = null,
+    /** Package name of the app the video was playing in. */
+    val app: String? = null,
+)
+
+/**
+ * One sheet of paper. All positions on a page are in points (1/72 inch) from its top left corner,
+ * so a page looks the same on every screen and in print.
+ */
+@Serializable
+data class Page(
+    val id: String,
+    val width: Float = A4_LONG,
+    val height: Float = A4_SHORT,
+    val paper: Paper = Paper.Ruled,
+    val elements: List<Element> = emptyList(),
+    /** Marked by the user as worth practising. */
+    val flagged: Boolean = false,
+    /** Where the video was when this page was captured. */
+    val moment: Moment? = null,
+    val createdAt: Long = 0,
+    /** Changes with every edit, ink included. Page previews are cached under it. */
+    val editedAt: Long = 0,
+) {
+    val isLandscape: Boolean get() = width > height
+
+    companion object {
+        const val A4_LONG = 842f
+        const val A4_SHORT = 595f
+    }
+}
+
+@Serializable
+enum class Paper { Plain, Ruled, Grid, Dots, Staff }
+
+/** A point in a video that a page belongs to. */
+@Serializable
+data class Moment(
+    val positionMs: Long? = null,
+    val title: String? = null,
+    val url: String? = null,
+    val app: String? = null,
+)
+
+@Serializable
+data class Frame(val x: Float, val y: Float, val width: Float, val height: Float) {
+    val right: Float get() = x + width
+    val bottom: Float get() = y + height
+
+    fun contains(px: Float, py: Float): Boolean = px in x..right && py in y..bottom
+
+    fun offset(dx: Float, dy: Float): Frame = copy(x = x + dx, y = y + dy)
+}
+
+/** Something placed on a page. Ink is not an element: it is stored in its own file. */
+@Serializable
+sealed interface Element {
+    val id: String
+    val frame: Frame
+
+    fun withFrame(frame: Frame): Element
+}
+
+/** A screenshot, or an image the user added. */
+@Serializable
+@SerialName("picture")
+data class Picture(
+    override val id: String,
+    override val frame: Frame,
+    /** Name of the image in the lesson's media folder. */
+    val file: String,
+) : Element {
+    override fun withFrame(frame: Frame) = copy(frame = frame)
+}
+
+/** A short recording that can be played, slowed down and written on. */
+@Serializable
+@SerialName("clip")
+data class Clip(
+    override val id: String,
+    override val frame: Frame,
+    val file: String,
+    /** A still from the clip, shown until it plays. */
+    val poster: String,
+    val durationMs: Long,
+    /** Size of the video in pixels. Marks and their ink use these coordinates. */
+    val videoWidth: Int,
+    val videoHeight: Int,
+    val hasSound: Boolean = false,
+    val marks: List<Mark> = emptyList(),
+) : Element {
+    override fun withFrame(frame: Frame) = copy(frame = frame)
+}
+
+/**
+ * A note written on a clip, shown while the clip plays through [startMs]..[endMs].
+ * Its ink is stored in the clip's ink file, in the layer named after [id].
+ */
+@Serializable
+data class Mark(
+    val id: String,
+    val startMs: Long,
+    val endMs: Long,
+    /** Shown for the whole clip. The times are kept in case this is switched off again. */
+    val whole: Boolean = false,
+    val texts: List<TextBox> = emptyList(),
+) {
+    fun isShownAt(positionMs: Long): Boolean = whole || positionMs in startMs until endMs
+}
+
+/** Typed text. The height of [frame] follows from the text; it is stored so layout can use it. */
+@Serializable
+@SerialName("text")
+data class TextBox(
+    override val id: String,
+    override val frame: Frame,
+    val text: String,
+    val size: Float = 18f,
+    val color: Int,
+    val hand: Boolean = false,
+) : Element {
+    override fun withFrame(frame: Frame) = copy(frame = frame)
+}
+
+/** For example 4:07 or 1:02:03. */
+fun formatTime(ms: Long): String {
+    val seconds = ms / 1000
+    val h = seconds / 3600
+    val m = seconds / 60 % 60
+    val s = seconds % 60
+    fun two(n: Long) = n.toString().padStart(2, '0')
+    return if (h > 0) "$h:${two(m)}:${two(s)}" else "$m:${two(s)}"
+}
+
+fun newId(): String = UUID.randomUUID().toString()
+
+/** Everything the app knows, except ink and media, which are read when they are needed. */
+data class Library(
+    val loaded: Boolean = false,
+    val notebooks: List<Notebook> = emptyList(),
+    val lessons: List<Lesson> = emptyList(),
+) {
+    fun notebook(id: String): Notebook? = notebooks.firstOrNull { it.id == id }
+
+    fun lesson(id: String): Lesson? = lessons.firstOrNull { it.id == id }
+
+    /** Lessons of one notebook, most recently edited first. */
+    fun lessonsIn(notebookId: String): List<Lesson> =
+        lessons.filter { it.notebookId == notebookId }.sortedByDescending { it.editedAt }
+}
