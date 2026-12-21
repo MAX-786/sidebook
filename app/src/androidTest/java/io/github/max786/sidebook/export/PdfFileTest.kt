@@ -1,0 +1,110 @@
+package io.github.max786.sidebook.export
+
+import android.graphics.Bitmap
+import android.graphics.Color
+import android.graphics.pdf.PdfRenderer
+import android.os.Build
+import android.os.ParcelFileDescriptor
+import androidx.ink.brush.InputToolType
+import androidx.ink.strokes.MutableStrokeInputBatch
+import androidx.ink.strokes.Stroke
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import io.github.max786.sidebook.capture.CaptureTarget
+import io.github.max786.sidebook.capture.PageMaker
+import io.github.max786.sidebook.data.Cover
+import io.github.max786.sidebook.data.Images
+import io.github.max786.sidebook.data.Moment
+import io.github.max786.sidebook.data.NotesRepository
+import io.github.max786.sidebook.data.Settings
+import io.github.max786.sidebook.data.newId
+import io.github.max786.sidebook.ink.InkStroke
+import io.github.max786.sidebook.ink.InkTool
+import io.github.max786.sidebook.ink.PAGE_LAYER
+import io.github.max786.sidebook.ink.PagePainter
+import io.github.max786.sidebook.ink.brush
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.io.File
+import java.util.Random
+
+/** Makes sure that this version of Android still writes PDFs the way [PdfFinish] expects. */
+@RunWith(AndroidJUnit4::class)
+class PdfFileTest {
+    private val context = InstrumentationRegistry.getInstrumentation().targetContext
+    private val root = File(context.cacheDir, "test ${newId()}").apply { mkdirs() }
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val notes = NotesRepository(File(root, "notes"), scope)
+    private val images = Images()
+    private val painter by lazy { PagePainter(context) }
+
+    @After
+    fun end() {
+        scope.cancel()
+        root.deleteRecursively()
+    }
+
+    /** Orange, with so much noise that it only gets small as a JPEG. */
+    private fun picture(): Bitmap {
+        val random = Random(1)
+        val pixels = IntArray(1920 * 1200) { Color.rgb(225 + random.nextInt(30), 120 + random.nextInt(30), random.nextInt(30)) }
+        return Bitmap.createBitmap(pixels, 1920, 1200, Bitmap.Config.ARGB_8888)
+    }
+
+    private fun line(): InkStroke {
+        val inputs = MutableStrokeInputBatch()
+        repeat(30) { inputs.add(InputToolType.STYLUS, 600f + it * 6f, 450f, elapsedTimeMillis = it * 8L, pressure = 0.6f) }
+        return InkStroke(InkTool.Pen, Stroke(InkTool.Pen.brush(Color.BLUE, 6f), inputs.toImmutable()))
+    }
+
+    private fun near(expected: Int, actual: Int) =
+        listOf(Color.red(expected) - Color.red(actual), Color.green(expected) - Color.green(actual), Color.blue(expected) - Color.blue(actual)).all { it in -40..40 }
+
+    @Test
+    fun a_notebook_becomes_a_small_file_with_working_links() = runBlocking {
+        notes.ready()
+        val piano = notes.addNotebook("Piano", Cover.Navy)
+        val unit = notes.addSection(piano.id, "Unit 1")
+        val maker = PageMaker(notes, { Settings() })
+        val link = "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
+        val first = maker.addPicture(CaptureTarget.NewLesson(piano.id, unit.id), picture(), Moment(95_000, "Prelude in C", link))!!
+        maker.addPicture(CaptureTarget.Into(first.lesson.id), picture(), Moment(247_000, "Prelude in C", link))
+        maker.addPicture(CaptureTarget.NewLesson(piano.id, unit.id), picture(), Moment(null, "Scales"))
+        notes.saveInk(first.lesson.id, first.page.id, mapOf(PAGE_LAYER to listOf(line())))
+        val file = File(root, "Piano.pdf")
+        val lessons = notes.library.value.lessonsIn(piano.id)
+        file.outputStream().use { PdfFile(notes, images, root) { painter }.write("Piano", lessons, it) }
+
+        assertTrue("${file.length()} bytes", file.length() in 50_000..3_000_000)
+        PdfRenderer(ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)).use { pdf ->
+            assertEquals("contents and three pages", 4, pdf.pageCount)
+            pdf.openPage(1).use { page ->
+                assertEquals(842, page.width)
+                assertEquals(595, page.height)
+                val bitmap = Bitmap.createBitmap(842, 595, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.WHITE) }
+                page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_PRINT)
+                assertTrue("the picture", near(Color.rgb(240, 135, 15), bitmap.getPixel(200, 200)))
+                assertTrue("the ink", near(Color.BLUE, bitmap.getPixel(690, 450)))
+            }
+            if (Build.VERSION.SDK_INT >= 35) {
+                pdf.openPage(0).use { contents -> assertEquals(listOf(1, 3), contents.gotoLinks.map { it.destination.pageNumber }) }
+                pdf.openPage(1).use { page ->
+                    val found = page.linkContents.single()
+                    assertEquals("$link&t=91s", found.uri.toString())
+                    assertTrue("${found.bounds}", found.bounds.single().let { it.left < 40 && it.top > 560 })
+                }
+                pdf.openPage(3).use { page -> assertEquals(0, page.linkContents.size) }
+            }
+        }
+        // Everything that was needed on the way is gone.
+        assertEquals(setOf("notes", "Piano.pdf"), root.list()!!.toSet())
+    }
+}

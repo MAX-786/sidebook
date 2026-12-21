@@ -104,7 +104,7 @@ fun ShareDialog(name: String, lessons: List<Lesson>, onDismiss: () -> Unit) {
                         "Print",
                         {
                             make { file ->
-                                graph.outbox.print(context, file, pages, landscape = lessons.first().pages.first().isLandscape)
+                                graph.outbox.print(context, file, landscape = lessons.first().pages.first().isLandscape)
                                 onDismiss()
                             }
                         },

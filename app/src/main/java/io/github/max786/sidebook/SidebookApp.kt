@@ -41,7 +41,7 @@ class AppGraph(val app: Application) {
     val previews = Previews(File(app.cacheDir, "previews"), notes, images) { painter }
     val notebookFile = NotebookFile(notes, File(app.cacheDir, "incoming"))
     val capture = CaptureControl(settings)
-    val outbox = Outbox(app, notes, notebookFile, PdfFile(notes, images) { painter })
+    val outbox = Outbox(app, notes, notebookFile, PdfFile(notes, images, app.cacheDir) { painter })
 }
 
 val Context.graph: AppGraph get() = (applicationContext as SidebookApp).graph

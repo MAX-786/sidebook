@@ -27,8 +27,10 @@ import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.createFontFamilyResolver
+import androidx.compose.ui.text.intl.LocaleList
 import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextMotion
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntOffset
@@ -55,7 +57,7 @@ import kotlin.math.roundToInt
  */
 class PagePainter(context: Context) {
     private val strokeRenderer = CanvasStrokeRenderer.create()
-    private val measurer = TextMeasurer(createFontFamilyResolver(context), Density(1f), LayoutDirection.Ltr, cacheSize = 96)
+    private val measurer = TextMeasurer(createFontFamilyResolver(context), LocaleList(context.resources.configuration.locales.toLanguageTags()), Density(1f), LayoutDirection.Ltr, cacheSize = 96)
     private val transform = Matrix()
     private val highlight = Paint().apply { blendMode = BlendMode.MULTIPLY }
 
@@ -188,6 +190,24 @@ class PagePainter(context: Context) {
             }
         }
     }
+
+    /** A line at the foot of a printed page, on the right. Left out where something else is. */
+    fun drawFoot(canvas: android.graphics.Canvas, page: Page, words: String) {
+        val text = line(words, momentStyle, page.width / 2)
+        val foot = PageGeometry.momentFrame(page)
+        val left = page.width - PageGeometry.MARGIN - text.size.width
+        val covered = page.elements.any { it.frame.right > left && it.frame.x < left + text.size.width && it.frame.bottom > foot.y }
+        if (covered) return
+        CanvasDrawScope().draw(Density(1f), LayoutDirection.Ltr, Canvas(canvas), Size(page.width, page.height)) {
+            drawText(text, topLeft = Offset(left, foot.y + (foot.height - text.size.height) / 2))
+        }
+    }
+
+    /** One line of text, cut off with dots when it is longer than [maxWidth]. */
+    fun line(text: String, style: TextStyle, maxWidth: Float): TextLayoutResult = measurer.measure(
+        text, style, overflow = TextOverflow.Ellipsis, softWrap = false, maxLines = 1,
+        constraints = Constraints(maxWidth = maxWidth.roundToInt()),
+    )
 
     private fun drawStroke(canvas: android.graphics.Canvas, ink: InkStroke) {
         val saved = canvas.save()

@@ -4,6 +4,7 @@ import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.Context
 import android.content.Intent
+import android.graphics.pdf.PdfRenderer
 import android.net.Uri
 import android.os.Bundle
 import android.os.CancellationSignal
@@ -46,7 +47,7 @@ class Outbox(
             file.outputStream().use { output ->
                 when (format) {
                     Format.Sidebook -> notebookFile.write(lessonIds, output, onProgress = onProgress)
-                    Format.Pdf -> pdfFile.write(lessonIds.mapNotNull(notes::lesson), output, onProgress)
+                    Format.Pdf -> pdfFile.write(name, lessonIds.mapNotNull(notes::lesson), output, onProgress)
                 }
             }
         } catch (failure: Throwable) {
@@ -103,7 +104,8 @@ class Outbox(
         Unit
     }
 
-    fun print(from: Context, pdf: File, pages: Int, landscape: Boolean) {
+    fun print(from: Context, pdf: File, landscape: Boolean) {
+        val pages = PdfRenderer(ParcelFileDescriptor.open(pdf, ParcelFileDescriptor.MODE_READ_ONLY)).use { it.pageCount }
         val attributes = PrintAttributes.Builder()
             .setMediaSize(if (landscape) PrintAttributes.MediaSize.ISO_A4.asLandscape() else PrintAttributes.MediaSize.ISO_A4)
             .build()
