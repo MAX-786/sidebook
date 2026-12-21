@@ -109,8 +109,9 @@ private fun Screens(host: AppHost, arrivals: Flow<Arrival>) {
     val scope = rememberCoroutineScope()
     val stack = rememberSaveable(saver = stackSaver) { mutableStateListOf(LibraryDestination) }
     var document by rememberSaveable { mutableStateOf<Uri?>(null) }
-    /** The lesson or the notebook that is being shared. */
-    var sharing by rememberSaveable { mutableStateOf<String?>(null) }
+    /** A name, followed by the lessons that are being shared under it. */
+    var sharing by rememberSaveable { mutableStateOf<List<String>?>(null) }
+    val shareLesson: (String) -> Unit = { id -> sharing = listOf(graph.notes.lesson(id)?.title.orEmpty(), id) }
     val reducedMotion = LocalReducedMotion.current
     fun open(destination: Destination) {
         if (stack.lastOrNull() != destination) stack += destination
@@ -154,11 +155,10 @@ private fun Screens(host: AppHost, arrivals: Flow<Arrival>) {
                     capturing = false,
                     actions = LibraryActions(
                         onOpenLesson = { lessonId, pageId, write -> open(LessonDestination(lessonId, pageId, write)) },
-                        onPractice = { open(PracticeDestination(it)) },
+                        onPractice = { notebookId, sectionId -> open(PracticeDestination(notebookId, sectionId)) },
                         onStartCapture = host::startCapture,
                         onStopCapture = host::stopCapture,
-                        onShareLesson = { sharing = it },
-                        onShareNotebook = { sharing = it },
+                        onShare = { name, lessonIds -> sharing = listOf(name) + lessonIds },
                         onImport = import,
                         onSettings = { open(SettingsDestination) },
                     ),
@@ -171,18 +171,18 @@ private fun Screens(host: AppHost, arrivals: Flow<Arrival>) {
                     write = place.write,
                     onBack = ::back,
                     onOpenClip = { ref, clip -> open(ClipDestination(ref.lessonId, ref.id, clip.id)) },
-                    onShare = { sharing = it },
+                    onShare = shareLesson,
                     onReturnToVideo = if (place.fromCapture) host::returnToVideo else null,
                 )
             }
             entry<PracticeDestination> { place ->
                 LessonScreen(
-                    source = PageSource.Practice(place.notebookId),
+                    source = PageSource.Practice(place.notebookId, place.sectionId),
                     pageId = null,
                     write = false,
                     onBack = ::back,
                     onOpenClip = { ref, clip -> open(ClipDestination(ref.lessonId, ref.id, clip.id)) },
-                    onShare = { sharing = it },
+                    onShare = shareLesson,
                 )
             }
             entry<ClipDestination> { place ->
@@ -216,16 +216,9 @@ private fun Screens(host: AppHost, arrivals: Flow<Arrival>) {
             },
         )
     }
-    sharing?.let { id ->
+    sharing?.let { shared ->
         val library by graph.notes.library.collectAsStateWithLifecycle()
-        val lesson = library.lesson(id)
-        val notebook = library.notebook(id)
-        when {
-            lesson != null -> ShareDialog(lesson.title, listOf(lesson), onDismiss = { sharing = null })
-            notebook != null -> {
-                val lessons = remember(library, id) { library.lessonsIn(id).sortedBy { it.createdAt } }
-                ShareDialog(notebook.name, lessons, onDismiss = { sharing = null })
-            }
-        }
+        val lessons = remember(library, shared) { shared.drop(1).mapNotNull(library::lesson) }
+        if (lessons.isNotEmpty()) ShareDialog(shared.first(), lessons, onDismiss = { sharing = null })
     }
 }

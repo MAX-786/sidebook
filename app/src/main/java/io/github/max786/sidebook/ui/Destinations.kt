@@ -23,7 +23,7 @@ data class LessonDestination(
 
 /** The pages of one notebook that are marked for practice, one after the other. */
 @Serializable
-data class PracticeDestination(val notebookId: String) : Destination
+data class PracticeDestination(val notebookId: String, val sectionId: String? = null) : Destination
 
 @Serializable
 data class ClipDestination(val lessonId: String, val pageId: String, val clipId: String, val fromCapture: Boolean = false) : Destination

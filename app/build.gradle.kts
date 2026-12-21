@@ -52,6 +52,11 @@ android {
         }
     }
 
+    testOptions {
+        // android.util.Log does nothing in unit tests, instead of throwing.
+        unitTests.isReturnDefaultValues = true
+    }
+
     buildFeatures {
         compose = true
         buildConfig = true

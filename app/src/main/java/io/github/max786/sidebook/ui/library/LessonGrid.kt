@@ -3,6 +3,7 @@ package io.github.max786.sidebook.ui.library
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
@@ -11,12 +12,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
@@ -41,44 +39,63 @@ import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 import java.util.Locale
 
-private val CardShape = RoundedCornerShape(10.dp)
+internal val CardShape = RoundedCornerShape(10.dp)
+
+/** Cards show lessons as sheets of A4 on their side. */
+internal const val PAGE_SHAPE = 1.414f
 
 /** What the menu of a lesson can do. */
 internal class LessonActions(
     val onCapture: (Lesson) -> Unit,
     val onRename: (Lesson) -> Unit,
     val onMove: (Lesson) -> Unit,
+    /** Starts choosing several lessons, with this one. */
+    val onChoose: (Lesson) -> Unit,
     val onShare: (Lesson) -> Unit,
     val onDelete: (Lesson) -> Unit,
 )
 
 @Composable
-internal fun LessonCard(lesson: Lesson, actions: LessonActions, onOpen: () -> Unit, modifier: Modifier = Modifier) {
+internal fun LessonCard(
+    lesson: Lesson,
+    actions: LessonActions,
+    menu: Boolean,
+    onMenu: (Boolean) -> Unit,
+    onOpen: () -> Unit,
+    modifier: Modifier = Modifier,
+    /** Null while no lessons are being chosen. */
+    chosen: Boolean? = null,
+    detail: String = "${countOf(lesson.pages.size, "page")}, ${relativeDay(lesson.editedAt)}",
+) {
     val colors = Theme.colors
-    var menu by remember { mutableStateOf(false) }
     Column(modifier) {
-        PageCard(lesson.id, lesson.pages.firstOrNull(), onOpen, onLongClick = { menu = true })
+        Box {
+            PageCard(lesson.id, lesson.pages.firstOrNull(), onOpen)
+            if (chosen != null) ChosenMark(chosen)
+        }
         Row(Modifier.padding(top = 10.dp)) {
             Column(Modifier.weight(1f).padding(start = 1.dp)) {
                 Text(lesson.title, style = Type.name, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Text(
-                    "${countOf(lesson.pages.size, "page")}, ${relativeDay(lesson.editedAt)}",
+                    detail,
                     style = Type.meta,
                     color = colors.inkSoft,
                     maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(top = 1.dp),
                 )
             }
             Box {
-                SbIconButton(Icons.More, "More for ${lesson.title}", { menu = true }, size = 40.dp, iconSize = 20.dp, tint = colors.inkSoft)
-                Popover(menu, onDismiss = { menu = false }) {
+                SbIconButton(Icons.More, "More for ${lesson.title}", { onMenu(true) }, size = 40.dp, iconSize = 20.dp, tint = colors.inkSoft)
+                Popover(menu, onDismiss = { onMenu(false) }) {
                     fun then(action: (Lesson) -> Unit): () -> Unit = {
-                        menu = false
+                        onMenu(false)
                         action(lesson)
                     }
                     MenuItem("Capture into this lesson", then(actions.onCapture), icon = Icons.Capture)
                     MenuItem("Rename", then(actions.onRename), icon = Icons.Write)
-                    MenuItem("Move to another notebook", then(actions.onMove), icon = Icons.Notebook)
+                    MenuItem("Move", then(actions.onMove), icon = Icons.Move)
+                    MenuItem("Choose several", then(actions.onChoose), icon = Icons.Check)
                     MenuItem("Share, print or save", then(actions.onShare), icon = Icons.Share)
                     MenuItem("Delete", then(actions.onDelete), icon = Icons.Trash)
                 }
@@ -87,16 +104,34 @@ internal fun LessonCard(lesson: Lesson, actions: LessonActions, onOpen: () -> Un
     }
 }
 
+/** Shows on a card whether the lesson is among the chosen ones. */
+@Composable
+private fun BoxScope.ChosenMark(chosen: Boolean) {
+    val colors = Theme.colors
+    if (chosen) Box(Modifier.matchParentSize().border(3.dp, colors.ink, CardShape))
+    Box(
+        Modifier
+            .align(Alignment.TopStart)
+            .padding(10.dp)
+            .size(28.dp)
+            .background(if (chosen) colors.ink else colors.sheet, CircleShape)
+            .border(1.5.dp, if (chosen) colors.ink else colors.inkFaint, CircleShape),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (chosen) Icon(Icons.Check, "Chosen", tint = colors.sheet, modifier = Modifier.size(18.dp))
+    }
+}
+
 /** A page lying on the desk. Upright pages show their upper half. */
 @Composable
-internal fun PageCard(lessonId: String, page: Page?, onClick: () -> Unit, modifier: Modifier = Modifier, onLongClick: (() -> Unit)? = null) {
+internal fun PageCard(lessonId: String, page: Page?, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val colors = Theme.colors
     Box(
         modifier
             .fillMaxWidth()
-            .aspectRatio(1.414f)
+            .aspectRatio(PAGE_SHAPE)
             .shadow(if (colors.isDark) 0.dp else 2.dp, CardShape)
-            .pressable(CardShape, onLongClick = onLongClick, onClick = onClick)
+            .pressable(CardShape, onClick = onClick)
             .background(colors.paper)
             .clipToBounds(),
     ) {

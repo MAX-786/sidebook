@@ -6,6 +6,7 @@ import io.github.max786.sidebook.data.Library
 import io.github.max786.sidebook.data.Notebook
 import io.github.max786.sidebook.data.NotesRepository
 import io.github.max786.sidebook.data.NotesRepository.Touch
+import io.github.max786.sidebook.data.Section
 import io.github.max786.sidebook.data.newId
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
@@ -51,7 +52,12 @@ class NotebookFile(private val notes: NotesRepository, private val workFolder: F
         val library = notes.library.value
         val lessons = lessonIds.mapNotNull(library::lesson)
         val used = lessons.mapTo(HashSet()) { it.notebookId } + notebookIds
-        val index = Index(notebooks = library.notebooks.filter { it.id in used })
+        val index = Index(
+            notebooks = library.notebooks.filter { it.id in used }.map { notebook ->
+                val sections = notebook.sections.filter { section -> notebook.id in notebookIds || lessons.any { it.sectionId == section.id } }
+                notebook.copy(sections = sections.map { it.copy(folded = false) }, currentSectionId = null)
+            },
+        )
         val files = lessons.associateWith(::filesOf)
         val total = files.values.sumOf { list -> list.sumOf { it.length() } }.coerceAtLeast(1)
         var written = 0L
@@ -128,54 +134,92 @@ class NotebookFile(private val notes: NotesRepository, private val workFolder: F
         }
         val found = index ?: throw UnreadableFile("This is not a Sidebook file.")
         val library = notes.ready()
-        Incoming(found.notebooks, lessons.map { Item(it, compare(library, it)) })
+        Incoming(found.notebooks, lessons.map { Item(it, compare(library, found.notebooks, it)) })
     }
 
     /** Adds what [open] found. Returns the id of the notebook to show. */
     suspend fun add(incoming: Incoming): String? {
-        val library = notes.ready()
-        // A notebook with the same name is the same subject, even if it was made on another device.
-        val places = incoming.notebooks.associate { theirs ->
-            val mine = library.notebook(theirs.id) ?: library.notebooks.firstOrNull { it.name.equals(theirs.name, ignoreCase = true) }
-            if (mine == null) notes.putNotebook(theirs)
-            theirs.id to (mine ?: theirs).id
-        }
         for (item in incoming.items) {
             val theirs = item.lesson
-            val folder = File(workFolder, "lessons/${theirs.id}").apply { mkdirs() }
+            val notebook = incoming.notebooks.firstOrNull { it.id == theirs.notebookId }
+            val folder = File(workFolder, "lessons/${theirs.id}")
+            withContext(Dispatchers.IO) { folder.mkdirs() }
             val mine = notes.lesson(theirs.id)
             when (item.change) {
                 Change.Same, Change.Older -> Unit
-                Change.New -> notes.adopt(theirs.copy(notebookId = places[theirs.notebookId] ?: theirs.notebookId, shared = theirs.shared + theirs.changedAt), folder)
-                Change.Newer -> notes.adopt(
-                    // Where it is filed and which page was open are choices made on this device.
-                    theirs.copy(
-                        notebookId = mine?.notebookId ?: theirs.notebookId,
-                        openedAt = mine?.openedAt ?: 0,
-                        lastPageId = mine?.lastPageId?.takeIf { id -> theirs.pages.any { it.id == id } } ?: theirs.lastPageId,
-                        shared = (theirs.shared + theirs.changedAt).distinct(),
-                    ),
-                    folder,
-                )
-                Change.Both -> {
-                    val notebookId = mine?.notebookId ?: places[theirs.notebookId] ?: theirs.notebookId
-                    notes.adopt(separate(theirs, folder).copy(notebookId = notebookId), folder)
+                Change.New -> notes.adopt(theirs.placedBy(notebook).copy(shared = theirs.shared + theirs.changedAt), folder)
+                Change.Moved -> {
+                    val placed = theirs.placedBy(notebook)
+                    notes.updateLesson(theirs.id, Touch.Nothing) { it.placedLike(placed) }
                 }
+                Change.Newer -> if (mine != null) {
+                    val place = if (isMoved(notes.library.value, incoming.notebooks, mine, theirs)) theirs.placedBy(notebook) else mine
+                    val lastPageId = mine.lastPageId?.takeIf { id -> theirs.pages.any { it.id == id } } ?: theirs.lastPageId
+                    // When it was open last and on which page is a matter of this device.
+                    notes.adopt(theirs.placedLike(place).copy(openedAt = mine.openedAt, lastPageId = lastPageId, shared = theirs.shared + theirs.changedAt), folder)
+                }
+                Change.Both -> notes.adopt(separate(theirs, folder).placedLike(mine ?: theirs.placedBy(notebook)), folder)
+            }
+        }
+        // Notebooks and sections without lessons are only in a file when they were meant to be, in a backup.
+        for (theirs in incoming.notebooks) {
+            val lessons = incoming.items.map { it.lesson }.filter { it.notebookId == theirs.id }
+            val empty = theirs.sections.filter { section -> lessons.none { it.sectionId == section.id } }
+            if (lessons.isEmpty() || empty.isNotEmpty()) {
+                val notebook = meet(theirs)
+                empty.forEach { meet(it, theirs, notebook.id) }
             }
         }
         withContext(Dispatchers.IO) { workFolder.deleteRecursively() }
-        return incoming.items.firstNotNullOfOrNull { notes.lesson(it.lesson.id)?.notebookId } ?: places.values.firstOrNull()
+        val shown = incoming.items.firstOrNull()?.let { notes.lesson(it.lesson.id)?.notebookId }
+        return shown ?: incoming.notebooks.firstNotNullOfOrNull { notes.library.value.like(it)?.id }
     }
+
+    /** A lesson from a file with its place on this device. The place is made if there is none yet. */
+    private fun Lesson.placedBy(theirNotebook: Notebook?): Lesson {
+        if (theirNotebook == null) return copy(sectionId = null)
+        val notebook = meet(theirNotebook)
+        val theirSection = theirNotebook.section(sectionId) ?: return copy(notebookId = notebook.id, sectionId = null)
+        return copy(notebookId = notebook.id, sectionId = meet(theirSection, theirNotebook, notebook.id).id)
+    }
+
+    /** The notebook here that stands for theirs. */
+    private fun meet(theirs: Notebook): Notebook =
+        notes.library.value.like(theirs) ?: theirs.copy(sections = emptyList()).also { notes.putNotebook(it) }
+
+    /** The section here that stands for theirs. A new one is put between the same neighbours. */
+    private fun meet(section: Section, theirs: Notebook, notebookId: String): Section {
+        val here = notes.notebook(notebookId) ?: return section
+        here.like(section)?.let { return it }
+        val index = theirs.sections.indexOf(section)
+        fun placeOf(other: Section) = here.sections.indexOf(here.like(other)).takeIf { it >= 0 }
+        val at = theirs.sections.take(index).asReversed().firstNotNullOfOrNull(::placeOf)?.plus(1)
+            ?: theirs.sections.drop(index + 1).firstNotNullOfOrNull(::placeOf)
+            ?: here.sections.size
+        notes.updateNotebook(notebookId) { it.copy(sections = it.sections.take(at) + section + it.sections.drop(at)) }
+        return section
+    }
+
+    // The same name is the same subject, even if it was made on another device.
+
+    private fun Library.like(theirs: Notebook): Notebook? =
+        notebook(theirs.id) ?: notebooks.firstOrNull { it.name.equals(theirs.name, ignoreCase = true) }
+
+    private fun Notebook.like(theirs: Section): Section? =
+        section(theirs.id) ?: sections.firstOrNull { it.name.equals(theirs.name, ignoreCase = true) }
+
+    private fun Lesson.placedLike(other: Lesson) =
+        copy(notebookId = other.notebookId, sectionId = other.sectionId, position = other.position, filedAt = other.filedAt)
 
     fun discard() {
         workFolder.deleteRecursively()
     }
 
-    private fun compare(library: Library, theirs: Lesson): Change {
+    private fun compare(library: Library, notebooks: List<Notebook>, theirs: Lesson): Change {
         val mine = library.lesson(theirs.id)
         return when {
             mine == null -> Change.New
-            mine.changedAt == theirs.changedAt -> Change.Same
+            mine.changedAt == theirs.changedAt -> if (isMoved(library, notebooks, mine, theirs)) Change.Moved else Change.Same
             // This device had their version before, and went on from it.
             theirs.changedAt in mine.shared -> Change.Older
             // They had the version that is here, and went on from it.
@@ -183,6 +227,19 @@ class NotebookFile(private val notes: NotesRepository, private val workFolder: F
             library.lesson(copyId(theirs)) != null -> Change.Same
             else -> Change.Both
         }
+    }
+
+    /**
+     * True when their lesson was put into another place after mine was, inside the same notebook.
+     * Which notebook a lesson belongs to stays a decision of this device.
+     */
+    private fun isMoved(library: Library, notebooks: List<Notebook>, mine: Lesson, theirs: Lesson): Boolean {
+        val theirNotebook = notebooks.firstOrNull { it.id == theirs.notebookId } ?: return false
+        val notebook = library.like(theirNotebook)
+        if (theirs.filedAt <= mine.filedAt || notebook?.id != mine.notebookId) return false
+        val theirSection = theirNotebook.section(theirs.sectionId)
+        val section = theirSection?.let { notebook.like(it) ?: it }
+        return section?.id != notebook.section(mine.sectionId)?.id || theirs.position != mine.position
     }
 
     /** The other version of a lesson that was changed on both devices, as a lesson of its own. */
@@ -216,6 +273,9 @@ class NotebookFile(private val notes: NotesRepository, private val workFolder: F
 
         /** The same version is here already. */
         Same,
+
+        /** The same version, but they have put it into another section or order since. */
+        Moved,
 
         /** The version here goes further. */
         Older,

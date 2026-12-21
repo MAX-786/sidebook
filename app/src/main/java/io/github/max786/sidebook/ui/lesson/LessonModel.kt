@@ -42,7 +42,7 @@ enum class Tool { Pen, Highlighter, Eraser, Text, Select }
 sealed interface PageSource {
     data class OfLesson(val lessonId: String) : PageSource
 
-    data class Practice(val notebookId: String) : PageSource
+    data class Practice(val notebookId: String, val sectionId: String? = null) : PageSource
 }
 
 /** What the select tool has picked, and how far it has been moved or resized so far. */
@@ -111,9 +111,8 @@ class LessonModel(
         is PageSource.OfLesson -> library.lesson(source.lessonId)?.let { lesson ->
             lesson.pages.map { PageRef(lesson.id, it) }
         }.orEmpty()
-        is PageSource.Practice -> library.lessons
-            .filter { it.notebookId == source.notebookId }
-            .sortedBy { it.createdAt }
+        is PageSource.Practice -> library.lessonsIn(source.notebookId)
+            .filter { source.sectionId == null || it.sectionId == source.sectionId }
             .flatMap { lesson -> lesson.pages.filter { it.flagged || it.id == currentPageId }.map { PageRef(lesson.id, it) } }
     }
 

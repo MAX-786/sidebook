@@ -2,36 +2,26 @@ package io.github.max786.sidebook.ui.library
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
-import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.GridItemSpan
-import androidx.compose.foundation.lazy.grid.LazyGridScope
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -40,48 +30,45 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.max786.sidebook.capture.CaptureTarget
 import io.github.max786.sidebook.data.Cover
-import io.github.max786.sidebook.data.Hit
 import io.github.max786.sidebook.data.Lesson
 import io.github.max786.sidebook.data.Library
 import io.github.max786.sidebook.data.Notebook
+import io.github.max786.sidebook.data.NotesRepository
 import io.github.max786.sidebook.data.NotesRepository.Touch
-import io.github.max786.sidebook.data.search
+import io.github.max786.sidebook.data.Section
 import io.github.max786.sidebook.graph
-import io.github.max786.sidebook.ui.kit.ButtonKind
 import io.github.max786.sidebook.ui.kit.Icons
 import io.github.max786.sidebook.ui.kit.LocalNotices
-import io.github.max786.sidebook.ui.kit.MenuDivider
-import io.github.max786.sidebook.ui.kit.MenuItem
-import io.github.max786.sidebook.ui.kit.Popover
-import io.github.max786.sidebook.ui.kit.SbButton
-import io.github.max786.sidebook.ui.kit.SbChip
 import io.github.max786.sidebook.ui.kit.SbIconButton
-import io.github.max786.sidebook.ui.kit.SbTextField
 import io.github.max786.sidebook.ui.lesson.RenameDialog
 import io.github.max786.sidebook.ui.theme.Theme
-import io.github.max786.sidebook.ui.theme.Type
 import io.github.max786.sidebook.ui.theme.color
+import kotlinx.coroutines.delay
 
 /** What the library asks the rest of the app to do. */
 class LibraryActions(
     val onOpenLesson: (lessonId: String, pageId: String?, write: Boolean) -> Unit,
-    val onPractice: (notebookId: String) -> Unit,
+    /** Opens the pages marked for practice, of one section or of the whole notebook. */
+    val onPractice: (notebookId: String, sectionId: String?) -> Unit,
     val onStartCapture: (CaptureTarget) -> Unit,
     val onStopCapture: () -> Unit,
-    val onShareLesson: (lessonId: String) -> Unit,
-    val onShareNotebook: (notebookId: String) -> Unit,
+    val onShare: (name: String, lessonIds: List<String>) -> Unit,
     val onImport: () -> Unit,
     val onSettings: () -> Unit,
 )
+
+/** Lessons being chosen, to do something with all of them. */
+internal data class Choice(
+    val lessonIds: Set<String> = emptySet(),
+    /** Set when they are chosen to be brought into this section. */
+    val into: Section? = null,
+) {
+    fun toggle(id: String) = copy(lessonIds = if (id in lessonIds) lessonIds - id else lessonIds + id)
+}
 
 @Composable
 fun LibraryScreen(capturing: Boolean, actions: LibraryActions) {
@@ -100,38 +87,122 @@ fun LibraryScreen(capturing: Boolean, actions: LibraryActions) {
     }
 
     val notebook = library.notebook(settings.lastNotebookId.orEmpty()) ?: library.notebooks.first()
-    fun open(id: String) = graph.settings.update { it.copy(lastNotebookId = id) }
-
+    val drag = remember { LessonDrag() }
     var dialog by remember { mutableStateOf<LibraryDialog?>(null) }
     var query by rememberSaveable { mutableStateOf<String?>(null) }
+    var choice by remember { mutableStateOf<Choice?>(null) }
+    /** The lesson whose menu is open. */
+    var menuOf by remember { mutableStateOf<String?>(null) }
+    /** The section to scroll to. */
+    var goTo by remember { mutableStateOf<String?>(null) }
     val notices = LocalNotices.current
     BackHandler(enabled = query != null) { query = null }
+    BackHandler(enabled = choice != null) { choice = null }
+
+    fun open(id: String) {
+        query = null
+        if (id != notebook.id) choice = null
+        graph.settings.update { it.copy(lastNotebookId = id) }
+    }
+
+    fun move(ids: List<String>, notebookId: String, sectionId: String?, before: String? = null) {
+        val undo = notes.fileLessons(ids, notebookId, sectionId, before)
+        choice = null
+        val target = notes.notebook(notebookId) ?: return
+        val name = target.section(sectionId)?.name ?: target.name
+        // Within the open notebook the move can be seen. Undo is offered anyway, a slip is easy.
+        notices.show(if (ids.size == 1) "Moved to $name" else "${ids.size} lessons moved to $name", "Undo", undo)
+    }
+
+    fun drop(ids: List<String>, target: Drop) {
+        when (target) {
+            is Drop.Into -> move(ids, target.notebookId, target.sectionId)
+            is Drop.Beside -> {
+                val lesson = library.lesson(target.lessonId) ?: return
+                val group = library.groupsIn(lesson.notebookId).first { group -> group.lessons.any { it.id == lesson.id } }
+                val before = if (!target.after) lesson
+                else group.lessons.dropWhile { it.id != lesson.id }.drop(1).firstOrNull { it.id !in ids }
+                val moves = ids.mapNotNull(library::lesson)
+                val stays = moves.all { it in group.lessons }
+                if (stays) notes.fileLessons(ids, lesson.notebookId, group.section?.id, before?.id)
+                else move(ids, lesson.notebookId, group.section?.id, before?.id)
+            }
+        }
+    }
+
+    fun delete(lessons: List<Lesson>) {
+        val deleted = notes.deleteLessons(lessons.map { it.id })
+        choice = null
+        notices.show(if (lessons.size == 1) "Lesson deleted" else "${lessons.size} lessons deleted", "Undo") { notes.restore(deleted) }
+    }
 
     val lessonActions = LessonActions(
         onCapture = { actions.onStartCapture(CaptureTarget.Into(it.id)) },
         onRename = { dialog = LibraryDialog.RenameLesson(it) },
-        onMove = { dialog = LibraryDialog.MoveLesson(it) },
-        onShare = { actions.onShareLesson(it.id) },
-        onDelete = {
-            val deleted = notes.deleteLesson(it.id)
-            notices.show("Lesson deleted", "Undo") { notes.restore(deleted) }
-        },
+        onMove = { dialog = LibraryDialog.MoveLessons(listOf(it.id)) },
+        onChoose = { choice = Choice(setOf(it.id)) },
+        onShare = { actions.onShare(it.title, listOf(it.id)) },
+        onDelete = { delete(listOf(it)) },
     )
-    val openNotebook: (Notebook) -> Unit = {
-        query = null
-        open(it.id)
+    val sectionActions = SectionActions(
+        onCapture = { actions.onStartCapture(CaptureTarget.NewLesson(notebook.id, it.id)) },
+        onNewLesson = { dialog = LibraryDialog.NewLesson(notebook.id, it.id) },
+        onChooseLessons = { choice = Choice(into = it) },
+        onPractice = { actions.onPractice(notebook.id, it.id) },
+        onShare = { section, lessons -> actions.onShare("${notebook.name}, ${section.name}", lessons.map { it.id }) },
+        onRename = { dialog = LibraryDialog.RenameSection(notebook.id, it) },
+        onMove = { section, by -> notes.moveSection(notebook.id, section.id, notebook.sections.indexOf(section) + by) },
+        onRemove = {
+            val undo = notes.removeSection(notebook.id, it.id)
+            notices.show("${it.name} removed", "Undo", undo)
+        },
+        onFold = { section -> notes.updateSection(notebook.id, section.id) { it.copy(folded = !it.folded) } },
+    )
+
+    // Holding lessons over the tab of another notebook opens it, to put them in the right place there.
+    LaunchedEffect(drag.target) {
+        val over = (drag.target as? Drop.Into)?.notebookId ?: return@LaunchedEffect
+        if (over == notebook.id) return@LaunchedEffect
+        delay(OPEN_WHILE_HOLDING_MS)
+        open(over)
     }
 
-    BoxWithConstraints(Modifier.fillMaxSize().background(colors.desk)) {
+    BoxWithConstraints(
+        Modifier
+            .fillMaxSize()
+            .background(colors.desk)
+            .movesLessons(
+                drag,
+                enabled = query == null,
+                together = { held -> choice?.lessonIds?.takeIf { held in it }?.let { chosen -> library.lessonsIn(notebook.id).map { it.id }.filter(chosen::contains) } ?: listOf(held) },
+                onHeld = { if (choice == null) menuOf = it else choice = choice?.toggle(it) },
+                onDrop = ::drop,
+            ),
+    ) {
         val sideBySide = maxWidth >= 720.dp
         val sideWidth = if (maxWidth >= 1000.dp) 304.dp else 232.dp
-        val margin = if (maxWidth >= 1000.dp) 36.dp else 24.dp
+        val side = when {
+            maxWidth >= 1000.dp -> 36.dp
+            sideBySide -> 24.dp
+            else -> 18.dp
+        }
+
+        @Composable
+        fun Pages() = OpenNotebook(
+            library, notebook, side, query, { query = it }, capturing, drag, choice, { choice = it }, menuOf, { menuOf = it },
+            goTo, { goTo = null }, actions, lessonActions, sectionActions, { dialog = it },
+        )
         if (sideBySide) {
             Row(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Start))) {
                 NotebookColumn(
                     library,
                     openId = notebook.id,
-                    onOpen = openNotebook,
+                    drag = drag,
+                    onOpen = { open(it.id) },
+                    onSection = { section ->
+                        query = null
+                        goTo = section.id
+                    },
                     onNew = { dialog = LibraryDialog.NewNotebook },
                     onImport = actions.onImport,
                     onSettings = actions.onSettings,
@@ -145,7 +216,7 @@ fun LibraryScreen(capturing: Boolean, actions: LibraryActions) {
                         .background(colors.sheet),
                 ) {
                     Box(Modifier.width(10.dp).fillMaxHeight().background(notebook.cover.color))
-                    OpenNotebook(library, notebook, query, { query = it }, capturing, actions, lessonActions, { dialog = it }, side = margin)
+                    Pages()
                 }
             }
         } else {
@@ -155,241 +226,134 @@ fun LibraryScreen(capturing: Boolean, actions: LibraryActions) {
                     SbIconButton(Icons.Import, "Open a Sidebook file", actions.onImport, tint = colors.inkSoft)
                     SbIconButton(Icons.Settings, "Settings", actions.onSettings, tint = colors.inkSoft)
                 }
-                NotebookRow(library, notebook.id, openNotebook, onNew = { dialog = LibraryDialog.NewNotebook })
+                NotebookRow(library, notebook.id, drag, { open(it.id) }, onNew = { dialog = LibraryDialog.NewNotebook })
                 Column(Modifier.fillMaxSize().background(colors.sheet)) {
                     Box(Modifier.fillMaxWidth().height(6.dp).background(notebook.cover.color))
-                    OpenNotebook(library, notebook, query, { query = it }, capturing, actions, lessonActions, { dialog = it }, side = 18.dp)
+                    Pages()
                 }
             }
         }
+        choice?.let { chosen ->
+            ChoiceBar(
+                chosen,
+                onClose = { choice = null },
+                onMove = { dialog = LibraryDialog.MoveLessons(library.inBookOrder(chosen.lessonIds)) },
+                onBring = { section -> move(library.inBookOrder(chosen.lessonIds), notebook.id, section.id) },
+                onShare = {
+                    actions.onShare(notebook.name, library.inBookOrder(chosen.lessonIds))
+                    choice = null
+                },
+                onDelete = { delete(chosen.lessonIds.mapNotNull(library::lesson)) },
+                modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 18.dp),
+            )
+        }
+        LiftedLessons(drag, library)
     }
 
-    when (val open = dialog) {
-        null -> Unit
-        LibraryDialog.NewNotebook -> NotebookDialog(
-            title = "New notebook",
-            confirm = "Create",
-            name = "",
-            cover = Cover.entries.firstOrNull { cover -> library.notebooks.none { it.cover == cover } } ?: Cover.entries.random(),
+    dialog?.let { open ->
+        LibraryDialogs(
+            open, library, notes,
             onDismiss = { dialog = null },
-        ) { name, cover ->
-            open(notes.addNotebook(name, cover).id)
-            dialog = null
-        }
-        is LibraryDialog.EditNotebook -> NotebookDialog(
-            title = "Name and cover",
-            confirm = "Save",
-            name = open.notebook.name,
-            cover = open.notebook.cover,
-            onDismiss = { dialog = null },
-        ) { name, cover ->
-            notes.putNotebook(open.notebook.copy(name = name, cover = cover))
-            dialog = null
-        }
-        is LibraryDialog.RenameLesson -> RenameDialog("Lesson name", open.lesson.title, onDismiss = { dialog = null }) { name ->
-            notes.updateLesson(open.lesson.id, Touch.Details) { it.copy(title = name) }
-            dialog = null
-        }
-        is LibraryDialog.NewLesson -> RenameDialog("New lesson", open.name, confirm = "Create", onDismiss = { dialog = null }) { name ->
-            val lesson = notes.addLesson(open.notebookId, name)
-            dialog = null
-            actions.onOpenLesson(lesson.id, null, true)
-        }
-        is LibraryDialog.MoveLesson -> MoveDialog(library, open.lesson, onDismiss = { dialog = null }) { target ->
-            notes.updateLesson(open.lesson.id, Touch.Details) { it.copy(notebookId = target) }
-            dialog = null
-            library.notebook(target)?.let { notices.show("Moved to ${it.name}", "Open") { open(it.id) } }
-        }
+            onDialog = { dialog = it },
+            onOpenNotebook = ::open,
+            onOpenLesson = { actions.onOpenLesson(it.id, null, true) },
+            onMove = ::move,
+            onSectionAdded = { section ->
+                val loose = library.groupsIn(notebook.id).first().lessons
+                // Sorting what is there already is the reason for most first sections.
+                if (loose.isEmpty()) goTo = section.id else choice = Choice(into = section)
+            },
+        )
     }
 }
 
 internal sealed interface LibraryDialog {
     data object NewNotebook : LibraryDialog
     data class EditNotebook(val notebook: Notebook) : LibraryDialog
-    data class NewLesson(val notebookId: String, val name: String) : LibraryDialog
+    data class NewSection(val notebookId: String, val lessonIds: List<String> = emptyList()) : LibraryDialog
+    data class RenameSection(val notebookId: String, val section: Section) : LibraryDialog
+    data class NewLesson(val notebookId: String, val sectionId: String?) : LibraryDialog
     data class RenameLesson(val lesson: Lesson) : LibraryDialog
-    data class MoveLesson(val lesson: Lesson) : LibraryDialog
+    data class MoveLessons(val lessonIds: List<String>) : LibraryDialog
 }
 
 @Composable
-private fun OpenNotebook(
+private fun LibraryDialogs(
+    dialog: LibraryDialog,
     library: Library,
-    notebook: Notebook,
-    query: String?,
-    onQuery: (String?) -> Unit,
-    capturing: Boolean,
-    actions: LibraryActions,
-    lessonActions: LessonActions,
+    notes: NotesRepository,
+    onDismiss: () -> Unit,
     onDialog: (LibraryDialog) -> Unit,
-    side: Dp,
+    onOpenNotebook: (String) -> Unit,
+    onOpenLesson: (Lesson) -> Unit,
+    onMove: (lessonIds: List<String>, notebookId: String, sectionId: String?) -> Unit,
+    onSectionAdded: (Section) -> Unit,
 ) {
-    val colors = Theme.colors
-    val lessons = remember(library, notebook.id) { library.lessonsIn(notebook.id) }
-    val flagged = remember(lessons) { lessons.sumOf { lesson -> lesson.pages.count { it.flagged } } }
-    BoxWithConstraints(Modifier.fillMaxSize()) {
-        val roomy = maxWidth >= 640.dp
-        val columns = when {
-            maxWidth >= 860.dp -> 3
-            maxWidth >= 500.dp -> 2
-            maxWidth >= 380.dp && lessons.size > 3 -> 2
-            else -> 1
+    when (dialog) {
+        LibraryDialog.NewNotebook -> NotebookDialog(
+            title = "New notebook",
+            confirm = "Create",
+            name = "",
+            cover = Cover.entries.firstOrNull { cover -> library.notebooks.none { it.cover == cover } } ?: Cover.entries.random(),
+            onDismiss = onDismiss,
+        ) { name, cover ->
+            onOpenNotebook(notes.addNotebook(name, cover).id)
+            onDismiss()
         }
-        val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-        // Every notebook keeps its own place.
-        key(notebook.id, query != null) {
-            LazyVerticalGrid(
-                columns = GridCells.Fixed(columns),
-                state = rememberLazyGridState(),
-                contentPadding = PaddingValues(start = side, end = side, top = if (roomy) 26.dp else 18.dp, bottom = bottom + 40.dp),
-                horizontalArrangement = Arrangement.spacedBy(24.dp),
-                verticalArrangement = Arrangement.spacedBy(24.dp),
-                modifier = Modifier.fillMaxSize(),
-            ) {
-                if (query == null) {
-                    wide("header") {
-                        Header(library, notebook, lessons, roomy, capturing, onSearch = { onQuery("") }, actions, onDialog)
-                    }
-                    if (lessons.isEmpty()) {
-                        wide("empty") { HowItWorks() }
-                    } else {
-                        wide("label") {
-                            Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Text("Lessons", style = Type.label, modifier = Modifier.weight(1f).semantics { heading() })
-                                if (flagged > 0) {
-                                    SbChip("Practise ${countOf(flagged, "marked page")}", { actions.onPractice(notebook.id) }, icon = Icons.FlagOn)
-                                }
-                            }
-                        }
-                        items(lessons, key = { it.id }) { lesson ->
-                            LessonCard(lesson, lessonActions, onOpen = { actions.onOpenLesson(lesson.id, null, false) }, modifier = Modifier.animateItem())
-                        }
-                    }
-                } else {
-                    wide("search") {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            SbTextField(
-                                query,
-                                onQuery,
-                                Modifier.weight(1f),
-                                placeholder = "Search lessons and typed notes",
-                                icon = Icons.Search,
-                                focusAtStart = query.isEmpty(),
-                                imeAction = ImeAction.Search,
-                                trailing = { SbIconButton(Icons.Close, "Close search", { onQuery(null) }) },
-                            )
-                        }
-                    }
-                    results(library, query, lessonActions, actions)
-                }
-            }
+        is LibraryDialog.EditNotebook -> NotebookDialog(
+            title = "Name and cover",
+            confirm = "Save",
+            name = dialog.notebook.name,
+            cover = dialog.notebook.cover,
+            onDismiss = onDismiss,
+        ) { name, cover ->
+            notes.updateNotebook(dialog.notebook.id) { it.copy(name = name, cover = cover) }
+            onDismiss()
+        }
+        is LibraryDialog.NewSection -> RenameDialog(
+            "New section",
+            // Most courses are divided into units, and the next one is likely to be the next number.
+            nextName(library.notebook(dialog.notebookId)?.sections.orEmpty().map { it.name }),
+            confirm = "Create",
+            onDismiss = onDismiss,
+        ) { name ->
+            val section = notes.addSection(dialog.notebookId, name)
+            onDismiss()
+            if (dialog.lessonIds.isEmpty()) onSectionAdded(section) else onMove(dialog.lessonIds, dialog.notebookId, section.id)
+        }
+        is LibraryDialog.RenameSection -> RenameDialog("Section name", dialog.section.name, onDismiss = onDismiss) { name ->
+            notes.updateSection(dialog.notebookId, dialog.section.id) { it.copy(name = name) }
+            onDismiss()
+        }
+        is LibraryDialog.NewLesson -> NewLessonDialog(library, dialog.notebookId, dialog.sectionId, onDismiss) { name, sectionId ->
+            val lesson = notes.addLesson(dialog.notebookId, name, sectionId = sectionId)
+            onDismiss()
+            onOpenLesson(lesson)
+        }
+        is LibraryDialog.RenameLesson -> RenameDialog("Lesson name", dialog.lesson.title, onDismiss = onDismiss) { name ->
+            notes.updateLesson(dialog.lesson.id, Touch.Details) { it.copy(title = name) }
+            onDismiss()
+        }
+        is LibraryDialog.MoveLessons -> MoveDialog(
+            library,
+            dialog.lessonIds.mapNotNull(library::lesson),
+            onDismiss,
+            onNewSection = { onDialog(LibraryDialog.NewSection(it, dialog.lessonIds)) },
+        ) { notebookId, sectionId ->
+            onMove(dialog.lessonIds, notebookId, sectionId)
+            onDismiss()
         }
     }
 }
 
-private fun LazyGridScope.wide(key: String, content: @Composable () -> Unit) =
-    item(key = key, span = { GridItemSpan(maxLineSpan) }) { content() }
+private fun Library.inBookOrder(ids: Set<String>): List<String> =
+    notebooks.flatMap { lessonsIn(it.id) }.map { it.id }.filter(ids::contains)
 
-private fun LazyGridScope.results(library: Library, query: String, lessonActions: LessonActions, actions: LibraryActions) {
-    val hits = library.search(query)
-    if (query.isBlank()) return
-    if (hits.isEmpty()) {
-        wide("none") {
-            Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("Nothing found for \"${query.trim()}\"", style = Type.name)
-                Text("Search looks at lesson names and typed text. It cannot read handwriting.", style = Type.bodySoft, color = Theme.colors.inkSoft)
-            }
-        }
-        return
-    }
-    items(hits.filterIsInstance<Hit.InTitle>(), key = { it.lesson.id }) { hit ->
-        LessonCard(hit.lesson, lessonActions, onOpen = { actions.onOpenLesson(hit.lesson.id, null, false) })
-    }
-    items(hits.filterIsInstance<Hit.OnPage>(), key = { it.page.id }) { hit ->
-        PageHit(hit, onOpen = { actions.onOpenLesson(hit.lesson.id, hit.page.id, false) })
-    }
+/** After "Unit 1" and "Unit 2" comes "Unit 3". Without a number to go on, it is left to the user. */
+internal fun nextName(names: List<String>): String {
+    if (names.isEmpty()) return "Unit 1"
+    val (word, number) = Regex("""^(.*\D)(\d+)$""").matchEntire(names.last().trim())?.destructured ?: return ""
+    return word + (number.toIntOrNull() ?: return "").plus(1)
 }
 
-@Composable
-private fun Header(
-    library: Library,
-    notebook: Notebook,
-    lessons: List<Lesson>,
-    roomy: Boolean,
-    capturing: Boolean,
-    onSearch: () -> Unit,
-    actions: LibraryActions,
-    onDialog: (LibraryDialog) -> Unit,
-) {
-    val notes = LocalContext.current.graph.notes
-    val notices = LocalNotices.current
-    var menu by remember { mutableStateOf(false) }
-    val newLesson = { onDialog(LibraryDialog.NewLesson(notebook.id, "Lesson ${lessons.size + 1}")) }
-
-    @Composable
-    fun IconButtons() {
-        SbIconButton(Icons.Search, "Search", onSearch)
-        Box {
-            SbIconButton(Icons.More, "More for ${notebook.name}", { menu = true })
-            Popover(menu, onDismiss = { menu = false }) {
-                fun then(action: () -> Unit): () -> Unit = {
-                    menu = false
-                    action()
-                }
-                val index = library.notebooks.indexOf(notebook)
-                MenuItem("Name and cover", then { onDialog(LibraryDialog.EditNotebook(notebook)) }, icon = Icons.Notebook)
-                if (index > 0) MenuItem("Move up", then { notes.moveNotebook(notebook.id, index - 1) }, icon = Icons.Up)
-                if (index < library.notebooks.lastIndex) MenuItem("Move down", then { notes.moveNotebook(notebook.id, index + 1) }, icon = Icons.Down)
-                if (lessons.isNotEmpty()) MenuItem("Share, print or save", then { actions.onShareNotebook(notebook.id) }, icon = Icons.Share)
-                MenuDivider()
-                MenuItem(
-                    "Delete notebook",
-                    then {
-                        val deleted = notes.deleteNotebook(notebook.id)
-                        notices.show("${notebook.name} deleted", "Undo") { notes.restore(deleted) }
-                    },
-                    icon = Icons.Trash,
-                )
-            }
-        }
-    }
-
-    @Composable
-    fun Buttons(modifier: Modifier = Modifier) {
-        SbButton("New lesson", newLesson, modifier, kind = ButtonKind.Quiet, icon = Icons.Plus)
-        if (capturing) {
-            SbButton("Stop capturing", actions.onStopCapture, modifier, kind = ButtonKind.Quiet, icon = Icons.Stop)
-        } else {
-            SbButton(
-                "Start capturing",
-                { actions.onStartCapture(CaptureTarget.NewLesson(notebook.id)) },
-                modifier,
-                kind = ButtonKind.Capture,
-                icon = Icons.Capture,
-            )
-        }
-    }
-
-    Column {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(
-                    notebook.name,
-                    style = if (roomy) Type.display else Type.displaySmall,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.semantics { heading() },
-                )
-                Text(
-                    if (lessons.isEmpty()) "No lessons yet" else "${countOf(lessons.size, "lesson")}, ${countOf(lessons.sumOf { it.pages.size }, "page")}",
-                    style = Type.bodySoft,
-                    color = Theme.colors.inkSoft,
-                )
-            }
-            IconButtons()
-            if (roomy) Row(Modifier.padding(start = 8.dp), horizontalArrangement = Arrangement.spacedBy(9.dp)) { Buttons() }
-        }
-        if (!roomy) {
-            Row(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(9.dp)) { Buttons(Modifier.weight(1f)) }
-        }
-    }
-}
+private const val OPEN_WHILE_HOLDING_MS = 700L

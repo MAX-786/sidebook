@@ -1,0 +1,169 @@
+package io.github.max786.sidebook.data
+
+import io.github.max786.sidebook.Device
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.File
+
+class NotesRepositoryTest {
+    @get:Rule
+    val folder = TemporaryFolder()
+    private val device by lazy { Device(folder.root) }
+    private val notes get() = device.notes
+
+    private fun titles(notebookId: String, notes: NotesRepository = this.notes) =
+        notes.library.value.groupsIn(notebookId).map { group -> group.section?.name to group.lessons.map { it.title } }
+
+    @Test
+    fun `everything is there after a restart`() {
+        val piano = notes.addNotebook("Piano", Cover.Navy)
+        val unit = notes.addSection(piano.id, "Unit 1")
+        val lesson = device.lesson(piano.id, "Scales", unit.id)
+        val again = device.restarted().notes
+        assertEquals(notes.library.value, again.library.value)
+        assertEquals(lesson, again.lesson(lesson.id))
+        assertEquals(listOf(null to emptyList(), "Unit 1" to listOf("Scales")), titles(piano.id, again))
+    }
+
+    @Test
+    fun `lessons move between sections and keep the order they were put in`() {
+        val piano = notes.addNotebook("Piano", Cover.Navy)
+        val lessons = (1..5).map { notes.addLesson(piano.id, "Lesson $it") }
+        val one = notes.addSection(piano.id, "Unit 1")
+        val two = notes.addSection(piano.id, "Unit 2")
+        notes.fileLessons(lessons.take(3).map { it.id }, piano.id, one.id)
+        notes.fileLessons(listOf(lessons[4].id), piano.id, two.id)
+        assertEquals(listOf(null to listOf("Lesson 4"), "Unit 1" to listOf("Lesson 1", "Lesson 2", "Lesson 3"), "Unit 2" to listOf("Lesson 5")), titles(piano.id))
+
+        notes.fileLessons(listOf(lessons[2].id), piano.id, one.id, before = lessons[0].id)
+        notes.fileLessons(listOf(lessons[3].id), piano.id, one.id, before = lessons[1].id)
+        assertEquals("Unit 1" to listOf("Lesson 3", "Lesson 1", "Lesson 4", "Lesson 2"), titles(piano.id)[1])
+
+        // A lesson made afterwards still comes last.
+        notes.addLesson(piano.id, "Lesson 6", sectionId = one.id)
+        assertEquals("Lesson 6", titles(piano.id)[1].second.last())
+        assertEquals(titles(piano.id), titles(piano.id, device.restarted().notes))
+    }
+
+    @Test
+    fun `a move can be undone, and edits made since then stay`() {
+        val piano = notes.addNotebook("Piano", Cover.Navy)
+        val math = notes.addNotebook("Math", Cover.Brick)
+        val unit = notes.addSection(piano.id, "Unit 1")
+        val a = notes.addLesson(piano.id, "A", sectionId = unit.id)
+        val b = notes.addLesson(piano.id, "B", sectionId = unit.id)
+        val before = titles(piano.id)
+        val undo = notes.fileLessons(listOf(b.id, a.id), math.id, null)
+        assertEquals(listOf(null to listOf("B", "A")), titles(math.id))
+        notes.updateLesson(a.id, NotesRepository.Touch.Details) { it.copy(title = "A2") }
+        undo()
+        assertEquals(before.map { it.first }, titles(piano.id).map { it.first })
+        assertEquals(listOf("A2", "B"), titles(piano.id)[1].second)
+        assertEquals(listOf(null to emptyList<String>()), titles(math.id))
+    }
+
+    @Test
+    fun `moving is not a new version of a lesson`() {
+        val piano = notes.addNotebook("Piano", Cover.Navy)
+        val lesson = notes.addLesson(piano.id, "A")
+        notes.fileLessons(listOf(lesson.id), piano.id, notes.addSection(piano.id, "Unit 1").id)
+        assertEquals(lesson.changedAt, notes.lesson(lesson.id)?.changedAt)
+        assertTrue(notes.lesson(lesson.id)!!.filedAt > 0)
+    }
+
+    @Test
+    fun `there is always room between two lessons`() {
+        val piano = notes.addNotebook("Piano", Cover.Navy)
+        val first = notes.addLesson(piano.id, "first")
+        val last = notes.addLesson(piano.id, "last")
+        val expected = ArrayList<String>()
+        // They were made a millisecond apart, so the room is used up quickly.
+        repeat(60) { i ->
+            val lesson = notes.addLesson(piano.id, "$i")
+            notes.fileLessons(listOf(lesson.id), piano.id, null, before = last.id)
+            expected += "$i"
+        }
+        assertEquals(listOf("first") + expected + "last", titles(piano.id).single().second)
+        assertEquals("first", notes.library.value.lessonsIn(piano.id).first().title)
+        assertEquals(first.id, notes.library.value.lessonsIn(piano.id).first().id)
+    }
+
+    @Test
+    fun `removing a section keeps its lessons and can be undone`() {
+        val piano = notes.addNotebook("Piano", Cover.Navy)
+        val sections = (1..3).map { notes.addSection(piano.id, "Unit $it") }
+        notes.addLesson(piano.id, "A", sectionId = sections[1].id)
+        val before = titles(piano.id)
+        val undo = notes.removeSection(piano.id, sections[1].id)
+        assertEquals(listOf(null to listOf("A"), "Unit 1" to emptyList(), "Unit 3" to emptyList()), titles(piano.id))
+        undo()
+        assertEquals(before, titles(piano.id))
+    }
+
+    @Test
+    fun `new lessons go to the section used last`() {
+        val piano = notes.addNotebook("Piano", Cover.Navy)
+        assertNull(notes.notebook(piano.id)!!.sectionForNew())
+        val one = notes.addSection(piano.id, "Unit 1")
+        val two = notes.addSection(piano.id, "Unit 2")
+        assertEquals("Unit 2", notes.notebook(piano.id)!!.sectionForNew()?.name)
+        notes.addLesson(piano.id, "A", sectionId = one.id)
+        assertEquals("Unit 1", notes.notebook(piano.id)!!.sectionForNew()?.name)
+        notes.removeSection(piano.id, one.id)
+        assertNull(notes.notebook(piano.id)!!.sectionForNew())
+        assertEquals(two.id, notes.notebook(piano.id)!!.sections.single().id)
+    }
+
+    @Test
+    fun `deleted lessons come back with their files`() = runBlocking {
+        val piano = notes.addNotebook("Piano", Cover.Navy)
+        val lesson = device.lesson(piano.id, "A")
+        val picture = lesson.mediaNames().first()
+        val deleted = notes.deleteNotebook(piano.id)
+        notes.flush()
+        assertFalse(notes.lessonFolder(lesson.id).exists())
+        assertTrue(notes.library.value.notebooks.isEmpty())
+        notes.restore(deleted)
+        notes.flush()
+        assertEquals("picture of A", device.text(lesson, picture))
+        assertEquals(lesson, notes.lesson(lesson.id))
+    }
+
+    @Test
+    fun `lessons are not lost with the list of notebooks`() {
+        val piano = notes.addNotebook("Piano", Cover.Navy)
+        device.lesson(piano.id, "A")
+        runBlocking { notes.flush() }
+        File(folder.root, "notes/library.json").writeText("not json")
+        val again = Device(folder.root).notes
+        assertEquals(listOf("Recovered notes"), again.library.value.notebooks.map { it.name })
+        assertEquals(listOf("A"), again.library.value.lessons.map { it.title })
+    }
+
+    @Test
+    fun `search finds names, sections and typed text`() {
+        val piano = notes.addNotebook("Piano", Cover.Navy)
+        val unit = notes.addSection(piano.id, "Unit 2")
+        device.lesson(piano.id, "Broken chords", unit.id)
+        device.lesson(piano.id, "Scales")
+        fun find(query: String) = notes.library.value.search(query).map { hit ->
+            when (hit) {
+                is Hit.InTitle -> hit.lesson.title
+                is Hit.OnPage -> "${hit.lesson.title}: ${hit.snippet}"
+            }
+        }
+        assertEquals(listOf("Broken chords"), find("CHORD"))
+        assertEquals(listOf("Broken chords"), find("unit 2"))
+        assertEquals(listOf("Broken chords"), find("piano chords"))
+        assertEquals(emptyList<String>(), find("piano"))
+        assertEquals(listOf("Scales: Left hand: Étude in C", "Broken chords: Left hand: Étude in C"), find("etude"))
+        assertEquals(2, find("slower").size)
+        assertEquals(emptyList<String>(), find("  "))
+    }
+}

@@ -11,6 +11,21 @@ data class Notebook(
     val name: String,
     val cover: Cover = Cover.Green,
     val createdAt: Long = 0,
+    /** In the order they are shown. */
+    val sections: List<Section> = emptyList(),
+    /** The section used last. New lessons go there unless another one is chosen. */
+    val currentSectionId: String? = null,
+) {
+    fun section(id: String?): Section? = sections.firstOrNull { it.id == id }
+}
+
+/** A group of lessons inside a notebook, for example one unit of a course. */
+@Serializable
+data class Section(
+    val id: String,
+    val name: String,
+    /** Only its heading is shown. */
+    val folded: Boolean = false,
 )
 
 @Serializable
@@ -34,7 +49,16 @@ data class Lesson(
     val pages: List<Page> = emptyList(),
     /** The page that was open last, so reopening a lesson returns to it. */
     val lastPageId: String? = null,
+    /** Null, or a section that was removed, means the lesson is in the notebook but in no section. */
+    val sectionId: String? = null,
+    /** Its place among the lessons around it, on the scale of [createdAt]. Null until it is moved. */
+    val position: Double? = null,
+    /** When it was last put into another place. */
+    val filedAt: Long = 0,
 ) {
+    /** Lessons come in the order they were made until the user moves them. */
+    val order: Double get() = position ?: createdAt.toDouble()
+
     /** Names of the pictures, clips and stills on the pages. */
     fun mediaNames(): Set<String> = pages.flatMapTo(LinkedHashSet()) { page ->
         page.pictureNames() + page.elements.filterIsInstance<Clip>().map { it.file }
@@ -213,7 +237,17 @@ data class Library(
 
     fun lesson(id: String): Lesson? = lessons.firstOrNull { it.id == id }
 
-    /** Lessons of one notebook, most recently edited first. */
-    fun lessonsIn(notebookId: String): List<Lesson> =
-        lessons.filter { it.notebookId == notebookId }.sortedByDescending { it.editedAt }
+    /** The lessons of a notebook in the order of a book, section by section. */
+    fun lessonsIn(notebookId: String): List<Lesson> = groupsIn(notebookId).flatMap { it.lessons }
+
+    /** First the lessons that are in no section, then every section, empty ones too. */
+    fun groupsIn(notebookId: String): List<LessonGroup> {
+        val sections = notebook(notebookId)?.sections.orEmpty()
+        val bySection = lessons.filter { it.notebookId == notebookId }
+            .sortedWith(compareBy({ it.order }, { it.createdAt }, { it.id }))
+            .groupBy { lesson -> lesson.sectionId.takeIf { id -> sections.any { it.id == id } } }
+        return listOf(LessonGroup(null, bySection[null].orEmpty())) + sections.map { LessonGroup(it, bySection[it.id].orEmpty()) }
+    }
 }
+
+class LessonGroup(val section: Section?, val lessons: List<Lesson>)

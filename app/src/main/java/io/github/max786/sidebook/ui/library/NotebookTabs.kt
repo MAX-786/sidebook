@@ -3,6 +3,7 @@ package io.github.max786.sidebook.ui.library
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,6 +23,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -34,6 +37,7 @@ import androidx.compose.ui.unit.dp
 import io.github.max786.sidebook.R
 import io.github.max786.sidebook.data.Library
 import io.github.max786.sidebook.data.Notebook
+import io.github.max786.sidebook.data.Section
 import io.github.max786.sidebook.ui.kit.EaseOutStrong
 import io.github.max786.sidebook.ui.kit.Icons
 import io.github.max786.sidebook.ui.kit.SbIconButton
@@ -62,12 +66,14 @@ fun BookMark(modifier: Modifier = Modifier) {
     )
 }
 
-/** Notebooks as index tabs down the side. The open one touches its pages. */
+/** Notebooks as index tabs down the side. The open one touches its pages and lists its sections. */
 @Composable
 internal fun NotebookColumn(
     library: Library,
     openId: String?,
+    drag: LessonDrag,
     onOpen: (Notebook) -> Unit,
+    onSection: (Section) -> Unit,
     onNew: () -> Unit,
     onImport: () -> Unit,
     onSettings: () -> Unit,
@@ -82,13 +88,29 @@ internal fun NotebookColumn(
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             items(library.notebooks, key = { it.id }) { notebook ->
-                NotebookTab(
-                    notebook,
-                    lessons = library.lessons.count { it.notebookId == notebook.id },
-                    isOpen = notebook.id == openId,
-                    onClick = { onOpen(notebook) },
-                    modifier = Modifier.animateItem(),
-                )
+                val isOpen = notebook.id == openId
+                Column(Modifier.animateItem()) {
+                    NotebookTab(
+                        notebook,
+                        lessons = library.lessons.count { it.notebookId == notebook.id },
+                        isOpen = isOpen,
+                        isTarget = drag.target == Drop.Into(notebook.id, null),
+                        onClick = { onOpen(notebook) },
+                        modifier = Modifier.dropPlace(drag, Drop.Into(notebook.id, null)),
+                    )
+                    if (isOpen && notebook.sections.isNotEmpty()) {
+                        val groups = remember(library, notebook.id) { library.groupsIn(notebook.id) }
+                        Column(Modifier.padding(top = 5.dp, end = 12.dp, bottom = 3.dp)) {
+                            for (group in groups) {
+                                val section = group.section ?: continue
+                                val place = Drop.Into(notebook.id, section.id)
+                                key(section.id) {
+                                    SectionLine(section, group.lessons.size, drag.target == place, { onSection(section) }, Modifier.dropPlace(drag, place))
+                                }
+                            }
+                        }
+                    }
+                }
             }
             item(key = "new") {
                 Row(
@@ -114,7 +136,15 @@ internal fun NotebookColumn(
 }
 
 @Composable
-private fun NotebookTab(notebook: Notebook, lessons: Int, isOpen: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+private fun NotebookTab(
+    notebook: Notebook,
+    lessons: Int,
+    isOpen: Boolean,
+    /** Lessons would be dropped here. */
+    isTarget: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val gap by animateDpAsState(
         if (isOpen) 0.dp else 22.dp,
         tween(if (LocalReducedMotion.current) 0 else 200, easing = EaseOutStrong),
@@ -127,6 +157,7 @@ private fun NotebookTab(notebook: Notebook, lessons: Int, isOpen: Boolean, onCli
             .semantics { selected = isOpen }
             .pressable(shape, role = Role.Tab, pressedScale = 0.985f, onClick = onClick)
             .background(notebook.cover.color, shape)
+            .then(if (isTarget) Modifier.border(3.dp, Theme.colors.ink, shape) else Modifier)
             .fillMaxWidth()
             .height(64.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -141,7 +172,14 @@ private fun NotebookTab(notebook: Notebook, lessons: Int, isOpen: Boolean, onCli
 
 /** The same tabs along the top, for narrow screens. */
 @Composable
-internal fun NotebookRow(library: Library, openId: String?, onOpen: (Notebook) -> Unit, onNew: () -> Unit, modifier: Modifier = Modifier) {
+internal fun NotebookRow(
+    library: Library,
+    openId: String?,
+    drag: LessonDrag,
+    onOpen: (Notebook) -> Unit,
+    onNew: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     LazyRow(
         modifier.fillMaxWidth(),
         contentPadding = PaddingValues(horizontal = 16.dp),
@@ -151,11 +189,14 @@ internal fun NotebookRow(library: Library, openId: String?, onOpen: (Notebook) -
         items(library.notebooks, key = { it.id }) { notebook ->
             val isOpen = notebook.id == openId
             val shape = RoundedCornerShape(topStart = 9.dp, topEnd = 9.dp)
+            val place = Drop.Into(notebook.id, null)
             Box(
                 Modifier
+                    .dropPlace(drag, place)
                     .semantics { selected = isOpen }
                     .pressable(shape, role = Role.Tab, pressedScale = 0.985f) { onOpen(notebook) }
                     .background(notebook.cover.color.copy(alpha = if (isOpen) 1f else 0.72f), shape)
+                    .then(if (drag.target == place) Modifier.border(3.dp, Theme.colors.ink, shape) else Modifier)
                     .height(if (isOpen) 48.dp else 42.dp)
                     .padding(horizontal = 16.dp),
                 contentAlignment = Alignment.Center,

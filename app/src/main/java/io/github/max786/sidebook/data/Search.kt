@@ -13,14 +13,17 @@ sealed interface Hit {
     data class OnPage(override val lesson: Lesson, val page: Page, val number: Int, val snippet: String) : Hit
 }
 
-/** Finds lessons by name and pages by what was typed on them. Every word has to occur. */
+/** Finds lessons by their name or section, and pages by what was typed on them. Every word has to occur. */
 fun Library.search(query: String): List<Hit> {
     val words = query.simplified().split(' ').filter { it.isNotEmpty() }
     if (words.isEmpty()) return emptyList()
     val recent = lessons.sortedByDescending { it.editedAt }
     val titles = recent.filter { lesson ->
-        val name = "${lesson.title} ${notebook(lesson.notebookId)?.name.orEmpty()}".simplified()
-        words.all { it in name } && words.any { it in lesson.title.simplified() }
+        val notebook = notebook(lesson.notebookId)
+        // The name of a notebook alone would find everything in it. It only narrows the search down.
+        val own = "${lesson.title} ${notebook?.section(lesson.sectionId)?.name.orEmpty()}".simplified()
+        val all = "$own ${notebook?.name.orEmpty().simplified()}"
+        words.all { it in all } && words.any { it in own }
     }.map { Hit.InTitle(it) }
     val pages = recent.flatMap { lesson ->
         lesson.pages.mapIndexedNotNull { index, page ->

@@ -23,6 +23,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import io.github.max786.sidebook.data.Library
 import io.github.max786.sidebook.export.NotebookFile
 import io.github.max786.sidebook.export.NotebookFile.Change
 import io.github.max786.sidebook.export.NotebookFile.Incoming
@@ -108,13 +109,18 @@ fun ImportDialog(uri: Uri, onDismiss: () -> Unit, onAdded: (notebookId: String?)
                 Modifier.heightIn(max = 340.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(18.dp),
             ) {
+                val contents = remember(found) { Library(notebooks = found.notebooks, lessons = found.items.map { it.lesson }) }
                 for (notebook in found.notebooks) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(notebook.name, style = Type.name)
-                        for (item in found.items.filter { it.lesson.notebookId == notebook.id }) {
-                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                Text(item.lesson.title, style = Type.body, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                                Text(item.change.text(item.lesson.pages.size), style = Type.meta, color = colors.inkSoft, modifier = Modifier.padding(start = 12.dp))
+                        for (group in contents.groupsIn(notebook.id)) {
+                            group.section?.let { Text(it.name, style = Type.meta, color = colors.inkSoft, modifier = Modifier.padding(top = 4.dp)) }
+                            for (lesson in group.lessons) {
+                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                    Text(lesson.title, style = Type.body, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                                    val change = found.items.first { it.lesson.id == lesson.id }.change
+                                    Text(change.text(lesson.pages.size), style = Type.meta, color = colors.inkSoft, modifier = Modifier.padding(start = 12.dp))
+                                }
                             }
                         }
                     }
@@ -130,6 +136,7 @@ fun ImportDialog(uri: Uri, onDismiss: () -> Unit, onAdded: (notebookId: String?)
 private fun Change.text(pages: Int): String = when (this) {
     Change.New -> if (pages == 1) "1 page" else "$pages pages"
     Change.Same -> "Already here"
+    Change.Moved -> "New place"
     Change.Older -> "Yours is newer"
     Change.Newer -> "Newer version"
     Change.Both -> "Changed on both"

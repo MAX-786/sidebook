@@ -82,6 +82,39 @@ class NotesRepository(
         saveNotebooks()
     }
 
+    fun updateNotebook(id: String, change: (Notebook) -> Notebook) {
+        state.update { library -> library.copy(notebooks = library.notebooks.map { if (it.id == id) change(it) else it }) }
+        saveNotebooks()
+    }
+
+    /** Adds a section at the end. New lessons go there from now on. */
+    fun addSection(notebookId: String, name: String): Section {
+        val section = Section(id = newId(), name = name.trim())
+        updateNotebook(notebookId) { it.copy(sections = it.sections + section, currentSectionId = section.id) }
+        return section
+    }
+
+    fun updateSection(notebookId: String, sectionId: String, change: (Section) -> Section) =
+        updateNotebook(notebookId) { notebook -> notebook.copy(sections = notebook.sections.map { if (it.id == sectionId) change(it) else it }) }
+
+    fun moveSection(notebookId: String, sectionId: String, toIndex: Int) = updateNotebook(notebookId) { notebook ->
+        val section = notebook.section(sectionId) ?: return@updateNotebook notebook
+        val rest = notebook.sections - section
+        val index = toIndex.coerceIn(0, rest.size)
+        notebook.copy(sections = rest.take(index) + section + rest.drop(index))
+    }
+
+    /** Removes a section but nothing in it: its lessons stay in the notebook. Call the result to undo this. */
+    fun removeSection(notebookId: String, sectionId: String): () -> Unit {
+        val before = notebook(notebookId)
+        val section = before?.section(sectionId) ?: return {}
+        updateNotebook(notebookId) { it.copy(sections = it.sections - section, currentSectionId = it.currentSectionId.takeIf { id -> id != sectionId }) }
+        return {
+            updateNotebook(notebookId) { it.copy(sections = it.sections + section, currentSectionId = before.currentSectionId) }
+            moveSection(notebookId, sectionId, before.sections.indexOf(section))
+        }
+    }
+
     fun moveNotebook(id: String, toIndex: Int) {
         state.update { library ->
             val notebook = library.notebook(id) ?: return@update library
@@ -110,7 +143,8 @@ class NotesRepository(
 
     // Lessons
 
-    fun addLesson(notebookId: String, title: String, source: VideoSource? = null): Lesson {
+    /** Adds a lesson at the end of a section, or of the lessons that are in none. */
+    fun addLesson(notebookId: String, title: String, source: VideoSource? = null, sectionId: String? = null): Lesson {
         val time = now()
         val lesson = Lesson(
             id = newId(),
@@ -120,9 +154,48 @@ class NotesRepository(
             editedAt = time,
             changedAt = time,
             source = source,
+            sectionId = sectionId,
         )
         putLesson(lesson)
+        if (notebook(notebookId)?.currentSectionId != sectionId) updateNotebook(notebookId) { it.copy(currentSectionId = sectionId) }
         return lesson
+    }
+
+    /**
+     * Puts lessons, in the order of [ids], into a section or into none, in front of the lesson
+     * [before] or at the end. Call the result to undo this.
+     */
+    fun fileLessons(ids: List<String>, notebookId: String, sectionId: String?, before: String? = null): () -> Unit {
+        val previous = ids.mapNotNull(::lesson)
+        val time = now()
+        val changed = LinkedHashSet<String>()
+        state.update { library ->
+            changed.clear()
+            val positions = library.positionsFor(ids, notebookId, sectionId, before, time)
+            changed += positions.keys
+            library.copy(
+                lessons = library.lessons.map { lesson ->
+                    val position = positions[lesson.id]
+                    when {
+                        position == null -> lesson
+                        lesson.id in ids -> lesson.copy(notebookId = notebookId, sectionId = sectionId, position = position, filedAt = time)
+                        else -> lesson.copy(position = position, filedAt = time)
+                    }
+                },
+            )
+        }
+        changed.forEach(::saveLesson)
+        return {
+            state.update { library ->
+                library.copy(
+                    lessons = library.lessons.map { lesson ->
+                        val old = previous.firstOrNull { it.id == lesson.id } ?: return@map lesson
+                        lesson.copy(notebookId = old.notebookId, sectionId = old.sectionId, position = old.position, filedAt = old.filedAt)
+                    },
+                )
+            }
+            previous.forEach { saveLesson(it.id) }
+        }
     }
 
     fun putLesson(lesson: Lesson) {
@@ -169,11 +242,12 @@ class NotesRepository(
         }
     }
 
-    fun deleteLesson(id: String): Deleted {
-        val lesson = state.value.lesson(id)
-        state.update { library -> library.copy(lessons = library.lessons.filterNot { it.id == id }) }
-        moveToTrash(id)
-        return Deleted(null, -1, listOfNotNull(lesson))
+    /** Pass the result to [restore] to undo this. */
+    fun deleteLessons(ids: List<String>): Deleted {
+        val lessons = ids.mapNotNull(::lesson)
+        state.update { library -> library.copy(lessons = library.lessons.filterNot { it.id in ids }) }
+        lessons.forEach { moveToTrash(it.id) }
+        return Deleted(null, -1, lessons)
     }
 
     fun restore(deleted: Deleted) {
@@ -229,7 +303,7 @@ class NotesRepository(
         Nothing,
     }
 
-    /** What [deleteLesson] and [deleteNotebook] removed. */
+    /** What [deleteLessons] and [deleteNotebook] removed. */
     class Deleted(val notebook: Notebook?, val notebookIndex: Int, val lessons: List<Lesson>)
 
     // Media and ink
