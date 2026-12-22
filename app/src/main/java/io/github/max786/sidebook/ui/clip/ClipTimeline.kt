@@ -24,6 +24,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -58,6 +59,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -381,7 +383,10 @@ private fun MarkPill(model: ClipModel, clip: Clip, player: ClipPlayer, mark: Mar
             if (mark.texts.isEmpty()) {
                 Scribble(model.ink?.get(mark.id).orEmpty(), tint)
             } else {
-                Text(label, style = Type.meta, color = tint, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                // Larger letters do not fit into the row.
+                CompositionLocalProvider(LocalDensity provides Density(density.density, density.fontScale.coerceAtMost(1.5f))) {
+                    Text(label, style = Type.meta, color = tint, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
             }
         }
         if (isSelected && !mark.whole) {

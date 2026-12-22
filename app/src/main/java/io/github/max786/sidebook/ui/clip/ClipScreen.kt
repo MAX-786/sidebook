@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -32,6 +33,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -128,20 +130,24 @@ fun ClipScreen(
     val lesson = library.lesson(lessonId)
     val file = remember(clip.file) { graph.notes.mediaFile(lessonId, clip.file) }
     val poster = rememberImage(graph.notes.mediaFile(lessonId, clip.poster))
+    // Android may end the app while another one is in front. The clip then waits where it was left.
+    var leftAt by rememberSaveable { mutableStateOf<Long?>(null) }
     val player = remember(file) {
         ClipPlayer(context, file, clip.durationMs, clip.hasSound).apply {
             setSpeed(clip.speed)
             repeat(clip.loop)
+            leftAt?.let(::seekTo)
         }
     }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     // Not while another app is still in front. After a capture, this screen is made ready behind it.
-    LaunchedEffect(player) { lifecycle.withStarted { player.play() } }
+    LaunchedEffect(player) { if (leftAt == null) lifecycle.withStarted { player.play() } }
     DisposableEffect(player) { onDispose { player.release() } }
     LaunchedEffect(player) { player.follow() }
     LifecycleEventEffect(Lifecycle.Event.ON_START) { player.recover() }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
         player.pause()
+        leftAt = player.positionMs
         model.finishText()
     }
     // No note stays selected while the clip plays, not even the one that Undo brings back.
@@ -339,10 +345,14 @@ private fun LoopButton(model: ClipModel, player: ClipPlayer) {
     )
 }
 
-/** Where the clip is, and its length, which is left out where there is no room for all of it. */
+/** Where the clip is, and its length, which is left out where there is no room for it. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun Position(player: ClipPlayer, clip: Clip, modifier: Modifier = Modifier) {
-    Text("${formatTenths(player.positionMs)} /\u00A0${formatTime(clip.durationMs + 500)}", style = Type.number, modifier = modifier, maxLines = 1)
+    FlowRow(modifier, maxLines = 1) {
+        Text(formatTenths(player.positionMs), style = Type.number, maxLines = 1)
+        Text(" / ${formatTime(clip.durationMs + 500)}", style = Type.number, maxLines = 1)
+    }
 }
 
 @Composable
