@@ -10,6 +10,7 @@ import io.github.max786.sidebook.data.Notebook
 import io.github.max786.sidebook.data.Section
 import io.github.max786.sidebook.ui.library.Drop
 import io.github.max786.sidebook.ui.library.LessonDrag
+import io.github.max786.sidebook.ui.library.countAbove
 import io.github.max786.sidebook.ui.library.nameOf
 import io.github.max786.sidebook.ui.library.placesSaver
 import org.junit.Assert.assertEquals
@@ -84,6 +85,20 @@ class LibraryTest {
         assertEquals("Piano", library.nameOf(listOf("a", "c")))
         assertEquals("Piano", library.nameOf(listOf("a", "d")))
         assertEquals("Piano", library.nameOf(listOf("d", "c")))
+    }
+
+    @Test
+    fun `only lessons in the list count as above another one`() {
+        val sections = listOf(Section("u1", "Unit 1", folded = true), Section("u2", "Unit 2"))
+        fun lesson(id: String, section: String?, place: Double) = Lesson(id, "piano", id, sectionId = section, position = place)
+        val library = Library(
+            notebooks = listOf(Notebook("piano", "Piano", sections = sections)),
+            lessons = listOf(lesson("c", "u2", 3.0), lesson("b", "u2", 2.0), lesson("a", "u2", 1.0), lesson("hidden", "u1", 1.0), lesson("loose", null, 9.0)),
+        )
+        assertEquals(0, library.countAbove("b", listOf("b", "c")))
+        assertEquals(1, library.countAbove("b", listOf("a", "b", "c")))
+        assertEquals("in no section", 2, library.countAbove("b", listOf("loose", "a")))
+        assertEquals("in a folded one", 1, library.countAbove("b", listOf("hidden", "a")))
     }
 
     @Test

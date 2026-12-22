@@ -150,8 +150,10 @@ fun LibraryScreen(
 
     fun file(ids: List<String>, notebookId: String, sectionId: String?, before: String?): () -> Unit {
         // By itself the list would follow the lesson at its top to the new place, or hide what is put in front of it.
-        val top = grid.layoutInfo.visibleItemsInfo.firstOrNull { it.index == grid.firstVisibleItemIndex }?.key
-        if (top == before || ids.any { it == top }) grid.requestScrollToItem(grid.firstVisibleItemIndex, grid.firstVisibleItemScrollOffset)
+        val top = grid.layoutInfo.visibleItemsInfo.firstOrNull { it.index == grid.firstVisibleItemIndex }?.key as? String
+        if (top != null && (top == before || top in ids)) {
+            grid.requestScrollToItem(grid.firstVisibleItemIndex - library.countAbove(top, ids), grid.firstVisibleItemScrollOffset)
+        }
         return notes.fileLessons(ids, notebookId, sectionId, before)
     }
 
@@ -427,6 +429,11 @@ private fun LibraryDialogs(
 
 private fun Library.inBookOrder(ids: Set<String>): List<String> =
     notebooks.flatMap { lessonsIn(it.id) }.map { it.id }.filter(ids::contains)
+
+/** How many of these lessons are listed above another one in its notebook. A folded section lists none. */
+internal fun Library.countAbove(lessonId: String, ids: List<String>): Int =
+    groupsIn(lesson(lessonId)?.notebookId.orEmpty()).filter { it.section?.folded != true }.flatMap { it.lessons }
+        .takeWhile { it.id != lessonId }.count { it.id in ids }
 
 /** What lessons of one notebook are called together: a single one by its title, others by their section if they share it. */
 internal fun Library.nameOf(lessonIds: List<String>): String {
