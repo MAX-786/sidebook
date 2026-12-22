@@ -4,26 +4,34 @@ import java.text.Normalizer
 
 /** One result of a search. */
 sealed interface Hit {
-    val lesson: Lesson
+    /** The name of a section matches. */
+    data class OfSection(val notebook: Notebook, val section: Section) : Hit
 
-    /** The name of the lesson matches. */
-    data class InTitle(override val lesson: Lesson) : Hit
+    /** The name of the lesson matches, or of the section it is in. */
+    data class InTitle(val lesson: Lesson) : Hit
 
     /** Typed text on a page matches. */
-    data class OnPage(override val lesson: Lesson, val page: Page, val number: Int, val snippet: String) : Hit
+    data class OnPage(val lesson: Lesson, val page: Page, val number: Int, val snippet: String) : Hit
 }
 
-/** Finds lessons by their name or section, and pages by what was typed on them. Every word has to occur. */
+/** Finds sections and lessons by their names, and pages by what was typed on them. Every word has to occur. */
 fun Library.search(query: String): List<Hit> {
     val words = query.simplified().split(' ').filter { it.isNotEmpty() }
     if (words.isEmpty()) return emptyList()
+
+    /** The name of a notebook alone would find everything in it. It only narrows the search down. */
+    fun isMeant(names: String, notebook: Notebook?): Boolean {
+        val own = names.simplified()
+        val all = "$own ${notebook?.name.orEmpty().simplified()}"
+        return words.all { it in all } && words.any { it in own }
+    }
+    val sections = notebooks.flatMap { notebook ->
+        notebook.sections.filter { isMeant(it.name, notebook) }.map { Hit.OfSection(notebook, it) }
+    }
     val recent = lessons.sortedByDescending { it.editedAt }
     val titles = recent.filter { lesson ->
         val notebook = notebook(lesson.notebookId)
-        // The name of a notebook alone would find everything in it. It only narrows the search down.
-        val own = "${lesson.title} ${notebook?.section(lesson.sectionId)?.name.orEmpty()}".simplified()
-        val all = "$own ${notebook?.name.orEmpty().simplified()}"
-        words.all { it in all } && words.any { it in own }
+        isMeant("${lesson.title} ${notebook?.section(lesson.sectionId)?.name.orEmpty()}", notebook)
     }.map { Hit.InTitle(it) }
     val pages = recent.flatMap { lesson ->
         lesson.pages.mapIndexedNotNull { index, page ->
@@ -34,7 +42,7 @@ fun Library.search(query: String): List<Hit> {
             Hit.OnPage(lesson, page, index + 1, best.lines().joinToString(" ").trim())
         }
     }
-    return titles + pages
+    return sections + titles + pages
 }
 
 /** Everything typed on a page, notes on its clips included. */

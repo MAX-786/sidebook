@@ -48,6 +48,8 @@ import io.github.max786.sidebook.ui.theme.Type
 
 /** What the menu of a section can do. */
 internal class SectionActions(
+    /** Goes to where the section is in its notebook. */
+    val onOpen: (notebookId: String, Section) -> Unit,
     val onCapture: (Section) -> Unit,
     val onNewLesson: (Section) -> Unit,
     val onChooseLessons: (Section) -> Unit,

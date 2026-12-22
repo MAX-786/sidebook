@@ -307,16 +307,19 @@ class NotesRepositoryTest {
     fun `search finds names, sections and typed text`() {
         val piano = notes.addNotebook("Piano", Cover.Navy)
         val unit = notes.addSection(piano.id, "Unit 2")
+        notes.addSection(piano.id, "Unit 3")
         device.lesson(piano.id, "Broken chords", unit.id)
         device.lesson(piano.id, "Scales")
         fun find(query: String) = notes.library.value.search(query).map { hit ->
             when (hit) {
+                is Hit.OfSection -> "${hit.section.name} in ${hit.notebook.name}"
                 is Hit.InTitle -> hit.lesson.title
                 is Hit.OnPage -> "${hit.lesson.title}: ${hit.snippet}"
             }
         }
         assertEquals(listOf("Broken chords"), find("CHORD"))
-        assertEquals(listOf("Broken chords"), find("unit 2"))
+        assertEquals(listOf("Unit 2 in Piano", "Broken chords"), find("unit 2"))
+        assertEquals(listOf("Unit 3 in Piano"), find("piano unit 3"))
         assertEquals(listOf("Broken chords"), find("piano chords"))
         assertEquals(emptyList<String>(), find("piano"))
         assertEquals(listOf("Scales: Left hand: Étude in C", "Broken chords: Left hand: Étude in C"), find("etude"))

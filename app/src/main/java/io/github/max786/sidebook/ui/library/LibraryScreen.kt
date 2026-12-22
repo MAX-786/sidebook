@@ -211,6 +211,10 @@ fun LibraryScreen(
         onDelete = { delete(listOf(it)) },
     )
     val sectionActions = SectionActions(
+        onOpen = { notebookId, section ->
+            open(notebookId)
+            goTo = section.id
+        },
         onCapture = { actions.onStartCapture(CaptureTarget.NewLesson(notebook.id, it.id)) },
         onNewLesson = { dialog = LibraryDialog.NewLesson(notebook.id, it.id) },
         onChooseLessons = { choice = Choice(notebook.id, into = it) },

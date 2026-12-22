@@ -179,6 +179,16 @@ internal fun OpenNotebook(
                     item(key = "search", span = { GridItemSpan(maxLineSpan) }) { SearchField(query, onQuery) }
                     val hits = library.search(query)
                     if (hits.isEmpty() && query.isNotBlank()) item(key = "none", span = { GridItemSpan(maxLineSpan) }) { NothingFound(query) }
+                    val sections = hits.filterIsInstance<Hit.OfSection>()
+                    if (sections.isNotEmpty()) {
+                        item(key = "sections", span = { GridItemSpan(maxLineSpan) }) {
+                            Chips(side.takeIf { tabsAbove }) {
+                                for ((of, section) in sections) {
+                                    SbChip("${section.name} in ${of.name}", { sectionActions.onOpen(of.id, section) }, Modifier.widthIn(max = 360.dp), icon = Icons.Forward)
+                                }
+                            }
+                        }
+                    }
                     items(hits.filterIsInstance<Hit.InTitle>(), key = { it.lesson.id }) { hit ->
                         LessonCard(
                             hit.lesson, lessonActions, menuOf == hit.lesson.id, { onMenu(if (it) hit.lesson.id else null) },
@@ -276,7 +286,6 @@ private fun NothingFound(query: String) {
 private fun Shortcuts(
     notebook: Notebook,
     lessons: List<Lesson>,
-    /** Set on a phone. There they are one row, which scrolls across this margin to the edges of the screen. */
     margin: Dp?,
     actions: LibraryActions,
     onDialog: (LibraryDialog) -> Unit,
@@ -284,19 +293,24 @@ private fun Shortcuts(
 ) {
     val last = remember(lessons) { lessons.filter { it.pages.isNotEmpty() }.maxByOrNull { it.usedAt }?.takeIf { lessons.size > 1 } }
     val flagged = remember(lessons) { lessons.sumOf { lesson -> lesson.pages.count { it.flagged } } }
-
-    @Composable
-    fun Chips(longest: Dp) {
-        if (last != null) SbChip("Continue ${last.title}", { actions.onOpenLesson(last.id, null, false) }, Modifier.widthIn(max = longest), icon = Icons.Forward)
+    Chips(margin, modifier) {
+        if (last != null) {
+            val longest = if (margin == null) 360.dp else 250.dp
+            SbChip("Continue ${last.title}", { actions.onOpenLesson(last.id, null, false) }, Modifier.widthIn(max = longest), icon = Icons.Forward)
+        }
         if (flagged > 0) SbChip("Practise ${countOf(flagged, "marked page")}", { actions.onPractice(notebook.id, null) }, icon = Icons.FlagOn)
         SbChip("New section", { onDialog(LibraryDialog.NewSection(notebook.id)) }, icon = Icons.Plus)
     }
+}
 
+/** With a [margin], as on a phone, they are one row, which scrolls across it to the edges of the screen. */
+@Composable
+private fun Chips(margin: Dp?, modifier: Modifier = Modifier, chips: @Composable () -> Unit) {
     val gap = Arrangement.spacedBy(9.dp)
     if (margin == null) {
-        FlowRow(modifier.fillMaxWidth(), horizontalArrangement = gap, verticalArrangement = gap) { Chips(360.dp) }
+        FlowRow(modifier.fillMaxWidth(), horizontalArrangement = gap, verticalArrangement = gap) { chips() }
     } else {
-        Row(modifier.outTo(margin).horizontalScroll(rememberScrollState()).padding(horizontal = margin), horizontalArrangement = gap) { Chips(250.dp) }
+        Row(modifier.outTo(margin).horizontalScroll(rememberScrollState()).padding(horizontal = margin), horizontalArrangement = gap) { chips() }
     }
 }
 
