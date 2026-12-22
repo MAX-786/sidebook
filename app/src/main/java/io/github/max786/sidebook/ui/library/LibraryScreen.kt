@@ -196,7 +196,7 @@ fun LibraryScreen(
     }
 
     val lessonActions = LessonActions(
-        onCapture = { actions.onStartCapture(CaptureTarget.Into(it.id)) },
+        onCapture = { actions.onStartCapture(CaptureTarget.Into(it.id, isChosen = true)) },
         onRename = { dialog = LibraryDialog.RenameLesson(it) },
         onMove = { dialog = LibraryDialog.MoveLessons(listOf(it.id)) },
         onChoose = { lesson ->
@@ -216,7 +216,7 @@ fun LibraryScreen(
             open(notebookId)
             goTo = section.id
         },
-        onCapture = { actions.onStartCapture(CaptureTarget.NewLesson(notebook.id, it.id)) },
+        onCapture = { actions.onStartCapture(CaptureTarget.NewLesson(notebook.id, it.id, isChosen = true)) },
         onNewLesson = { dialog = LibraryDialog.NewLesson(notebook.id, it.id) },
         onChooseLessons = { choice = Choice(notebook.id, into = it) },
         onPractice = { actions.onPractice(notebook.id, it.id) },

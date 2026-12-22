@@ -16,6 +16,7 @@ import io.github.max786.sidebook.data.Picture
 import io.github.max786.sidebook.data.Settings
 import io.github.max786.sidebook.data.VideoSource
 import io.github.max786.sidebook.data.isNumberedLesson
+import io.github.max786.sidebook.data.isSameVideo
 import io.github.max786.sidebook.data.newId
 import io.github.max786.sidebook.data.nextLessonName
 import io.github.max786.sidebook.data.shortened
@@ -100,12 +101,12 @@ class PageMaker(
     /**
      * The lesson for a capture, and whether it had to be made. All notes on a video stay together: when
      * another one plays than the lesson is about, they go to the lesson of that video, next to this one.
+     * Unless the user chose otherwise.
      */
     private suspend fun lessonFor(target: CaptureTarget, moment: Moment?): Pair<Lesson, Boolean> {
         // The tab can be used right after a start, while a large library is still being read.
         val library = notes.ready()
-        // Without a position it can be an advertisement. Its name must not become the name of a lesson.
-        val title = moment?.title?.takeIf { moment.positionMs != null }
+        val title = moment?.video
         val lesson = (target as? CaptureTarget.Into)?.let { library.lesson(it.lessonId) }
         if (lesson == null) {
             val place = target as? CaptureTarget.NewLesson
@@ -113,7 +114,7 @@ class PageMaker(
                 ?: settings().lastNotebookId?.let(library::notebook)
                 ?: library.notebooks.firstOrNull()
                 ?: notes.addNotebook("Notes", Cover.Green)
-            library.lessonOn(title, notebook.id)?.let { return it to false }
+            if (place?.isChosen != true) library.lessonOn(title, notebook.id)?.let { return it to false }
             return newLesson(library, notebook.id, notebook.section(place?.sectionId)?.id, title, moment) to true
         }
         val known = lesson.source
@@ -129,14 +130,21 @@ class PageMaker(
             }
             return (notes.lesson(lesson.id) ?: lesson) to false
         }
-        if (!settings().lessonPerVideo) return lesson to false
+        // One page is enough to say that this video belongs here, too.
+        if (!settings().lessonPerVideo || target.isChosen || lesson.hasNotesOn(title)) return lesson to false
         library.lessonOn(title, lesson.notebookId)?.let { return it to false }
         return newLesson(library, lesson.notebookId, lesson.sectionId, title, moment) to true
     }
 
-    private fun Library.lessonOn(video: String?, notebookId: String): Lesson? =
-        if (video == null || !settings().lessonPerVideo) null
-        else lessons.filter { it.notebookId == notebookId && it.source?.isNamed(video) == true }.maxByOrNull { it.editedAt }
+    private fun Lesson.hasNotesOn(video: String): Boolean = pages.any { page -> page.moment?.video?.let { isSameVideo(it, video) } == true }
+
+    private fun Library.lessonOn(video: String?, notebookId: String): Lesson? {
+        if (video == null || !settings().lessonPerVideo) return null
+        val inNotebook = lessons.filter { it.notebookId == notebookId }
+        return inNotebook.filter { it.source?.isNamed(video) == true }
+            .ifEmpty { inNotebook.filter { it.hasNotesOn(video) } }
+            .maxByOrNull { it.editedAt }
+    }
 
     private fun newLesson(library: Library, notebookId: String, sectionId: String?, title: String?, moment: Moment?): Lesson {
         // Without a name for now, which sets it apart from a lesson that the user made and named.

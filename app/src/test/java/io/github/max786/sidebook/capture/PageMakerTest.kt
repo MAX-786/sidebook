@@ -1,6 +1,7 @@
 package io.github.max786.sidebook.capture
 
 import io.github.max786.sidebook.Device
+import io.github.max786.sidebook.data.CaptureLayout
 import io.github.max786.sidebook.data.Cover
 import io.github.max786.sidebook.data.Moment
 import io.github.max786.sidebook.data.NotesRepository
@@ -112,6 +113,41 @@ class PageMakerTest {
         add(CaptureTarget.Into(one.id), at("Lesson 2"))
         assertEquals(listOf("Lesson 1" to 2), titles())
         assertEquals("Lesson 1", notes.lesson(one.id)!!.source!!.title)
+    }
+
+    @Test
+    fun `a lesson that was chosen takes the notes on the video that plays, until the next one starts`() {
+        val one = add(CaptureTarget.NewLesson(piano.id), at("Lesson 1")).lesson
+        // A second video on the same thing.
+        add(CaptureTarget.Into(one.id, isChosen = true), at("Another view"))
+        // From now on, the lesson has notes on both.
+        add(CaptureTarget.Into(one.id), at(" another  view"))
+        add(CaptureTarget.Into(one.id), at("Lesson 1"))
+        assertEquals(listOf("Lesson 1" to 4), titles())
+        assertEquals("Lesson 1", notes.lesson(one.id)!!.source!!.title)
+        assertEquals(one.id, add(CaptureTarget.NewLesson(piano.id), at("Another view")).lesson.id)
+        assertTrue(add(CaptureTarget.Into(one.id), at("Lesson 2")).isNewLesson)
+        assertEquals(listOf("Lesson 1" to 5, "Lesson 2" to 1), titles())
+    }
+
+    @Test
+    fun `a new lesson that was chosen is made even when the video has notes already`() {
+        val first = add(CaptureTarget.NewLesson(piano.id), at("Lesson 1")).lesson
+        val second = add(CaptureTarget.NewLesson(piano.id, isChosen = true), at("Lesson 1"))
+        assertTrue(second.isNewLesson)
+        add(CaptureTarget.Into(second.lesson.id), at("Lesson 1"))
+        assertEquals(1, notes.lesson(first.id)!!.pages.size)
+        assertEquals(2, notes.lesson(second.lesson.id)!!.pages.size)
+    }
+
+    @Test
+    fun `empty pages lie the same way as the pages with captures`() {
+        val beside = add(CaptureTarget.NewLesson(piano.id), null).page
+        assertTrue(beside.isLandscape)
+        settings = settings.copy(layout = CaptureLayout.NotesBelow)
+        val below = add(CaptureTarget.NewLesson(piano.id), null).page
+        assertFalse(below.isLandscape)
+        assertEquals(beside.width to beside.height, below.height to below.width)
     }
 
     @Test

@@ -143,7 +143,7 @@ fun StartSheet(
                                     it.copy(source = (it.source ?: VideoSource()).copy(url = VideoLinks.clean(video.url)))
                                 }
                             }
-                            start { CaptureTarget.Into(known.id) }
+                            start { CaptureTarget.Into(known.id, isChosen = true) }
                         },
                         onNew = { startsNew = true },
                     )
@@ -197,7 +197,7 @@ private fun NewLesson(library: Library, video: SharedVideo, onStart: (() -> Capt
             Modifier
                 .padding(top = 18.dp)
                 .fillMaxWidth()
-                .pressable(RoundedCornerShape(14.dp), pressedScale = 0.985f) { onStart { CaptureTarget.Into(last.id) } }
+                .pressable(RoundedCornerShape(14.dp), pressedScale = 0.985f) { onStart { CaptureTarget.Into(last.id, isChosen = true) } }
                 .border(1.5.dp, Theme.colors.line, RoundedCornerShape(14.dp))
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,

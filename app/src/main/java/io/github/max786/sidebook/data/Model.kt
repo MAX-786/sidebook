@@ -105,11 +105,13 @@ data class VideoSource(
 ) {
     val isKnown: Boolean get() = url != null || title != null
 
-    /** Players and share menus do not always write a name in quite the same way. */
-    fun isNamed(name: String): Boolean = title != null && plain(title) == plain(name)
-
-    private fun plain(name: String) = name.removeSuffix(" - YouTube").trim().replace(spaces, " ").lowercase()
+    fun isNamed(name: String): Boolean = title != null && isSameVideo(title, name)
 }
+
+/** Players and share menus do not always write a name in quite the same way. */
+fun isSameVideo(one: String, other: String): Boolean = plain(one) == plain(other)
+
+private fun plain(name: String) = name.removeSuffix(" - YouTube").trim().replace(spaces, " ").lowercase()
 
 private val spaces = Regex("\\s+")
 
@@ -162,7 +164,10 @@ data class Moment(
     val title: String? = null,
     val url: String? = null,
     val app: String? = null,
-)
+) {
+    /** The name of the video. Without a position it can be the name of an advertisement, which must not get into the notes. */
+    val video: String? get() = title?.takeIf { positionMs != null }
+}
 
 @Serializable
 data class Frame(val x: Float, val y: Float, val width: Float, val height: Float) {

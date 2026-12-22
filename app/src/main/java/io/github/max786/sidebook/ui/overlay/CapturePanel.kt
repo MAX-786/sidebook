@@ -216,9 +216,9 @@ private fun Lessons(library: Library, target: CaptureTarget?, onAim: (CaptureTar
         .sortedByDescending { it.usedAt }
         .take(12)
     Column(Modifier.heightIn(max = 330.dp).verticalScroll(rememberScrollState())) {
-        Line(Icons.Plus, "New lesson") { onAim(CaptureTarget.NewLesson(notebookId, sectionId)) }
+        Line(Icons.Plus, "New lesson") { onAim(CaptureTarget.NewLesson(notebookId, sectionId, isChosen = true)) }
         for (lesson in near) {
-            Line(if (lesson.id == current?.id) Icons.Check else null, lesson.title) { onAim(CaptureTarget.Into(lesson.id)) }
+            Line(if (lesson.id == current?.id) Icons.Check else null, lesson.title) { onAim(CaptureTarget.Into(lesson.id, isChosen = true)) }
         }
     }
 }
