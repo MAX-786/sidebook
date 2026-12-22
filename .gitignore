@@ -10,14 +10,9 @@ captures/
 .cxx/
 *.apk
 *.aab
+
+# The key that signs releases
 *.jks
 *.keystore
 keystore.properties
-.claude/
-.agents/
-skills-lock.json
-
-plan/
-
-# Working drawings
-design/
+signing/
