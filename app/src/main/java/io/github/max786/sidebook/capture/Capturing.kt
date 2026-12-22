@@ -408,16 +408,11 @@ internal class Capturing(private val service: CaptureService, private val graph:
 
     /** Comes before the place in the video is read, because the video can run on behind the question. Null when nothing is to be recorded. */
     private suspend fun askForSound(): Sound? {
-        if (!settings.clipSound) return Sound.Off
+        // Asking again before every clip would be a nuisance. The switch in the settings tells why there is no sound.
+        if (!settings.clipSound || control.isSoundRefused(service)) return Sound.Off
         return when (control.askForSound(service)) {
             SoundAnswer.Allowed -> Sound.On
-            SoundAnswer.NotAsked -> Sound.NotAllowed
-            SoundAnswer.Refused -> {
-                // Asking again before every clip would be a nuisance. The switch in the settings asks again,
-                // but Android shows no question after the second time. Then only the words with the clip tell why.
-                graph.settings.update { it.copy(clipSound = false) }
-                Sound.NotAllowed
-            }
+            SoundAnswer.NotAsked, SoundAnswer.Refused -> Sound.NotAllowed
             SoundAnswer.Left -> {
                 beside.show(Beside.Words("Nothing was recorded, because the question about the sound was left open."))
                 null

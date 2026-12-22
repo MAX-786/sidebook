@@ -150,12 +150,13 @@ class CaptureControl(private val settings: SettingsStore) {
 
     /** Android asks the user the first time. */
     internal suspend fun askForSound(context: Context): SoundAnswer {
-        if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) return SoundAnswer.Allowed
+        if (canRecordSound(context)) return SoundAnswer.Allowed
         val answer = CompletableDeferred<SoundAnswer>()
         soundAnswer = answer
         try {
             if (!ask(context, CaptureActivity.askForSound(context))) return SoundAnswer.NotAsked
             return answer.await().also {
+                if (it == SoundAnswer.Refused) settings.update { all -> all.copy(hintsSeen = all.hintsSeen + SOUND_REFUSED) }
                 // The question took the player out of its full screen. It needs a moment to get back.
                 if (it != SoundAnswer.Left) delay(700)
             }
@@ -164,7 +165,17 @@ class CaptureControl(private val settings: SettingsStore) {
         }
     }
 
+    private fun canRecordSound(context: Context) =
+        context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+
+    /** The user did not want it. That is over when it gets allowed in Android's settings. */
+    fun isSoundRefused(context: Context): Boolean = SOUND_REFUSED in settings.value.hintsSeen && !canRecordSound(context)
+
+    /** With the next clip. Android shows no question after the second refusal. */
+    fun askAgainForSound() = settings.update { it.copy(hintsSeen = it.hintsSeen - SOUND_REFUSED) }
+
     private companion object {
         const val SEEN_MS = 3_000L
+        const val SOUND_REFUSED = "no sound"
     }
 }

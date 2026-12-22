@@ -126,12 +126,23 @@ fun SettingsScreen(onBack: () -> Unit, onLicences: () -> Unit, onDeleted: () -> 
                     "Pause the video while I write", settings.pauseVideo, { on -> set { it.copy(pauseVideo = on) } },
                     detail = "It plays on when you tap Done",
                 )
+                if (remember { Access.hasVideoSwitch(context) }) {
+                    SwitchRow(
+                        "A lesson for every video", settings.lessonPerVideo, { on -> set { it.copy(lessonPerVideo = on) } },
+                        detail = "When the next video of a playlist starts, its notes go to a lesson of their own" +
+                            if (isOn(AccessSwitch.Video)) "" else ". This needs \"Find my place in the video\" below.",
+                    )
+                }
+                val capture = context.graph.capture
+                val isSoundRefused = onResume(settings.hintsSeen) { capture.isSoundRefused(context) }
                 SwitchRow(
-                    "A lesson for every video", settings.lessonPerVideo, { on -> set { it.copy(lessonPerVideo = on) } },
-                    detail = "When the next video of a playlist starts, its notes go to a lesson of their own" +
-                        if (isOn(AccessSwitch.Video)) "" else ". This needs \"Find my place in the video\" below.",
+                    "Record clips with sound", settings.clipSound && !isSoundRefused,
+                    { on ->
+                        set { it.copy(clipSound = on) }
+                        if (on) capture.askAgainForSound()
+                    },
+                    detail = if (isSoundRefused) "Off, because Sidebook may not use the microphone" else null,
                 )
-                SwitchRow("Record clips with sound", settings.clipSound, { on -> set { it.copy(clipSound = on) } })
                 Choice("Longest clip") {
                     Segmented(listOf(30, 60, 120, 300), settings.clipSeconds, { s -> set { it.copy(clipSeconds = s) } }, { if (it < 60) "$it s" else "${it / 60} min" })
                 }
@@ -302,9 +313,15 @@ private fun QuickButton() {
 @Composable
 private fun isOn(switch: AccessSwitch): Boolean {
     val context = LocalContext.current
-    var isOn by remember { mutableStateOf(switch.isOn(context)) }
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { isOn = switch.isOn(context) }
-    return isOn
+    return onResume { switch.isOn(context) }
+}
+
+/** What Android allows can change while its own settings are in front. */
+@Composable
+private fun onResume(vararg keys: Any?, look: () -> Boolean): Boolean {
+    var answer by remember(*keys) { mutableStateOf(look()) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { answer = look() }
+    return answer
 }
 
 /** What Android has to allow, with its present state. */
