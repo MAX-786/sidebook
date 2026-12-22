@@ -209,6 +209,7 @@ internal class Capturing(private val service: CaptureService, private val graph:
     private fun openPanel() {
         if (panel != null || work?.isActive == true) return
         beside.close()
+        hasSeen(HOLD_HINT)
         val canGoBack = playback.video()?.canSeek == true
         panel = windows.add(windows.params(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)) {
             CapturePanel(graph, tab.bounds, windows.area(clearOfCameras = true), tab.onRight, canGoBack, this, onClose = ::closePanel)
@@ -243,10 +244,19 @@ internal class Capturing(private val service: CaptureService, private val graph:
         choosing?.complete(null)
     }
 
+    /** First how to capture. The next time, usually after the first page, what else the tab can do. */
     private fun explainOnce() {
-        if (HINT in settings.hintsSeen) return
-        beside.show(Beside.Words("Tap to capture this moment. Hold for more."), HINT_MS)
-        graph.settings.update { it.copy(hintsSeen = it.hintsSeen + HINT) }
+        val (hint, words) = when {
+            TAP_HINT !in settings.hintsSeen -> TAP_HINT to "Tap to capture this moment. Hold for more."
+            HOLD_HINT !in settings.hintsSeen -> HOLD_HINT to "Hold the tab to record a clip, or to capture a part of the screen."
+            else -> return
+        }
+        beside.show(Beside.Words(words), HINT_MS)
+        hasSeen(hint)
+    }
+
+    private fun hasSeen(hint: String) {
+        if (hint !in settings.hintsSeen) graph.settings.update { it.copy(hintsSeen = it.hintsSeen + hint) }
     }
 
     // What the panel offers
@@ -629,7 +639,8 @@ internal class Capturing(private val service: CaptureService, private val graph:
 
     private companion object {
         const val TAG = "Sidebook"
-        const val HINT = "tab"
+        const val TAP_HINT = "tab"
+        const val HOLD_HINT = "hold the tab"
         const val HINT_MS = 7_000L
         const val BACK_MS = 10_000L
         const val OPEN_MS = 1_500L

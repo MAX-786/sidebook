@@ -96,7 +96,7 @@ internal fun Welcome(
 internal fun HowItWorks(modifier: Modifier = Modifier) {
     val steps = listOf<Pair<String, DrawScope.() -> Unit>>(
         "Tap Start capturing, then open your video" to { drawVideo(tab = true, touched = false) },
-        "Tap the tab at the edge when something matters" to { drawVideo(tab = true, touched = true) },
+        "Tap the tab at the edge when something matters. Hold it for a clip or a part of the screen" to { drawVideo(tab = true, touched = true) },
         "Write on the picture. It is already in this notebook" to { drawNotes() },
     )
     BoxWithConstraints(modifier.fillMaxWidth().padding(top = 8.dp)) {

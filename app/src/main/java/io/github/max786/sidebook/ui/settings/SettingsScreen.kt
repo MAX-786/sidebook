@@ -136,7 +136,7 @@ fun SettingsScreen(onBack: () -> Unit, onLicences: () -> Unit, onDeleted: () -> 
                     Segmented(listOf(30, 60, 120, 300), settings.clipSeconds, { s -> set { it.copy(clipSeconds = s) } }, { if (it < 60) "$it s" else "${it / 60} min" })
                 }
             }
-            Section("The tab at the edge") {
+            Section("The tab at the edge", "Tap it to capture. Hold it for a clip, for a part of the screen, or to stop.") {
                 Choice("How visible it is") {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
                         SbSlider(settings.tabOpacity, { value -> set { it.copy(tabOpacity = value) } }, 0.12f..1f, "How visible the tab is", Modifier.weight(1f))
@@ -188,9 +188,12 @@ fun SettingsScreen(onBack: () -> Unit, onLicences: () -> Unit, onDeleted: () -> 
 }
 
 @Composable
-private fun Section(title: String, content: @Composable () -> Unit) {
+private fun Section(title: String, detail: String? = null, content: @Composable () -> Unit) {
     Column(Modifier.widthIn(max = 620.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(20.dp)) {
-        Text(title, style = Type.title, modifier = Modifier.semantics { heading() })
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(title, style = Type.title, modifier = Modifier.semantics { heading() })
+            if (detail != null) Text(detail, style = Type.bodySoft, color = Theme.colors.inkSoft)
+        }
         content()
     }
 }
