@@ -5,12 +5,14 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -22,6 +24,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -130,20 +133,22 @@ internal fun SectionHeading(
 @Composable
 internal fun EmptySection(section: Section, canChoose: Boolean, isTarget: Boolean, actions: SectionActions, modifier: Modifier = Modifier) {
     val colors = Theme.colors
-    Row(
+    FlowRow(
         modifier
             .fillMaxWidth()
             .background(if (isTarget) colors.selected else colors.desk.copy(alpha = 0.55f), RoundedCornerShape(12.dp))
             .heightIn(min = 76.dp)
             .padding(horizontal = 18.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically),
+        itemVerticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
             if (canChoose) "Hold a lesson and drag it here, or choose several at once." else "New lessons go here.",
             style = Type.bodySoft,
             color = colors.inkSoft,
-            modifier = Modifier.weight(1f),
+            // With less room for its words than this, the button goes below them.
+            modifier = Modifier.weight(1f).widthIn(min = 110.dp * LocalDensity.current.fontScale),
         )
         if (canChoose) SbButton("Choose lessons", { actions.onChooseLessons(section) }, kind = ButtonKind.Quiet)
         else SbButton("New lesson", { actions.onNewLesson(section) }, kind = ButtonKind.Quiet)

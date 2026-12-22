@@ -423,7 +423,7 @@ internal fun ChoiceBar(
                 else -> "$count chosen"
             },
             style = Type.label,
-            maxLines = 1,
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f, fill = false).padding(start = 4.dp, end = 18.dp).widthIn(min = 106.dp),
         )

@@ -68,7 +68,7 @@ fun <T> Segmented(
     onSelect: (T) -> Unit,
     label: (T) -> String,
     modifier: Modifier = Modifier,
-    maxLines: Int = 2,
+    maxLines: Int = 3,
 ) {
     val colors = Theme.colors
     Row(
@@ -76,6 +76,7 @@ fun <T> Segmented(
             .background(colors.selected, RoundedCornerShape(13.dp))
             .padding(3.dp),
         horizontalArrangement = Arrangement.spacedBy(2.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         options.forEach { option ->
             val isSelected = option == selected
@@ -234,7 +235,9 @@ fun SbTextField(
                 ) {
                     if (icon != null) Icon(icon, null, tint = colors.inkSoft, modifier = Modifier.padding(end = 10.dp).size(20.dp))
                     Box(Modifier.weight(1f)) {
-                        if (field.text.isEmpty()) Text(placeholder, style = Type.body, color = colors.inkFaint, maxLines = 1)
+                        if (field.text.isEmpty()) {
+                            Text(placeholder, style = Type.body, color = colors.inkFaint, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
                         input()
                     }
                     trailing?.invoke()
