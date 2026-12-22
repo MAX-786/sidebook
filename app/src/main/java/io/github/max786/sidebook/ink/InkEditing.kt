@@ -62,7 +62,7 @@ fun InkStroke.erasePart(from: Offset, to: Offset, radius: Float): List<InkStroke
             // Of the points in between, only those next to a cut matter.
             if (point.isMeasured || i == 0 || i == piece.lastIndex) inputs.add(point.input.at(point.input.elapsedTimeMillis - start))
         }
-        InkStroke(tool, Stroke(stroke.brush, inputs.toImmutable()))
+        InkStroke(tool, Stroke(stroke.brush, inputs))
     }
 }
 

@@ -75,7 +75,7 @@ fun StrokeInputBatch.map(scale: Float, dx: Float, dy: Float): StrokeInputBatch {
             orientationRadians = input.orientationRadians,
         )
     }
-    return result.toImmutable()
+    return result
 }
 
 private const val OPAQUE = 0xFF shl 24
