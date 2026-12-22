@@ -294,13 +294,13 @@ private fun MarkPill(model: ClipModel, clip: Clip, player: ClipPlayer, mark: Mar
     val label = mark.texts.firstOrNull()?.text ?: "Handwritten note"
 
     fun open() {
-        player.pause()
+        player.standStill()
         model.select(current.id)
         if (!current.isShownAt(player.positionMs)) player.seekTo(current.startMs)
     }
 
     fun hold() {
-        player.pause()
+        player.standStill()
         model.select(current.id)
         model.beginGesture()
     }

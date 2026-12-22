@@ -140,7 +140,7 @@ fun ClipScreen(
     // No note stays selected while the clip plays, not even the one that Undo brings back.
     LaunchedEffect(player.isPlaying, model.selectedId) { if (player.isPlaying) model.select(null) }
     val notices = LocalNotices.current
-    LaunchedEffect(player.failed) { if (player.failed) notices.show("This clip cannot be played") }
+    LaunchedEffect(player.failure) { if (player.failure != null) notices.show("This clip cannot be played") }
 
     val focus = remember { FocusRequester() }
     LaunchedEffect(model.editing == null) { if (model.editing == null) focus.requestFocus() }

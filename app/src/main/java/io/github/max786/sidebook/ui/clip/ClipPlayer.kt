@@ -50,7 +50,9 @@ class ClipPlayer(context: Context, file: File, private val durationMs: Long, has
     /** Until then the still picture of the clip is shown. */
     var hasPicture by mutableStateOf(false)
         private set
-    var failed by mutableStateOf(false)
+
+    /** Set when the clip cannot be played. Every try that fails sets a new one. */
+    var failure by mutableStateOf<PlaybackException?>(null)
         private set
     var loop by mutableStateOf<Loop?>(null)
         private set
@@ -94,16 +96,14 @@ class ClipPlayer(context: Context, file: File, private val durationMs: Long, has
             }
 
             override fun onPlayerError(error: PlaybackException) {
-                failed = true
+                failure = error
             }
 
             override fun onPlaybackStateChanged(state: Int) {
-                val part = loop
-                if (state == Player.STATE_ENDED && part != null) {
-                    player.seekTo(part.startMs)
-                    player.play()
-                } else if (state == Player.STATE_ENDED) {
-                    player.pause()
+                if (state == Player.STATE_ENDED) {
+                    val part = loop
+                    // It can have been stopped just when it came to its end. Then it stays there.
+                    if (part != null && player.playWhenReady) seekTo(part.startMs) else player.pause()
                 }
                 updateWish()
             }
@@ -150,8 +150,14 @@ class ClipPlayer(context: Context, file: File, private val durationMs: Long, has
      */
     fun recover() {
         if (player.playerError == null) return
-        failed = false
+        failure = null
         player.prepare()
+    }
+
+    /** Stops to show one picture. */
+    fun standStill() {
+        player.pause()
+        recover()
     }
 
     fun seekTo(position: Long) {
@@ -162,17 +168,13 @@ class ClipPlayer(context: Context, file: File, private val durationMs: Long, has
 
     /** While a finger moves along the pictures of the clip, only the newest place matters. */
     fun scrub(active: Boolean) {
-        if (active) {
-            player.pause()
-            recover()
-        }
+        if (active) standStill()
         player.isScrubbingModeEnabled = active
     }
 
     /** One frame forward or back. */
     fun step(frames: Int) {
-        player.pause()
-        recover()
+        standStill()
         seekTo(positionMs + frames * FRAME_MS)
     }
 
