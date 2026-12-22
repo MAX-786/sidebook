@@ -116,7 +116,7 @@ class ClipRecorder(
             sound.awaitEnd(1_000)
         }
         file.withoutSound()
-        runCatching { screen.call { screen.detach(input) } }
+        ignoringFailure { screen.call { screen.detach(input) } }
         pictures.release()
 
         val isGood = file.finish(lastTimeNs / 1000) && isComplete

@@ -19,18 +19,22 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.SliderState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -47,12 +51,12 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
-import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import io.github.max786.sidebook.ui.theme.LocalReducedMotion
 import io.github.max786.sidebook.ui.theme.Theme
 import io.github.max786.sidebook.ui.theme.Type
+import kotlinx.coroutines.flow.drop
 
 /** One choice out of a few, all visible. */
 @Composable
@@ -154,11 +158,12 @@ fun SbSlider(
     onFinished: () -> Unit = {},
 ) {
     val colors = Theme.colors
+    val state = remember(range) { SliderState(value, trackRange = range) }
+    state.value = value
     Slider(
-        value = value,
+        state = state,
         onValueChange = onChange,
         onValueChangeFinished = onFinished,
-        valueRange = range,
         modifier = modifier.semantics { contentDescription = label },
         colors = SliderDefaults.colors(
             thumbColor = colors.ink,
@@ -168,10 +173,13 @@ fun SbSlider(
     )
 }
 
-/** A single line of text input with its label above it. */
+/**
+ * A single line of text input with its label above it. The field keeps the text itself: [initial]
+ * only counts when it appears.
+ */
 @Composable
 fun SbTextField(
-    value: String,
+    initial: String,
     onChange: (String) -> Unit,
     modifier: Modifier = Modifier,
     label: String? = null,
@@ -185,29 +193,30 @@ fun SbTextField(
     val colors = Theme.colors
     val focus = remember { FocusRequester() }
     var focused by remember { mutableStateOf(false) }
-    var field by remember { mutableStateOf(TextFieldValue(value, TextRange(0, value.length))) }
-    if (field.text != value) field = TextFieldValue(value, TextRange(value.length))
+    // Selected as a whole, so typing replaces a suggestion.
+    val field = rememberTextFieldState(initial, TextRange(0, initial.length))
+    val change by rememberUpdatedState(onChange)
+    LaunchedEffect(field) { snapshotFlow { field.text.toString() }.drop(1).collect { change(it) } }
     if (focusAtStart) LaunchedEffect(Unit) { focus.requestFocus() }
     Column(modifier) {
         if (label != null) Text(label, style = Type.meta, color = colors.inkSoft, modifier = Modifier.padding(bottom = 7.dp))
         val shape = RoundedCornerShape(14.dp)
         BasicTextField(
-            value = field,
-            onValueChange = {
-                field = it
-                if (it.text != value) onChange(it.text)
-            },
-            singleLine = true,
+            state = field,
+            lineLimits = TextFieldLineLimits.SingleLine,
             textStyle = Type.body.copy(color = colors.ink),
             cursorBrush = SolidColor(colors.ink),
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = imeAction),
-            keyboardActions = KeyboardActions(onAny = { onDone() }),
+            onKeyboardAction = { hideKeyboard ->
+                hideKeyboard()
+                onDone()
+            },
             modifier = Modifier
                 .fillMaxWidth()
                 .focusRequester(focus)
                 .onFocusChanged { focused = it.isFocused }
                 .then(if (label != null) Modifier.semantics { contentDescription = label } else Modifier),
-            decorationBox = { input ->
+            decorator = { input ->
                 Row(
                     Modifier
                         .background(colors.selected.copy(alpha = if (colors.isDark) 0.8f else 0.6f), shape)

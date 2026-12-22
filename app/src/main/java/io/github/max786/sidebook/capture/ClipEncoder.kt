@@ -9,6 +9,7 @@ import android.media.MediaFormat
 import android.media.MediaMuxer
 import android.os.Build
 import android.os.Bundle
+import android.util.Log
 import android.view.Surface
 import java.io.File
 import java.io.IOException
@@ -87,7 +88,7 @@ internal class ClipFile(file: File, private var expectsSound: Boolean) {
             }
             muxer.stop()
         }.isSuccess
-        runCatching { muxer.release() }
+        ignoringFailure { muxer.release() }
         return isGood
     }
 }
@@ -193,7 +194,7 @@ internal class PictureEncoder(regionWidth: Int, regionHeight: Int, private val f
 
     fun release() {
         // Stopping also ends a thread that still waits for output.
-        runCatching { codec.stop() }
+        ignoringFailure { codec.stop() }
         output.join(1_000)
         codec.release()
         input.release()
@@ -202,5 +203,14 @@ internal class PictureEncoder(regionWidth: Int, regionHeight: Int, private val f
     companion object {
         const val FRAMES_PER_SECOND = 30
         private const val MIME = MediaFormat.MIMETYPE_VIDEO_AVC
+    }
+}
+
+/** For cleaning up: what cannot be stopped any more needs no further care. */
+internal inline fun ignoringFailure(block: () -> Unit) {
+    try {
+        block()
+    } catch (failure: Exception) {
+        Log.d("Sidebook", "While cleaning up", failure)
     }
 }

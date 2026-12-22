@@ -1,5 +1,10 @@
 package io.github.max786.sidebook.ui.settings
 
+import android.app.StatusBarManager
+import android.content.ComponentName
+import android.graphics.drawable.Icon
+import android.os.Build
+import androidx.annotation.RequiresApi
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -36,6 +41,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
@@ -45,7 +51,9 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.max786.sidebook.BuildConfig
+import io.github.max786.sidebook.R
 import io.github.max786.sidebook.capture.Access
+import io.github.max786.sidebook.capture.CaptureTile
 import io.github.max786.sidebook.data.AfterCapture
 import io.github.max786.sidebook.data.CaptureLayout
 import io.github.max786.sidebook.data.Settings
@@ -129,6 +137,7 @@ fun SettingsScreen(onBack: () -> Unit, onLicences: () -> Unit, onImport: () -> U
                 Choice("Side") {
                     Segmented(listOf(false, true), settings.tabOnRight, { right -> set { it.copy(tabOnRight = right) } }, { if (it) "Right" else "Left" })
                 }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) QuickButton()
             }
             Section("Writing") {
                 SwitchRow(
@@ -242,6 +251,30 @@ private fun TabSample(opacity: Float, onRight: Boolean) {
     }
 }
 
+/** Offers to put the switch for capturing among the ones that are pulled down from the top of the screen. */
+@RequiresApi(Build.VERSION_CODES.TIRAMISU)
+@Composable
+private fun QuickButton() {
+    val context = LocalContext.current
+    var isThere by rememberSaveable { mutableStateOf(false) }
+    ActionRow(
+        "Start from the quick settings",
+        "Adds \"${stringResource(R.string.capture_tile)}\" to the buttons at the top of the screen, to start and stop without leaving the video",
+        if (isThere) "Added" else "Add",
+        isDone = isThere,
+    ) {
+        context.getSystemService(StatusBarManager::class.java).requestAddTileService(
+            ComponentName(context, CaptureTile::class.java),
+            context.getString(R.string.capture_tile),
+            Icon.createWithResource(context, R.drawable.ic_notification),
+            context.mainExecutor,
+        ) { result ->
+            isThere = result == StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ADDED ||
+                result == StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ALREADY_ADDED
+        }
+    }
+}
+
 /** What Android has to allow, with its present state. */
 @Composable
 private fun AccessSection() {
@@ -259,26 +292,28 @@ private fun AccessSection() {
         if (switch.isOn(context)) context.openSettings(switch.page(context)) else asksFor = switch
     }
     Section("Permissions") {
-        AccessRow(
+        ActionRow(
             "Show the tab over other apps",
             "Needed to capture while a video plays",
+            if (canShowTab) "Allowed" else "Allow",
             canShowTab,
         ) { change(AccessSwitch.Tab) }
-        AccessRow(
+        ActionRow(
             "Find my place in the video",
             "Names lessons after the video, notes the time on each page, and pauses and resumes. Android calls this notification access. Sidebook does not read notifications.",
+            if (canFindVideo) "Allowed" else "Allow",
             canFindVideo,
         ) { change(AccessSwitch.Video) }
     }
 }
 
 @Composable
-private fun AccessRow(title: String, detail: String, allowed: Boolean, onOpen: () -> Unit) {
+private fun ActionRow(title: String, detail: String, action: String, isDone: Boolean, onClick: () -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(title, style = Type.label)
             Text(detail, style = Type.bodySoft, color = Theme.colors.inkSoft)
         }
-        SbButton(if (allowed) "Allowed" else "Allow", onOpen, kind = if (allowed) ButtonKind.Quiet else ButtonKind.Primary)
+        SbButton(action, onClick, kind = if (isDone) ButtonKind.Quiet else ButtonKind.Primary)
     }
 }
