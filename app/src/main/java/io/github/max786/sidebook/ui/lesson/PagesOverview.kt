@@ -49,6 +49,7 @@ import io.github.max786.sidebook.data.formatTime
 import io.github.max786.sidebook.ui.kit.Icons
 import io.github.max786.sidebook.ui.kit.PagePreview
 import io.github.max786.sidebook.ui.kit.SbIconButton
+import io.github.max786.sidebook.ui.kit.countOf
 import io.github.max786.sidebook.ui.kit.pressable
 import io.github.max786.sidebook.ui.kit.ring
 import io.github.max786.sidebook.ui.theme.Theme
@@ -85,7 +86,7 @@ internal fun PagesOverview(
             Column(Modifier.weight(1f)) {
                 Text(title, style = Type.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(
-                    if (canReorder && pages.size > 1) "Hold a page and drag it to change the order" else "${pages.size} pages",
+                    if (canReorder && pages.size > 1) "Hold a page and drag it to change the order" else countOf(pages.size, "page"),
                     style = Type.meta,
                     color = colors.inkSoft,
                 )

@@ -50,7 +50,7 @@ import io.github.max786.sidebook.ui.kit.LocalNotices
 import io.github.max786.sidebook.ui.kit.PagePreview
 import io.github.max786.sidebook.ui.kit.SbButton
 import io.github.max786.sidebook.ui.kit.SbIconButton
-import io.github.max786.sidebook.ui.library.countOf
+import io.github.max786.sidebook.ui.kit.countOf
 import io.github.max786.sidebook.ui.library.dayOf
 import io.github.max786.sidebook.ui.theme.Theme
 import io.github.max786.sidebook.ui.theme.Type
@@ -139,7 +139,7 @@ private fun gather(notes: NotesRepository, library: Library, lessons: List<Delet
         Deleted(
             id = lesson.id,
             title = lesson.title,
-            detail = listOfNotNull(gone.notebook?.name, countOf(lesson.pages.size, "page"), "deleted ${dayOf(gone.deletedAt)}").joinToString(),
+            detail = listOfNotNull(gone.notebook?.name, countOf(lesson.pages.size, "page", none = "no"), "deleted ${dayOf(gone.deletedAt)}").joinToString(),
             at = gone.deletedAt,
             folder = NotesRepository.inTrash(lesson.id),
             page = lesson.pages.firstOrNull(),

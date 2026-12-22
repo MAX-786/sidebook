@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -21,7 +22,6 @@ import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
@@ -264,12 +264,13 @@ private fun TabSample(opacity: Float, onRight: Boolean) {
 @Composable
 private fun QuickButton() {
     val context = LocalContext.current
-    var isThere by rememberSaveable { mutableStateOf(false) }
+    val graph = context.graph
+    val settings by graph.settings.state.collectAsStateWithLifecycle()
     ActionRow(
         "Start from the quick settings",
         "Adds \"${stringResource(R.string.capture_tile)}\" to the buttons at the top of the screen, to start and stop without leaving the video",
-        if (isThere) "Added" else "Add",
-        isDone = isThere,
+        if (settings.tileAdded) "Added" else "Add",
+        isDone = settings.tileAdded,
     ) {
         context.getSystemService(StatusBarManager::class.java).requestAddTileService(
             ComponentName(context, CaptureTile::class.java),
@@ -277,8 +278,9 @@ private fun QuickButton() {
             Icon.createWithResource(context, R.drawable.ic_notification),
             context.mainExecutor,
         ) { result ->
-            isThere = result == StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ADDED ||
+            val isAdded = result == StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ADDED ||
                 result == StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ALREADY_ADDED
+            graph.settings.update { it.copy(tileAdded = isAdded) }
         }
     }
 }

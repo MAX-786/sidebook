@@ -9,10 +9,8 @@ import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.max786.sidebook.graph
 import io.github.max786.sidebook.ui.overlay.StartSheet
-import io.github.max786.sidebook.ui.theme.DarkColors
-import io.github.max786.sidebook.ui.theme.LightColors
 import io.github.max786.sidebook.ui.theme.SidebookTheme
-import io.github.max786.sidebook.ui.theme.isDark
+import io.github.max786.sidebook.ui.theme.colors
 
 /** Opened with "Share" in a video app, or with the tile in the quick settings. A sheet over the video. */
 class ShareActivity : ComponentActivity() {
@@ -22,7 +20,7 @@ class ShareActivity : ComponentActivity() {
         val video = SharedVideo.from(intent) ?: SharedVideo(null, PlayingVideo.find(this)?.title)
         setContent {
             val settings by graph.settings.state.collectAsStateWithLifecycle()
-            SidebookTheme(if (settings.theme.isDark()) DarkColors else LightColors) {
+            SidebookTheme(settings.theme.colors()) {
                 StartSheet(
                     video = video,
                     onClose = ::finish,

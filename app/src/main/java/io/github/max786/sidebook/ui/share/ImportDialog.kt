@@ -31,6 +31,7 @@ import io.github.max786.sidebook.graph
 import io.github.max786.sidebook.ui.kit.ButtonKind
 import io.github.max786.sidebook.ui.kit.SbButton
 import io.github.max786.sidebook.ui.kit.SbDialog
+import io.github.max786.sidebook.ui.kit.countOf
 import io.github.max786.sidebook.ui.theme.Theme
 import io.github.max786.sidebook.ui.theme.Type
 import kotlinx.coroutines.CancellationException
@@ -134,7 +135,7 @@ fun ImportDialog(uri: Uri, onDismiss: () -> Unit, onAdded: (notebookId: String?)
 }
 
 private fun Change.text(pages: Int): String = when (this) {
-    Change.New -> if (pages == 1) "1 page" else "$pages pages"
+    Change.New -> countOf(pages, "page")
     Change.Same -> "Already here"
     Change.Moved -> "New place"
     Change.Older -> "Yours is newer"

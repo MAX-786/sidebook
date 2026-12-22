@@ -1,6 +1,7 @@
 package io.github.max786.sidebook.ui.kit
 
 import android.os.SystemClock
+import android.view.View
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -12,6 +13,8 @@ import androidx.compose.ui.platform.LocalView
 import kotlinx.coroutines.delay
 
 private const val LONG_ENOUGH = 10 * 60_000L
+
+private val screenOn = Need<View>(begin = { it.keepScreenOn = true }, end = { it.keepScreenOn = false })
 
 /**
  * Keeps the screen on for ten minutes after the last touch, for playing from a page with both hands.
@@ -27,7 +30,10 @@ fun Modifier.staysOn(): Modifier {
             delay(20_000)
         }
     }
-    DisposableEffect(view) { onDispose { view.keepScreenOn = false } }
+    DisposableEffect(view) {
+        screenOn.add(view)
+        onDispose { screenOn.remove(view) }
+    }
     return pointerInput(Unit) {
         awaitPointerEventScope {
             while (true) {

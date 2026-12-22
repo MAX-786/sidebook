@@ -34,6 +34,8 @@ data class Settings(
     val tabOnRight: Boolean = true,
     /** Distance from the top as a fraction of the screen height. */
     val tabPosition: Float = 0.4f,
+    /** The button for capturing is among the quick settings. Android tells this only when it changes. */
+    val tileAdded: Boolean = false,
 
     // Pages
     val layout: CaptureLayout = CaptureLayout.NotesBeside,

@@ -46,12 +46,12 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.max786.sidebook.capture.CaptureTarget
 import io.github.max786.sidebook.capture.SharedVideo
 import io.github.max786.sidebook.capture.VideoLinks
-import io.github.max786.sidebook.data.Cover
 import io.github.max786.sidebook.data.Lesson
 import io.github.max786.sidebook.data.Library
 import io.github.max786.sidebook.data.Notebook
 import io.github.max786.sidebook.data.NotesRepository.Touch
 import io.github.max786.sidebook.data.VideoSource
+import io.github.max786.sidebook.data.nextCover
 import io.github.max786.sidebook.data.nextLessonName
 import io.github.max786.sidebook.data.placeOf
 import io.github.max786.sidebook.graph
@@ -61,7 +61,9 @@ import io.github.max786.sidebook.ui.kit.Icons
 import io.github.max786.sidebook.ui.kit.SbButton
 import io.github.max786.sidebook.ui.kit.SbChip
 import io.github.max786.sidebook.ui.kit.SbTextField
+import io.github.max786.sidebook.ui.kit.countOf
 import io.github.max786.sidebook.ui.kit.pressable
+import io.github.max786.sidebook.ui.library.SectionPicker
 import io.github.max786.sidebook.ui.theme.LocalReducedMotion
 import io.github.max786.sidebook.ui.theme.Theme
 import io.github.max786.sidebook.ui.theme.Type
@@ -140,11 +142,10 @@ fun StartSheet(
 
 @Composable
 private fun Known(library: Library, lesson: Lesson, onContinue: () -> Unit, onNew: () -> Unit) {
-    val pages = lesson.pages.size
     Text("You have notes on this video", style = Type.title, modifier = Modifier.semantics { heading() })
     Text(lesson.title, style = Type.name, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 18.dp))
     Text(
-        library.placeOf(lesson) + if (pages == 1) ", 1 page" else ", $pages pages",
+        "${library.placeOf(lesson)}, ${countOf(lesson.pages.size, "page", none = "no")}",
         style = Type.meta, color = Theme.colors.inkSoft, modifier = Modifier.padding(top = 3.dp),
     )
     Row(Modifier.padding(top = 26.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -208,11 +209,7 @@ private fun NewLesson(library: Library, video: SharedVideo, onStart: (CaptureTar
     if (notebook == null) {
         SbTextField(notebookName, { notebookName = it }, Modifier.padding(top = if (library.notebooks.isEmpty()) 0.dp else 10.dp), placeholder = "Piano", focusAtStart = true)
     } else if (notebook.sections.isNotEmpty()) {
-        Text("Section", style = Type.meta, color = Theme.colors.inkSoft, modifier = Modifier.padding(top = 18.dp, bottom = 8.dp))
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            for (section in notebook.sections) SbChip(section.name, { sectionId = section.id }, selected = section.id == sectionId)
-            SbChip("None", { sectionId = null }, selected = notebook.section(sectionId) == null)
-        }
+        SectionPicker(notebook.sections, sectionId, { sectionId = it }, Modifier.padding(top = 18.dp))
     }
     Row(Modifier.padding(top = 26.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         if (video.url != null) {
@@ -241,6 +238,3 @@ private fun NotebookChip(notebook: Notebook, isSelected: Boolean, onClick: () ->
         Text(notebook.name, style = Type.labelSmall, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
-
-/** The first cover that no notebook has yet. */
-private fun Library.nextCover(): Cover = Cover.entries.firstOrNull { cover -> notebooks.none { it.cover == cover } } ?: Cover.entries.random()

@@ -59,8 +59,6 @@ import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -88,6 +86,7 @@ import io.github.max786.sidebook.ui.kit.SbButton
 import io.github.max786.sidebook.ui.kit.SbDialog
 import io.github.max786.sidebook.ui.kit.SbTextField
 import io.github.max786.sidebook.ui.kit.drawnToTheEdge
+import io.github.max786.sidebook.ui.kit.ignoreHandWhilePenWrites
 import io.github.max786.sidebook.ui.kit.staysOn
 import io.github.max786.sidebook.ui.kit.steadyInsets
 import io.github.max786.sidebook.ui.overlay.AccessSwitch
@@ -96,9 +95,9 @@ import io.github.max786.sidebook.ui.theme.LocalReducedMotion
 import io.github.max786.sidebook.ui.theme.Theme
 import io.github.max786.sidebook.ui.theme.Type
 import io.github.max786.sidebook.ui.theme.color
-import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
 /** A lesson as a book: read it, or write in it. */
 @OptIn(ExperimentalLayoutApi::class)
@@ -515,20 +514,6 @@ private fun AfterLastPage(viewport: Viewport, size: Size, practising: Boolean, e
                 Icon(Icons.Plus, null, tint = colors.inkSoft)
                 Text("Tap to add a page", style = Type.name, color = colors.inkSoft)
             }
-        }
-    }
-}
-
-/** A hand resting on the screen while the pen writes must not press buttons. */
-private fun Modifier.ignoreHandWhilePenWrites() = pointerInput(Unit) {
-    awaitPointerEventScope {
-        var penUsed = Long.MIN_VALUE / 2
-        while (true) {
-            val event = awaitPointerEvent(PointerEventPass.Initial)
-            val pen = event.changes.firstOrNull { it.type == PointerType.Stylus || it.type == PointerType.Eraser }
-            if (pen != null && pen.pressed) penUsed = pen.uptimeMillis
-            val now = event.changes.firstOrNull()?.uptimeMillis ?: continue
-            if (now - penUsed < 350) event.changes.forEach { if (it.type == PointerType.Touch) it.consume() }
         }
     }
 }

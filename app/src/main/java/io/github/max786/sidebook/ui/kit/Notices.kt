@@ -24,6 +24,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalAccessibilityManager
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -37,6 +38,9 @@ import kotlinx.coroutines.delay
 class Notices {
     internal var current by mutableStateOf<Notice?>(null)
 
+    /** Stays until it is taken away again. The others come in front of it. */
+    var standing by mutableStateOf<String?>(null)
+
     fun show(text: String, action: String? = null, forMs: Long = if (action != null) 6_000 else 3_200, onAction: () -> Unit = {}) {
         current = Notice(text, action, forMs, onAction)
     }
@@ -48,14 +52,18 @@ val LocalNotices = staticCompositionLocalOf { Notices() }
 
 @Composable
 fun NoticeHost(notices: Notices, modifier: Modifier = Modifier) {
-    val notice = notices.current
+    val passing = notices.current
+    val standing = notices.standing
+    val notice = passing ?: remember(standing) { standing?.let { Notice(it, null, 0) {} } }
+    val accessibility = LocalAccessibilityManager.current
     // Keeps the text on screen while the notice moves out.
     val shown = remember { arrayOfNulls<Notice>(1) }
     if (notice != null) shown[0] = notice
-    LaunchedEffect(notice) {
-        if (notice != null) {
-            delay(notice.forMs)
-            if (notices.current === notice) notices.current = null
+    LaunchedEffect(passing) {
+        if (passing != null) {
+            // Android knows whether the user needs more time to read it, or to reach a button.
+            delay(accessibility?.calculateRecommendedTimeoutMillis(passing.forMs, containsText = true, containsControls = passing.action != null) ?: passing.forMs)
+            if (notices.current === passing) notices.current = null
         }
     }
     Box(modifier) {

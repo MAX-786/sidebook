@@ -37,6 +37,7 @@ import io.github.max786.sidebook.ui.kit.MenuItem
 import io.github.max786.sidebook.ui.kit.PagePreview
 import io.github.max786.sidebook.ui.kit.Popover
 import io.github.max786.sidebook.ui.kit.SbIconButton
+import io.github.max786.sidebook.ui.kit.countOf
 import io.github.max786.sidebook.ui.kit.pressable
 import io.github.max786.sidebook.ui.kit.ring
 import io.github.max786.sidebook.ui.theme.LightColors
@@ -178,12 +179,6 @@ internal fun PageHit(hit: Hit.OnPage, onOpen: () -> Unit, modifier: Modifier = M
             )
         }
     }
-}
-
-/** Shown on the button while the tab is on the screen. */
-@Composable
-internal fun LiveDot() {
-    Box(Modifier.size(9.dp).background(Theme.colors.signal, CircleShape))
 }
 
 private val weekday = DateTimeFormatter.ofPattern("EEEE", Locale.ENGLISH)

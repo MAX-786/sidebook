@@ -16,6 +16,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import io.github.max786.sidebook.data.Cover
 import io.github.max786.sidebook.data.ThemeChoice
 
@@ -110,6 +112,10 @@ fun ThemeChoice.isDark(): Boolean = when (this) {
     ThemeChoice.Dark -> true
 }
 
+/** The colours of the app itself. What lies over a video has [OverlayColors]. */
+@Composable
+fun ThemeChoice.colors(): SidebookColors = if (isDark()) DarkColors else LightColors
+
 @Composable
 fun SidebookTheme(colors: SidebookColors, content: @Composable () -> Unit) {
     val context = LocalContext.current
@@ -120,6 +126,9 @@ fun SidebookTheme(colors: SidebookColors, content: @Composable () -> Unit) {
         CompositionLocalProvider(
             LocalColors provides colors,
             LocalReducedMotion provides reducedMotion,
+            // Everything is in English, and pages lie where the pen wrote on them. Nothing may be turned around in a
+            // language that is written from the right.
+            LocalLayoutDirection provides LayoutDirection.Ltr,
             LocalContentColor provides colors.ink,
             LocalTextSelectionColors provides TextSelectionColors(
                 handleColor = colors.ink,

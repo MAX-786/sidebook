@@ -42,6 +42,7 @@ import io.github.max786.sidebook.data.Section
 import io.github.max786.sidebook.ui.kit.EaseOutStrong
 import io.github.max786.sidebook.ui.kit.Icons
 import io.github.max786.sidebook.ui.kit.SbIconButton
+import io.github.max786.sidebook.ui.kit.countOf
 import io.github.max786.sidebook.ui.kit.pressable
 import io.github.max786.sidebook.ui.theme.LocalReducedMotion
 import io.github.max786.sidebook.ui.theme.Theme
@@ -216,10 +217,4 @@ internal fun NotebookRow(
             SbIconButton(Icons.Plus, "New notebook", onNew, size = 44.dp, tint = Theme.colors.inkSoft)
         }
     }
-}
-
-internal fun countOf(count: Int, noun: String): String = when (count) {
-    0 -> "No ${noun}s"
-    1 -> "1 $noun"
-    else -> "$count ${noun}s"
 }

@@ -22,10 +22,8 @@ import io.github.max786.sidebook.graph
 import io.github.max786.sidebook.ui.overlay.AccessDialog
 import io.github.max786.sidebook.ui.overlay.AccessSwitch
 import io.github.max786.sidebook.ui.overlay.openSettings
-import io.github.max786.sidebook.ui.theme.DarkColors
-import io.github.max786.sidebook.ui.theme.LightColors
 import io.github.max786.sidebook.ui.theme.SidebookTheme
-import io.github.max786.sidebook.ui.theme.isDark
+import io.github.max786.sidebook.ui.theme.colors
 import kotlinx.serialization.json.Json
 
 /**
@@ -64,7 +62,7 @@ class CaptureActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         setContent {
             val settings by graph.settings.state.collectAsStateWithLifecycle()
-            SidebookTheme(if (settings.theme.isDark()) DarkColors else LightColors) {
+            SidebookTheme(settings.theme.colors()) {
                 if (asksForTab) {
                     AccessDialog(AccessSwitch.Tab, cameBackWithout, onOpenSettings = ::openTabSettings, onOpenApp = ::openAppSettings, onCancel = ::finish)
                 }

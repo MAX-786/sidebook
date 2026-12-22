@@ -54,6 +54,7 @@ import io.github.max786.sidebook.ui.kit.EaseOutStrong
 import io.github.max786.sidebook.ui.kit.Icons
 import io.github.max786.sidebook.ui.kit.MenuDivider
 import io.github.max786.sidebook.ui.kit.Segmented
+import io.github.max786.sidebook.ui.kit.countOf
 import io.github.max786.sidebook.ui.kit.pressable
 import io.github.max786.sidebook.ui.theme.LocalReducedMotion
 import io.github.max786.sidebook.ui.theme.Theme
@@ -167,7 +168,7 @@ private fun Header(library: Library, target: CaptureTarget?, isOpen: Boolean, is
     val place = target as? CaptureTarget.NewLesson
     val notebook = library.notebook(lesson?.notebookId ?: place?.notebookId ?: "")
     val section = notebook?.section(lesson?.sectionId ?: place?.sectionId)
-    val pages = lesson?.pages?.size?.let { if (it == 1) "1 page" else "$it pages" }
+    val pages = lesson?.let { countOf(it.pages.size, "page", none = "no") }
     Row(
         Modifier
             .fillMaxWidth()

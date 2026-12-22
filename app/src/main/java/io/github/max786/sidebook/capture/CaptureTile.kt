@@ -10,6 +10,12 @@ import io.github.max786.sidebook.graph
 
 /** Starts and stops capturing from the quick settings, without leaving the video. */
 class CaptureTile : TileService() {
+    override fun onTileAdded() = remember(true)
+
+    override fun onTileRemoved() = remember(false)
+
+    private fun remember(isAdded: Boolean) = graph.settings.update { it.copy(tileAdded = isAdded) }
+
     override fun onStartListening() = show(graph.capture.target.value != null)
 
     private fun show(isOn: Boolean) {

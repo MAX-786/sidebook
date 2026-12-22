@@ -4,6 +4,7 @@ import android.graphics.Rect
 import android.os.Build
 import android.view.MotionEvent
 import android.view.View
+import android.view.Window
 import android.view.WindowInsets
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -39,13 +40,20 @@ fun Modifier.drawnToTheEdge(enabled: Boolean): Modifier {
     val window = LocalActivity.current?.window
     DisposableEffect(view, window, enabled) {
         if (!enabled || window == null || !hasBackGesture(view)) return@DisposableEffect onDispose { }
-        val bars = WindowCompat.getInsetsController(window, view)
-        bars.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        bars.hide(WindowInsetsCompat.Type.navigationBars())
-        onDispose { bars.show(WindowInsetsCompat.Type.navigationBars()) }
+        barAway.add(window)
+        onDispose { barAway.remove(window) }
     }
     return if (enabled) systemGestureExclusion() else this
 }
+
+private val barAway = Need<Window>(
+    begin = {
+        val bars = WindowCompat.getInsetsController(it, it.decorView)
+        bars.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        bars.hide(WindowInsetsCompat.Type.navigationBars())
+    },
+    end = { WindowCompat.getInsetsController(it, it.decorView).show(WindowInsetsCompat.Type.navigationBars()) },
+)
 
 /** False on devices with buttons for Back and Home. */
 @Suppress("DEPRECATION")

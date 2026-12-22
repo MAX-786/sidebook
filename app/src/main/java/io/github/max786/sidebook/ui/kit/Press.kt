@@ -16,21 +16,21 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.node.DelegatableNode
 import androidx.compose.ui.node.DrawModifierNode
 import androidx.compose.ui.node.invalidateDraw
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.dp
 import io.github.max786.sidebook.ui.theme.LocalReducedMotion
 import io.github.max786.sidebook.ui.theme.Theme
 import kotlinx.coroutines.launch
 
 /** Fast at the start, soft at the end. For everything that answers a touch. */
 val EaseOutStrong = CubicBezierEasing(0.23f, 1f, 0.32f, 1f)
-
-/** For things that travel across the screen. */
-val EaseInOutStrong = CubicBezierEasing(0.77f, 0f, 0.175f, 1f)
 
 /**
  * A touch target that gives way a little under the finger. Use it for every button and row, so
@@ -49,9 +49,9 @@ fun Modifier.pressable(
     onClick: () -> Unit,
 ): Modifier {
     val reducedMotion = LocalReducedMotion.current
-    val tint = Theme.colors.ink
-    val feedback = remember(reducedMotion, tint, pressedScale) {
-        PressFeedback(if (reducedMotion) 1f else pressedScale, tint)
+    val colors = Theme.colors
+    val feedback = remember(reducedMotion, colors, pressedScale, shape) {
+        PressFeedback(if (reducedMotion) 1f else pressedScale, colors.ink, colors.sheet, shape)
     }
     return clip(shape).combinedClickable(
         interactionSource = interactions,
@@ -65,15 +65,18 @@ fun Modifier.pressable(
     )
 }
 
-private data class PressFeedback(val pressedScale: Float, val tint: Color) : IndicationNodeFactory {
-    override fun create(interactionSource: InteractionSource): DelegatableNode =
-        PressNode(interactionSource, pressedScale, tint)
+private data class PressFeedback(
+    val pressedScale: Float,
+    val tint: Color,
+    val gap: Color,
+    val shape: Shape,
+) : IndicationNodeFactory {
+    override fun create(interactionSource: InteractionSource): DelegatableNode = PressNode(interactionSource, this)
 }
 
 private class PressNode(
     private val interactions: InteractionSource,
-    private val pressedScale: Float,
-    private val tint: Color,
+    private val feedback: PressFeedback,
 ) : Modifier.Node(), DrawModifierNode {
     private val press = Animatable(0f)
     private var hovers = 0
@@ -98,10 +101,16 @@ private class PressNode(
 
     override fun ContentDrawScope.draw() {
         val amount = press.value
-        scale(1f - (1f - pressedScale) * amount) {
+        scale(1f - (1f - feedback.pressedScale) * amount) {
             this@draw.drawContent()
         }
-        val shade = 0.07f * amount + if (hovers > 0 || focused) 0.05f else 0f
-        if (shade > 0f) drawRect(tint, alpha = shade)
+        val shade = 0.07f * amount + if (hovers > 0) 0.05f else 0f
+        if (shade > 0f) drawRect(feedback.tint, alpha = shade)
+        if (focused) {
+            // Only with a keyboard. The outer half of each line is cut off, and the inner one is seen on dark buttons too.
+            val edge = feedback.shape.createOutline(size, layoutDirection, this)
+            drawOutline(edge, feedback.gap, style = Stroke(8.dp.toPx()))
+            drawOutline(edge, feedback.tint, style = Stroke(4.dp.toPx()))
+        }
     }
 }

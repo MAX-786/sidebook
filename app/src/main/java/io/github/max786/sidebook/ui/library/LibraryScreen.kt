@@ -33,7 +33,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.max786.sidebook.capture.CaptureTarget
-import io.github.max786.sidebook.data.Cover
 import io.github.max786.sidebook.data.Lesson
 import io.github.max786.sidebook.data.Library
 import io.github.max786.sidebook.data.Notebook
@@ -43,6 +42,7 @@ import io.github.max786.sidebook.data.Page
 import io.github.max786.sidebook.data.Paper
 import io.github.max786.sidebook.data.Section
 import io.github.max786.sidebook.data.newId
+import io.github.max786.sidebook.data.nextCover
 import io.github.max786.sidebook.graph
 import io.github.max786.sidebook.ui.kit.Icons
 import io.github.max786.sidebook.ui.kit.LocalNotices
@@ -302,7 +302,7 @@ private fun LibraryDialogs(
             title = "New notebook",
             confirm = "Create",
             name = "",
-            cover = Cover.entries.firstOrNull { cover -> library.notebooks.none { it.cover == cover } } ?: Cover.entries.random(),
+            cover = library.nextCover(),
             onDismiss = onDismiss,
         ) { name, cover ->
             onOpenNotebook(notes.addNotebook(name, cover).id)

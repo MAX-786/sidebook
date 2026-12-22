@@ -60,13 +60,11 @@ import io.github.max786.sidebook.ui.settings.LicencesScreen
 import io.github.max786.sidebook.ui.settings.SettingsScreen
 import io.github.max786.sidebook.ui.share.ImportDialog
 import io.github.max786.sidebook.ui.share.ShareDialog
-import io.github.max786.sidebook.ui.theme.DarkColors
-import io.github.max786.sidebook.ui.theme.LightColors
 import io.github.max786.sidebook.ui.theme.LocalReducedMotion
 import io.github.max786.sidebook.ui.theme.SidebookTheme
 import io.github.max786.sidebook.ui.theme.Theme
 import io.github.max786.sidebook.ui.theme.WindowLook
-import io.github.max786.sidebook.ui.theme.isDark
+import io.github.max786.sidebook.ui.theme.colors
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import java.io.File
@@ -99,7 +97,7 @@ interface AppHost {
 fun SidebookRoot(host: AppHost) {
     val graph = LocalContext.current.graph
     val settings by graph.settings.state.collectAsStateWithLifecycle()
-    val colors = if (settings.theme.isDark()) DarkColors else LightColors
+    val colors = settings.theme.colors()
     WindowLook(settings.theme, colors)
     SidebookTheme(colors) {
         val notices = remember { Notices() }

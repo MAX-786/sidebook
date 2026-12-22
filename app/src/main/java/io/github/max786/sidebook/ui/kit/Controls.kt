@@ -43,6 +43,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
@@ -199,27 +200,30 @@ fun SbTextField(
     // Selected as a whole, so typing replaces a suggestion.
     val field = rememberTextFieldState(initial, TextRange(0, initial.length))
     val change by rememberUpdatedState(onChange)
+    val keyboard = LocalSoftwareKeyboardController.current
     LaunchedEffect(field) { snapshotFlow { field.text.toString() }.drop(1).collect { change(it) } }
     if (focusAtStart) LaunchedEffect(Unit) { focus.requestFocus() }
-    Column(modifier) {
-        if (label != null) Text(label, style = Type.meta, color = colors.inkSoft, modifier = Modifier.padding(bottom = 7.dp))
-        val shape = RoundedCornerShape(14.dp)
-        BasicTextField(
-            state = field,
-            lineLimits = TextFieldLineLimits.SingleLine,
-            textStyle = Type.body.copy(color = colors.ink),
-            cursorBrush = SolidColor(colors.ink),
-            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = imeAction),
-            onKeyboardAction = { hideKeyboard ->
-                hideKeyboard()
-                onDone()
-            },
-            modifier = Modifier
-                .fillMaxWidth()
-                .focusRequester(focus)
-                .onFocusChanged { focused = it.isFocused }
-                .then(if (label != null) Modifier.semantics { contentDescription = label } else Modifier),
-            decorator = { input ->
+    val shape = RoundedCornerShape(14.dp)
+    BasicTextField(
+        state = field,
+        lineLimits = TextFieldLineLimits.SingleLine,
+        textStyle = Type.body.copy(color = colors.ink),
+        cursorBrush = SolidColor(colors.ink),
+        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = imeAction),
+        onKeyboardAction = {
+            // Compose does this itself for some keys, but not for the one that searches.
+            keyboard?.hide()
+            onDone()
+        },
+        modifier = modifier
+            .fillMaxWidth()
+            .focusRequester(focus)
+            .onFocusChanged { focused = it.isFocused }
+            // A screen reader says what is typed, and then the label.
+            .semantics(mergeDescendants = true) { },
+        decorator = { input ->
+            Column {
+                if (label != null) Text(label, style = Type.meta, color = colors.inkSoft, modifier = Modifier.padding(bottom = 7.dp))
                 Row(
                     Modifier
                         .background(colors.selected.copy(alpha = if (colors.isDark) 0.8f else 0.6f), shape)
@@ -235,9 +239,9 @@ fun SbTextField(
                     }
                     trailing?.invoke()
                 }
-            },
-        )
-    }
+            }
+        },
+    )
 }
 
 /** A thin line between things in a row of controls. */

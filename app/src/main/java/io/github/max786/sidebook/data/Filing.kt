@@ -30,6 +30,9 @@ fun Library.nextLessonName(notebookId: String): String {
     return generateSequence(taken.size + 1) { it + 1 }.map { "Lesson $it" }.first { it !in taken }
 }
 
+/** The first cover that no notebook has yet. */
+fun Library.nextCover(): Cover = Cover.entries.firstOrNull { cover -> notebooks.none { it.cover == cover } } ?: Cover.entries.random()
+
 /** Such a name says nothing. A better one can take its place. */
 fun isNumberedLesson(name: String): Boolean = numbered.matches(name)
 
