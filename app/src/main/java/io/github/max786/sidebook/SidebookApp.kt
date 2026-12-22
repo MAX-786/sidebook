@@ -38,12 +38,14 @@ class AppGraph(val app: Application) {
     val settings = SettingsStore(File(app.filesDir, "settings.json"), scope)
     val notes = NotesRepository(File(app.filesDir, "notes"), scope)
     val images = Images()
+
+    /** Only for the main thread. It keeps the outlines of the ink, and two threads must not change them at the same time. */
     val painter by lazy { PagePainter(app) }
-    val previews = Previews(File(app.cacheDir, "previews"), notes, images) { painter }
+    val previews = Previews(File(app.cacheDir, "previews"), notes, images) { PagePainter(app) }
     val notebookFile = NotebookFile(notes, File(app.cacheDir, "incoming"))
     val capture = CaptureControl(settings)
     val arrivals = Arrivals()
-    val outbox = Outbox(app, notes, notebookFile, PdfFile(notes, images, app.cacheDir) { painter })
+    val outbox = Outbox(app, notes, notebookFile, PdfFile(notes, images, app.cacheDir) { PagePainter(app) })
 }
 
 val Context.graph: AppGraph get() = (applicationContext as SidebookApp).graph

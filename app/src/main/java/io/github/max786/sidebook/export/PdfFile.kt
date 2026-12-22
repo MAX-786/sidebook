@@ -12,6 +12,7 @@ import io.github.max786.sidebook.data.Images
 import io.github.max786.sidebook.data.Lesson
 import io.github.max786.sidebook.data.NotesRepository
 import io.github.max786.sidebook.data.Page
+import io.github.max786.sidebook.data.TextBox
 import io.github.max786.sidebook.data.newId
 import io.github.max786.sidebook.export.PdfFinish.Link
 import io.github.max786.sidebook.export.PdfFinish.Target
@@ -36,7 +37,7 @@ class PdfFile(
     private val notes: NotesRepository,
     private val images: Images,
     private val cache: File,
-    private val painter: () -> PagePainter,
+    private val makePainter: () -> PagePainter,
 ) {
     private sealed interface Sheet {
         /** A page of contents, for several lessons. */
@@ -57,7 +58,9 @@ class PdfFile(
         onProgress: (Float) -> Unit = {},
     ) = withContext(Dispatchers.Default) {
         val sheets = sheets(title, lessons.filter { it.pages.isNotEmpty() })
-        val folder = File(cache, "pdf ${newId()}")
+        // Its own, because the screens and other files are drawn at the same time.
+        val painter = makePainter()
+        val folder = File(cache, "$WORK_FOLDER${newId()}")
         try {
             folder.mkdirs()
             val pictures = LinkedHashMap<File, PdfFinish.Jpeg>()
@@ -76,20 +79,31 @@ class PdfFile(
                 file to Bitmap.createBitmap(PdfFinish.STAND_IN_WIDTH, PdfFinish.STAND_IN_HEIGHT + i, Bitmap.Config.RGB_565).asImageBitmap()
             }
             val draft = ByteArrayOutputStream()
-            draw(sheets, landscape, draft, onProgress = { onProgress(0.7f + 0.3f * it) }) { standIns[it] }
+            draw(painter, sheets, landscape, draft, onProgress = { onProgress(0.7f + 0.3f * it) }) { standIns[it] }
             val links = if (landscape == null) links(sheets) else emptyMap()
             val isFinished = withContext(Dispatchers.IO) { PdfFinish.finish(draft.toByteArray(), pictures.values.toList(), links, output) }
             if (!isFinished) {
                 Log.w("Sidebook", "This Android writes PDFs in another way. The file gets bigger and has no links.")
-                draw(sheets, landscape, output, onProgress) { images.load(it, PICTURE_SIDE, software = true)?.asImageBitmap() }
+                draw(painter, sheets, landscape, output, onProgress) { images.load(it, PICTURE_SIDE, software = true)?.asImageBitmap() }
             }
         } finally {
             folder.deleteRecursively()
         }
     }
 
+    /**
+     * A page without the pictures that lie completely outside, as they can after it was turned. Android leaves
+     * them out of the PDF, and then [PdfFinish] looks in vain for the place of the picture.
+     */
+    private fun Page.withoutHidden(): Page = copy(
+        elements = elements.filter { element ->
+            val frame = element.frame
+            element is TextBox || frame.right > EDGE && frame.bottom > EDGE && frame.x < width - EDGE && frame.y < height - EDGE
+        },
+    )
+
     private fun sheets(title: String, lessons: List<Lesson>): List<Sheet> {
-        val pages = lessons.flatMap { lesson -> lesson.pages.map { Sheet.Notes(lesson, it) } }
+        val pages = lessons.flatMap { lesson -> lesson.pages.map { Sheet.Notes(lesson, it.withoutHidden()) } }
         if (lessons.size < 2) return pages
         val library = notes.library.value
         // First only to see how long it gets, because the page numbers depend on that.
@@ -109,6 +123,7 @@ class PdfFile(
     }
 
     private suspend fun draw(
+        painter: PagePainter,
         sheets: List<Sheet>,
         landscape: Boolean?,
         output: OutputStream,
@@ -121,15 +136,15 @@ class PdfFile(
                 coroutineContext.ensureActive()
                 when (sheet) {
                     is Sheet.Contents -> document.addSheet(ContentsPage.WIDTH, ContentsPage.HEIGHT, i + 1, landscape) { canvas ->
-                        ContentsPage.draw(canvas, painter(), sheet.title, sheet.lines)
+                        ContentsPage.draw(canvas, painter, sheet.title, sheet.lines)
                     }
                     is Sheet.Notes -> {
                         val page = sheet.page
                         val pictures = page.pictureNames().associateWith { picture(notes.mediaFile(sheet.lesson.id, it)) }
                         val ink: List<InkStroke> = notes.ink(sheet.lesson.id, page.id)[PAGE_LAYER].orEmpty()
                         document.addSheet(page.width.roundToInt(), page.height.roundToInt(), i + 1, landscape) { canvas ->
-                            painter().drawPage(canvas, page, ink, scale = 1f) { pictures[it] }
-                            painter().drawFoot(canvas, page, "${sheet.lesson.title}   ${i + 1}")
+                            painter.drawPage(canvas, page, ink, scale = 1f) { pictures[it] }
+                            painter.drawFoot(canvas, page, sheet.lesson.title, i + 1)
                         }
                     }
                 }
@@ -174,8 +189,14 @@ class PdfFile(
         }
     }.filterValues { it.isNotEmpty() }
 
-    private companion object {
+    companion object {
+        /** How the names of the folders begin that are only there while a file is being made. */
+        const val WORK_FOLDER = "pdf "
+
         /** About 240 dots per inch for a picture that takes most of an A4 sheet. */
-        const val PICTURE_SIDE = 1800
+        private const val PICTURE_SIDE = 1800
+
+        /** With less than this many points on the page, a picture counts as outside. */
+        private const val EDGE = 2f
     }
 }

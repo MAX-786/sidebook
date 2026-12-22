@@ -43,8 +43,7 @@ class PdfFileTest {
     private val root = File(context.cacheDir, "test ${newId()}").apply { mkdirs() }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val notes = NotesRepository(File(root, "notes"), scope)
-    private val images = Images()
-    private val painter by lazy { PagePainter(context) }
+    private val pdfFile = PdfFile(notes, Images(), root) { PagePainter(context) }
 
     @After
     fun end() {
@@ -81,7 +80,7 @@ class PdfFileTest {
         notes.saveInk(first.lesson.id, first.page.id, mapOf(PAGE_LAYER to listOf(line())))
         val file = File(root, "Piano.pdf")
         val lessons = notes.library.value.lessonsIn(piano.id)
-        file.outputStream().use { PdfFile(notes, images, root) { painter }.write("Piano", lessons, it) }
+        file.outputStream().use { pdfFile.write("Piano", lessons, it) }
 
         assertTrue("${file.length()} bytes", file.length() in 50_000..3_000_000)
         PdfRenderer(ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)).use { pdf ->
@@ -109,6 +108,23 @@ class PdfFileTest {
     }
 
     @Test
+    fun a_picture_outside_its_page_does_not_make_the_file_large() = runBlocking {
+        notes.ready()
+        val piano = notes.addNotebook("Piano", Cover.Navy)
+        val maker = PageMaker(notes, { Settings() })
+        val first = maker.addPicture(CaptureTarget.NewLesson(piano.id), picture(), null)!!
+        val second = maker.addPicture(CaptureTarget.Into(first.lesson.id), picture(), null)!!
+        // As after a page was turned that had its picture at the end.
+        notes.updatePage(second.lesson.id, second.page.id) { page ->
+            page.copy(elements = page.elements.map { it.withFrame(it.frame.offset(page.width, 0f)) })
+        }
+        val file = File(root, "Piano.pdf")
+        file.outputStream().use { pdfFile.write("Piano", notes.library.value.lessonsIn(piano.id), it) }
+        assertTrue("${file.length()} bytes", file.length() in 20_000..1_500_000)
+        PdfRenderer(ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)).use { assertEquals(2, it.pageCount) }
+    }
+
+    @Test
     fun for_a_printer_all_sheets_lie_the_same_way() = runBlocking {
         notes.ready()
         val piano = notes.addNotebook("Piano", Cover.Navy)
@@ -116,7 +132,7 @@ class PdfFileTest {
         repeat(2) { maker.addPicture(CaptureTarget.NewLesson(piano.id, null), picture(), Moment(95_000, "Prelude $it")) }
         for (landscape in listOf(true, false)) {
             val file = File(root, "$landscape.pdf")
-            file.outputStream().use { PdfFile(notes, images, root) { painter }.write("Piano", notes.library.value.lessonsIn(piano.id), it, landscape) }
+            file.outputStream().use { pdfFile.write("Piano", notes.library.value.lessonsIn(piano.id), it, landscape) }
             PdfRenderer(ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)).use { pdf ->
                 assertEquals("contents and two pages", 3, pdf.pageCount)
                 repeat(3) { i -> pdf.openPage(i).use { assertEquals("sheet $i", landscape, it.width > it.height) } }

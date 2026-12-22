@@ -24,8 +24,11 @@ class Previews(
     private val folder: File,
     private val notes: NotesRepository,
     private val images: Images,
-    private val painter: () -> PagePainter,
+    makePainter: () -> PagePainter,
 ) {
+    // Its own, because the screens draw at the same time.
+    private val painter by lazy(makePainter)
+
     // Drawing pages is heavy. One at a time keeps scrolling smooth.
     private val worker = Dispatchers.Default.limitedParallelism(1)
     private val memory = object : LruCache<String, ImageBitmap>(24 shl 20) {
@@ -68,7 +71,7 @@ class Previews(
             Bitmap.Config.ARGB_8888,
         )
         val ink = notes.ink(lessonId, page.id)[PAGE_LAYER].orEmpty()
-        painter().drawPage(Canvas(bitmap), page, ink, scale) { pictures[it] }
+        painter.drawPage(Canvas(bitmap), page, ink, scale) { pictures[it] }
         return bitmap
     }
 

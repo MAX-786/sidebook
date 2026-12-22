@@ -203,15 +203,19 @@ class PagePainter(context: Context) {
         }
     }
 
-    /** A line at the foot of a printed page, on the right. Left out where something else is. */
-    fun drawFoot(canvas: android.graphics.Canvas, page: Page, words: String) {
-        val text = line(words, momentStyle, page.width / 2)
+    /** The name of the lesson and the number at the foot of a printed page, on the right. Left out where something else is. */
+    fun drawFoot(canvas: android.graphics.Canvas, page: Page, title: String, number: Int) {
+        // Measured first, because a long name is cut off and the number never.
+        val end = line("   $number", momentStyle, page.width / 2)
+        val name = line(title, momentStyle, page.width / 2 - end.size.width)
         val foot = PageGeometry.momentFrame(page)
-        val left = page.width - PageGeometry.MARGIN - text.size.width
-        val covered = page.elements.any { it.frame.right > left && it.frame.x < left + text.size.width && it.frame.bottom > foot.y }
-        if (covered) return
+        val right = page.width - PageGeometry.MARGIN
+        val left = right - end.size.width - name.size.width
+        if (page.elements.any { it.frame.right > left && it.frame.x < right && it.frame.bottom > foot.y }) return
+        val top = foot.y + (foot.height - name.size.height) / 2
         CanvasDrawScope().draw(Density(1f), LayoutDirection.Ltr, Canvas(canvas), Size(page.width, page.height)) {
-            drawText(text, topLeft = Offset(left, foot.y + (foot.height - text.size.height) / 2))
+            drawText(name, topLeft = Offset(left, top))
+            drawText(end, topLeft = Offset(right - end.size.width, top + name.firstBaseline - end.firstBaseline))
         }
     }
 
