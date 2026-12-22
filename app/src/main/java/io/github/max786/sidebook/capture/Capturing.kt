@@ -1,6 +1,10 @@
 package io.github.max786.sidebook.capture
 
 import android.app.KeyguardManager
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.graphics.Bitmap
 import android.media.projection.MediaProjection
 import android.os.Handler
@@ -105,9 +109,17 @@ internal class Capturing(private val service: CaptureService, private val graph:
     /** Where that clip goes. The next stretch may already have begun, with another lesson. */
     private var lastTarget: CaptureTarget? = null
 
+    /** Before Android 15, the sharing goes on while the device is locked. A clip must not. */
+    private val onLocked = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            endOfClip?.complete(Unit)
+        }
+    }
+
     init {
         // What was left when the app was closed in the middle of a clip.
         clips.deleteRecursively()
+        service.registerReceiver(onLocked, IntentFilter(Intent.ACTION_SCREEN_OFF))
         scope.launch {
             control.place.collect { place ->
                 // A clip would go on with this app in it, or with the wrong side of a divided screen.
@@ -664,6 +676,7 @@ internal class Capturing(private val service: CaptureService, private val graph:
     /** Removes everything at once. */
     fun close() {
         isClosing = true
+        service.unregisterReceiver(onLocked)
         endSharing()
         windows.close()
         scope.cancel()
