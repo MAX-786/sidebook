@@ -134,7 +134,10 @@ suspend fun AwaitPointerEventScope.write(
     try {
         while (true) {
             val event = awaitPointerEvent(PointerEventPass.Initial)
-            if (event.isCancelled) return null
+            if (event.isCancelled) {
+                // A screen that closes says the same at first, and ends all this right afterwards.
+                return withTimeoutOrNull(1) { awaitPointerEvent(PointerEventPass.Initial) }?.landingPen()
+            }
             val pen = event.landingPen()
             event.consume()
             if (!first.isPen) {

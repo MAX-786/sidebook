@@ -22,6 +22,7 @@ import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.motionEventSpy
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -68,8 +69,10 @@ class WritingTest {
                     .motionEventSpy { touch.see(it) }
                     .pointerInput(touch) {
                         awaitEachGesture {
-                            val first = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                            write(touch, first, sheet, InkTool.Pen, InkTool.Pen.brush(Color.RED, 3f)) { written += it }
+                            var next: PointerInputChange? = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                            while (next != null) {
+                                next = write(touch, next, sheet, InkTool.Pen, InkTool.Pen.brush(Color.RED, 3f)) { written += it }
+                            }
                         }
                     },
             )
