@@ -30,16 +30,18 @@ class CaptureService : Service() {
 
     /** Came while the last stretch was still finishing its clip, and begins after it. */
     private var waiting: Intent? = null
+    private var lastStart = 0
     private val notifications by lazy { getSystemService(NotificationManager::class.java) }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        lastStart = startId
         when (intent?.action) {
             BEGIN -> begin(intent)
             STOP -> graph.capture.stop()
         }
-        if (capturing == null) stopSelf()
+        if (capturing == null) stopSelf(startId)
         // Android gives the permission to see the screen for one time only, so a restart is of no use.
         return START_NOT_STICKY
     }
@@ -168,20 +170,27 @@ class CaptureService : Service() {
     }
 
     internal fun finish() {
-        capturing?.close()
-        capturing = null
+        close()
         val next = waiting
         waiting = null
         // Without a target, it was stopped again before it could begin.
         if (next != null && graph.capture.target.value != null) return begin(next)
+        // Another start is on its way. Android ends the app if that does not find the service here.
+        if (!stopSelfResult(lastStart)) return
         graph.capture.ended()
         stopForeground(STOP_FOREGROUND_REMOVE)
-        stopSelf()
+    }
+
+    private fun close() {
+        capturing?.close()
+        capturing = null
     }
 
     override fun onDestroy() {
-        waiting = null
-        if (capturing != null) finish()
+        if (capturing != null) {
+            close()
+            graph.capture.ended()
+        }
         super.onDestroy()
     }
 
