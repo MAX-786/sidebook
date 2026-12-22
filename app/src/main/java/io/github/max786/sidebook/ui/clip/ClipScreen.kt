@@ -29,6 +29,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -68,6 +69,7 @@ import io.github.max786.sidebook.ui.canvas.Viewport
 import io.github.max786.sidebook.ui.kit.ColorDot
 import io.github.max786.sidebook.ui.kit.Divider
 import io.github.max786.sidebook.ui.kit.Icons
+import io.github.max786.sidebook.ui.kit.KeepNoticesAbove
 import io.github.max786.sidebook.ui.kit.LocalNotices
 import io.github.max786.sidebook.ui.kit.MenuItem
 import io.github.max786.sidebook.ui.kit.Popover
@@ -195,6 +197,8 @@ fun ClipScreen(
         val stacked = compact && !short && width < 190.dp + 130.dp * density.fontScale
         val bottom = WindowInsets.navigationBarsIgnoringVisibility.asPaddingValues().calculateBottomPadding()
         val onPen: ((PenSettings) -> PenSettings) -> Unit = graph.settings::updatePen
+        var controls by remember { mutableIntStateOf(0) }
+        KeepNoticesAbove(with(density) { controls.toDp() } - bottom + if (compact) 60.dp else 0.dp)
         Column(Modifier.fillMaxSize()) {
             Row(
                 Modifier.fillMaxWidth().heightIn(min = if (flat) 56.dp else 64.dp).padding(horizontal = 10.dp),
@@ -242,6 +246,7 @@ fun ClipScreen(
             Column(
                 Modifier
                     .fillMaxWidth()
+                    .onSizeChanged { controls = it.height }
                     .background(colors.sheet, RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp))
                     .padding(start = 18.dp, end = 18.dp, top = if (flat) 12.dp else 6.dp, bottom = bottom + if (short) 8.dp else 16.dp),
             ) {

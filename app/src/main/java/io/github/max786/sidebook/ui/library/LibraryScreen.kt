@@ -50,6 +50,7 @@ import io.github.max786.sidebook.data.nextCover
 import io.github.max786.sidebook.graph
 import io.github.max786.sidebook.ink.PageGeometry
 import io.github.max786.sidebook.ui.kit.Icons
+import io.github.max786.sidebook.ui.kit.KeepNoticesAbove
 import io.github.max786.sidebook.ui.kit.LocalNotices
 import io.github.max786.sidebook.ui.kit.SbIconButton
 import io.github.max786.sidebook.ui.lesson.RenameDialog
@@ -310,6 +311,7 @@ fun LibraryScreen(
             }
         }
         if (chosen != null) {
+            KeepNoticesAbove(78.dp)
             ChoiceBar(
                 chosen,
                 onClose = { choice = null },

@@ -67,8 +67,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.withResumed
 import io.github.max786.sidebook.capture.Access
 import io.github.max786.sidebook.capture.VideoLinks
 import io.github.max786.sidebook.data.Clip
@@ -81,6 +83,7 @@ import io.github.max786.sidebook.ui.canvas.fit
 import io.github.max786.sidebook.ui.kit.ButtonKind
 import io.github.max786.sidebook.ui.kit.Fade
 import io.github.max786.sidebook.ui.kit.Icons
+import io.github.max786.sidebook.ui.kit.KeepNoticesAbove
 import io.github.max786.sidebook.ui.kit.LocalNotices
 import io.github.max786.sidebook.ui.kit.SbButton
 import io.github.max786.sidebook.ui.kit.SbDialog
@@ -95,6 +98,7 @@ import io.github.max786.sidebook.ui.theme.LocalReducedMotion
 import io.github.max786.sidebook.ui.theme.Theme
 import io.github.max786.sidebook.ui.theme.Type
 import io.github.max786.sidebook.ui.theme.color
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
@@ -128,6 +132,7 @@ fun LessonScreen(
     val model = viewModel { LessonModel(graph.notes, { graph.settings.value }, graph.scope, graph.painter::heightOf, source, openAt, write) }
 
     val notices = LocalNotices.current
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
     val scope = rememberCoroutineScope()
     val pages = model.pages(library)
     val lesson = model.lessonOf(model.currentPageId)
@@ -180,9 +185,19 @@ fun LessonScreen(
         val shown = settings.hintsSeen.count { it.startsWith(VIDEO_HINT) }
         if (onReturnToVideo == null || shown >= 3 || Access.canFindVideo(context) || !Access.hasVideoSwitch(context)) return@LaunchedEffect
         // First let the user see the page, and whatever else there is to say about it.
+        lifecycle.withResumed { }
         delay(4_000)
-        graph.settings.update { it.copy(hintsSeen = it.hintsSeen + "$VIDEO_HINT $shown") }
-        notices.show("Sidebook can add the time and the name of the video", "Allow", forMs = 12_000) { asksForVideo = true }
+        notices.awaitSilence()
+        val offer = lifecycle.withResumed {
+            graph.settings.update { it.copy(hintsSeen = it.hintsSeen + "$VIDEO_HINT $shown") }
+            notices.show("Sidebook can add the time and the name of the video", "Allow", forMs = 12_000) { asksForVideo = true }
+        }
+        try {
+            awaitCancellation()
+        } finally {
+            // Another screen could not do anything with the answer.
+            notices.takeBack(offer)
+        }
     }
     if (asksForVideo) AskForAccess(AccessSwitch.Video) { asksForVideo = false }
 
@@ -197,6 +212,7 @@ fun LessonScreen(
         val width = maxWidth
         val wide = maxWidth > maxHeight
         val toolsBelow = model.writing && width < ToolsInBar
+        KeepNoticesAbove((if (toolsBelow) 62.dp else 0.dp) + if (wide) 0.dp else 62.dp)
         val density = LocalDensity.current
         // The page stays where it is when the bar is hidden for a finger that draws.
         val bottomInset = WindowInsets.navigationBarsIgnoringVisibility.asPaddingValues().calculateBottomPadding()
@@ -254,7 +270,7 @@ fun LessonScreen(
         val openMoment: (PageRef) -> Unit = { ref ->
             val from = library.lesson(ref.lessonId)?.source
             if (!VideoLinks.open(context, from, ref.page.moment)) {
-                notices.show("There is no link to this video yet. In the video app, share it to Sidebook to add one.", forMs = 6_000)
+                notices.show("There is no link to this video yet. In the video app, share it to Sidebook to add one.")
             }
         }
         val actions = object : CanvasActions {
@@ -281,6 +297,8 @@ fun LessonScreen(
 
         LaunchedEffect(model.writing, settings.drawWithFinger) {
             if (model.writing && settings.drawWithFinger && FINGER_HINT !in settings.hintsSeen) {
+                // What a capture has to say comes first.
+                notices.awaitSilence()
                 notices.show("Draw with one finger. Two fingers move, zoom and turn pages.")
                 graph.settings.update { it.copy(hintsSeen = it.hintsSeen + FINGER_HINT) }
             }

@@ -7,6 +7,7 @@ import android.view.accessibility.AccessibilityManager
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import io.github.max786.sidebook.ui.kit.timeToRead
 import io.github.max786.sidebook.ui.overlay.Beside
 import io.github.max786.sidebook.ui.overlay.BesideTab
 import kotlinx.coroutines.CoroutineScope
@@ -45,11 +46,11 @@ internal class BesideWindow(private val windows: OverlayWindows, private val tab
     }
 
     private fun timeFor(content: Beside) = when (content) {
-        is Beside.Words -> timeToRead(content.text)
-        is Beside.Saved -> content.words?.let(::timeToRead) ?: SAVED_MS
+        is Beside.Words -> timeFor(content.text)
+        is Beside.Saved -> content.words?.let(::timeFor) ?: SAVED_MS
     }
 
-    private fun timeToRead(text: String) = max(SHORTEST_MS, NOTICED_MS + text.length * LETTER_MS)
+    private fun timeFor(words: String) = max(SHORTEST_MS, timeToRead(words))
 
     /** Who needs more time than others can say so in Android's settings. */
     private fun atLeast(forMs: Long, content: Beside): Long {
@@ -67,8 +68,6 @@ internal class BesideWindow(private val windows: OverlayWindows, private val tab
     private companion object {
         const val SAVED_MS = 3_500L
         const val SHORTEST_MS = 4_500L
-        const val NOTICED_MS = 2_500L
-        const val LETTER_MS = 45L
         const val LEAVE_MS = 140L
     }
 }

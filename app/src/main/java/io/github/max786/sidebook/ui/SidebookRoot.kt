@@ -16,8 +16,6 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -51,6 +49,7 @@ import io.github.max786.sidebook.export.Format
 import io.github.max786.sidebook.graph
 import io.github.max786.sidebook.ui.clip.ClipScreen
 import io.github.max786.sidebook.ui.kit.LocalNotices
+import io.github.max786.sidebook.ui.kit.Notice
 import io.github.max786.sidebook.ui.kit.NoticeHost
 import io.github.max786.sidebook.ui.lesson.LessonScreen
 import io.github.max786.sidebook.ui.lesson.PageRef
@@ -105,11 +104,15 @@ fun SidebookRoot(host: AppHost) {
     SidebookTheme(colors) {
         val notices = graph.notices
         // What can be undone belongs to the screens of this window.
-        DisposableEffect(notices) { onDispose { notices.current = null } }
+        DisposableEffect(notices) {
+            val window = Any()
+            notices.window = window
+            onDispose { if (notices.window === window && notices.current?.action != null) notices.current = null }
+        }
         CompositionLocalProvider(LocalNotices provides notices) {
             Box(Modifier.fillMaxSize().background(Theme.colors.desk)) {
                 Screens(host)
-                NoticeHost(notices, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().imePadding())
+                NoticeHost(notices, Modifier.align(Alignment.BottomCenter))
             }
             val saveFailed by graph.notes.saveFailed.collectAsStateWithLifecycle()
             val isBackingUp by graph.outbox.isBackingUp.collectAsStateWithLifecycle()
@@ -149,6 +152,7 @@ private fun Screens(host: AppHost) {
     /** Goes up with everything that is opened from outside. */
     var arrived by remember { mutableIntStateOf(0) }
     DisposableEffect(graph) {
+        var said: Notice? = null
         val receiver = { arrival: Arrival ->
             wentBack = false
             // A page that arrives is there to be written on, so no dialog may lie over it.
@@ -162,7 +166,9 @@ private fun Screens(host: AppHost) {
                 stack += LibraryDestination
                 stack += places
                 arrived++
-                (arrival as? Arrival.Places)?.words?.let { notices.show(it) }
+                // The words about the capture before can still wait for somebody to read them.
+                said?.let(notices::takeBack)
+                said = (arrival as? Arrival.Places)?.words?.let { notices.show(it) }
             }
         }
         graph.arrivals.receive(receiver)
@@ -193,7 +199,8 @@ private fun Screens(host: AppHost) {
     val saveBackup = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(Format.Sidebook.mime)) { uri ->
         // It can take minutes, and goes on when this window is closed or made anew.
         if (uri != null) graph.scope.launch {
-            notices.show(if (graph.outbox.backUp(uri)) "Backup saved" else "The backup could not be saved there")
+            if (graph.outbox.backUp(uri)) notices.show("Backup saved")
+            else notices.show("The backup could not be saved there", "OK", forMs = 60_000)
         }
     }
     // Messengers and file managers do not know this kind of file, so nothing can be filtered out.
