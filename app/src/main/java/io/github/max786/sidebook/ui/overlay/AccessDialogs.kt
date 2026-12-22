@@ -60,9 +60,11 @@ fun AccessDialog(switch: AccessSwitch, cameBackWithout: Boolean, onOpenSettings:
         val text: @Composable (String) -> Unit = { Text(it, style = Type.body, color = Theme.colors.inkSoft) }
         when {
             help -> text(
-                "Android blocks this switch for apps that were not installed from a store. Tap the grey switch once, so that Android says so. " +
-                    "Then open the app info, tap the three dots at the top (on some devices the entry is at the bottom of the page) " +
-                    "and choose \"Allow restricted settings\". After that, try again.",
+                "Android blocks this switch for apps that do not come from a store. To unlock it once:\n\n" +
+                    "1. Tap the grey switch, so that Android says it is restricted.\n" +
+                    "2. Open the app info, tap the three dots at the top and choose \"Allow restricted settings\". " +
+                    "On some devices it is at the bottom of that page.\n" +
+                    "3. Try again and turn on the switch.",
             )
             switch == AccessSwitch.Tab -> {
                 Canvas(Modifier.padding(bottom = 18.dp).width(230.dp).height(144.dp)) { drawVideo(tab = true, touched = false) }
