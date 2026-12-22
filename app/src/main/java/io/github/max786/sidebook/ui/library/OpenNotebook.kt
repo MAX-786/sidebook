@@ -1,6 +1,7 @@
 package io.github.max786.sidebook.ui.library
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -24,6 +25,7 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -38,6 +40,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -193,7 +196,7 @@ internal fun OpenNotebook(
                                 onSearch = { onQuery("") }, onDelete, actions, onChoice, onDialog,
                             )
                             Entry.HowTo -> HowItWorks()
-                            Entry.Shortcuts -> Shortcuts(notebook, lessons, actions, onDialog, Modifier.animateItem())
+                            Entry.Shortcuts -> Shortcuts(notebook, lessons, side.takeIf { tabsAbove }, actions, onDialog, Modifier.animateItem())
                             is Entry.Heading -> SectionHeading(
                                 entry.section,
                                 entry.lessons,
@@ -272,17 +275,35 @@ private fun NothingFound(query: String) {
 private fun Shortcuts(
     notebook: Notebook,
     lessons: List<Lesson>,
+    /** Set on a phone. There they are one row, which scrolls across this margin to the edges of the screen. */
+    margin: Dp?,
     actions: LibraryActions,
     onDialog: (LibraryDialog) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val last = remember(lessons) { lessons.filter { it.pages.isNotEmpty() }.maxByOrNull { it.usedAt }?.takeIf { lessons.size > 1 } }
     val flagged = remember(lessons) { lessons.sumOf { lesson -> lesson.pages.count { it.flagged } } }
-    FlowRow(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(9.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-        if (last != null) SbChip("Continue ${last.title}", { actions.onOpenLesson(last.id, null, false) }, Modifier.widthIn(max = 360.dp), icon = Icons.Forward)
+
+    @Composable
+    fun Chips(longest: Dp) {
+        if (last != null) SbChip("Continue ${last.title}", { actions.onOpenLesson(last.id, null, false) }, Modifier.widthIn(max = longest), icon = Icons.Forward)
         if (flagged > 0) SbChip("Practise ${countOf(flagged, "marked page")}", { actions.onPractice(notebook.id, null) }, icon = Icons.FlagOn)
         SbChip("New section", { onDialog(LibraryDialog.NewSection(notebook.id)) }, icon = Icons.Plus)
     }
+
+    val gap = Arrangement.spacedBy(9.dp)
+    if (margin == null) {
+        FlowRow(modifier.fillMaxWidth(), horizontalArrangement = gap, verticalArrangement = gap) { Chips(360.dp) }
+    } else {
+        Row(modifier.outTo(margin).horizontalScroll(rememberScrollState()).padding(horizontal = margin), horizontalArrangement = gap) { Chips(250.dp) }
+    }
+}
+
+/** Wider than its place, by [margin] on both sides. */
+private fun Modifier.outTo(margin: Dp) = layout { measurable, constraints ->
+    val extra = margin.roundToPx()
+    val content = measurable.measure(constraints.copy(minWidth = constraints.maxWidth + 2 * extra, maxWidth = constraints.maxWidth + 2 * extra))
+    layout(constraints.maxWidth, content.height) { content.place(-extra, 0) }
 }
 
 @Composable
@@ -335,7 +356,8 @@ private fun Header(
 
     @Composable
     fun Buttons() {
-        SbButton("New lesson", { onDialog(LibraryDialog.NewLesson(notebook.id, section?.id)) }, kind = ButtonKind.Quiet, icon = Icons.Plus)
+        // Without its icon, both buttons fit beside each other on a small phone.
+        SbButton("New lesson", { onDialog(LibraryDialog.NewLesson(notebook.id, section?.id)) }, kind = ButtonKind.Quiet, icon = Icons.Plus.takeUnless { tabsAbove })
         if (capturing) {
             SbButton("Stop capturing", actions.onStopCapture, kind = ButtonKind.Quiet, icon = Icons.Stop)
         } else {
