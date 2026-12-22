@@ -89,7 +89,6 @@ import io.github.max786.sidebook.ui.kit.SbButton
 import io.github.max786.sidebook.ui.kit.SbDialog
 import io.github.max786.sidebook.ui.kit.SbTextField
 import io.github.max786.sidebook.ui.kit.drawnToTheEdge
-import io.github.max786.sidebook.ui.kit.ignoreHandWhilePenWrites
 import io.github.max786.sidebook.ui.kit.staysOn
 import io.github.max786.sidebook.ui.kit.steadyInsets
 import io.github.max786.sidebook.ui.overlay.AccessSwitch
@@ -209,7 +208,6 @@ fun LessonScreen(
             .fillMaxSize()
             .background(colors.desk)
             .staysOn()
-            .ignoreHandWhilePenWrites()
             .windowInsetsPadding(steadyInsets().only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top)),
     ) {
         val width = maxWidth

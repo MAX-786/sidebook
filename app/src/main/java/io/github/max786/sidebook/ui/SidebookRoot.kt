@@ -53,6 +53,7 @@ import io.github.max786.sidebook.ui.clip.ClipScreen
 import io.github.max786.sidebook.ui.kit.LocalNotices
 import io.github.max786.sidebook.ui.kit.Notice
 import io.github.max786.sidebook.ui.kit.NoticeHost
+import io.github.max786.sidebook.ui.kit.ignoreHandWhilePenWrites
 import io.github.max786.sidebook.ui.lesson.LessonScreen
 import io.github.max786.sidebook.ui.lesson.PageRef
 import io.github.max786.sidebook.ui.lesson.PageSource
@@ -112,7 +113,8 @@ fun SidebookRoot(host: AppHost) {
             onDispose { if (notices.window === window && notices.current?.action != null) notices.current = null }
         }
         CompositionLocalProvider(LocalNotices provides notices) {
-            Box(Modifier.fillMaxSize().background(Theme.colors.desk)) {
+            // Here, and not in the screens, because messages have buttons, too.
+            Box(Modifier.fillMaxSize().background(Theme.colors.desk).ignoreHandWhilePenWrites()) {
                 Screens(host)
                 NoticeHost(notices, Modifier.align(Alignment.BottomCenter))
             }
