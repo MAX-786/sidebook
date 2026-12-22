@@ -74,8 +74,11 @@ fun CapturePanel(
 ) {
     val colors = Theme.colors
     val reducedMotion = LocalReducedMotion.current
+    val density = LocalDensity.current
     // A phone on its side, the way videos are watched, has no room for a list of everything.
-    val isLow = with(LocalDensity.current) { safeArea.height.toDp() } < 450.dp
+    val isLow = with(density) { safeArea.height.toDp() } < 450.dp
+    // Large letters need more room, up to all there is.
+    val width = 284.dp * density.fontScale.coerceIn(1f, 1.5f)
     val appear = remember { Animatable(0f) }
     LaunchedEffect(Unit) { appear.animateTo(1f, tween(170, easing = EaseOutStrong)) }
     Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { onClose() } }) {
@@ -97,7 +100,7 @@ fun CapturePanel(
                     }
                     transformOrigin = TransformOrigin(if (onRight) 1f else 0f, 0.5f)
                 }
-                .width(284.dp)
+                .width(width)
                 .background(colors.sheet, RoundedCornerShape(22.dp))
                 .border(1.dp, colors.line, RoundedCornerShape(22.dp))
                 // Touches between the rows must not close the panel.
