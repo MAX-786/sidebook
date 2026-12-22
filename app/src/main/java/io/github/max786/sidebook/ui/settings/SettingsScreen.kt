@@ -118,7 +118,9 @@ fun SettingsScreen(onBack: () -> Unit, onLicences: () -> Unit, onDeleted: () -> 
                         { if (it == AfterCapture.OpenPage) "Open the page to write" else "Keep watching" },
                     )
                 }
-                Choice("Where the picture goes") { LayoutPicker(settings.layout) { layout -> set { it.copy(layout = layout) } } }
+                Choice("Where the picture goes", "With room below it, pages are upright, and on a tablet two of them lie side by side.") {
+                    LayoutPicker(settings.layout) { layout -> set { it.copy(layout = layout) } }
+                }
                 Choice("Paper") { PaperPicker(settings.paper, { paper -> set { it.copy(paper = paper) } }) }
                 SwitchRow(
                     "Pause the video while I write", settings.pauseVideo, { on -> set { it.copy(pauseVideo = on) } },
@@ -194,9 +196,12 @@ private fun Section(title: String, content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun Choice(title: String, content: @Composable () -> Unit) {
+private fun Choice(title: String, detail: String? = null, content: @Composable () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
-        Text(title, style = Type.label)
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(title, style = Type.label)
+            if (detail != null) Text(detail, style = Type.bodySoft, color = Theme.colors.inkSoft)
+        }
         content()
     }
 }
