@@ -9,6 +9,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -28,15 +29,22 @@ import androidx.media3.extractor.ExtractorsFactory
 import androidx.media3.extractor.mp4.Mp4Extractor
 import androidx.media3.extractor.text.SubtitleParser
 import io.github.max786.sidebook.data.Loop
+import kotlinx.coroutines.flow.collectLatest
 import java.io.File
 
 /** Plays one clip: at any speed without changing its pitch, frame by frame, or one part of it again and again. */
 @Stable
 @OptIn(UnstableApi::class)
-class ClipPlayer(context: Context, file: File, val durationMs: Long) {
+class ClipPlayer(context: Context, file: File, private val durationMs: Long, hasSound: Boolean) {
     var positionMs by mutableLongStateOf(0L)
         private set
+
+    /** The picture moves at this moment. */
     var isPlaying by mutableStateOf(false)
+        private set
+
+    /** It was told to play. Stays true while the player looks for a place, at every turn of a loop for example. */
+    var wantsToPlay by mutableStateOf(false)
         private set
 
     /** Until then the still picture of the clip is shown. */
@@ -67,7 +75,8 @@ class ClipPlayer(context: Context, file: File, val durationMs: Long) {
             .setHandleAudioBecomingNoisy(true)
             .setAudioAttributes(
                 AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(),
-                true,
+                // Other apps only fall silent for a clip that can be heard.
+                hasSound,
             )
             .setSeekParameters(SeekParameters.EXACT)
             .build()
@@ -76,6 +85,8 @@ class ClipPlayer(context: Context, file: File, val durationMs: Long) {
                 isPlaying = playing
                 if (!playing) positionMs = clamp(player.currentPosition)
             }
+
+            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) = updateWish()
 
             override fun onRenderedFirstFrame() {
                 hasPicture = true
@@ -93,16 +104,23 @@ class ClipPlayer(context: Context, file: File, val durationMs: Long) {
                 } else if (state == Player.STATE_ENDED) {
                     player.pause()
                 }
+                updateWish()
             }
         })
         player.setMediaItem(MediaItem.fromUri(Uri.fromFile(file)))
         player.prepare()
     }
 
+    private fun updateWish() {
+        val state = player.playbackState
+        wantsToPlay = player.playWhenReady && (state == Player.STATE_BUFFERING || state == Player.STATE_READY)
+    }
+
     /** Runs while the clip is on the screen, and keeps [positionMs] and the loop up to date. */
-    suspend fun follow() {
-        while (true) {
+    suspend fun follow() = snapshotFlow { isPlaying }.collectLatest { plays ->
+        while (plays) {
             withFrameNanos { }
+            // It may have been stopped, and moved, since the last frame.
             if (!isPlaying) continue
             val position = clamp(player.currentPosition)
             val part = loop
@@ -115,6 +133,7 @@ class ClipPlayer(context: Context, file: File, val durationMs: Long) {
     fun hide(surface: Surface) = player.clearVideoSurface(surface)
 
     fun play() {
+        recover()
         val part = loop
         when {
             part != null && positionMs !in part.startMs until part.endMs -> seekTo(part.startMs)
@@ -125,9 +144,17 @@ class ClipPlayer(context: Context, file: File, val durationMs: Long) {
 
     fun pause() = player.pause()
 
-    fun toggle() = if (player.playWhenReady && !atEnd()) pause() else play()
+    fun toggle() = if (wantsToPlay) pause() else play()
 
-    private fun atEnd() = player.playbackState == Player.STATE_ENDED
+    /**
+     * After an error the player has to be made ready again. Often nothing is wrong with the clip: Android takes the
+     * decoder away when another app needs it.
+     */
+    fun recover() {
+        if (player.playerError == null) return
+        failed = false
+        player.prepare()
+    }
 
     fun seekTo(position: Long) {
         val target = clamp(position)
@@ -137,13 +164,17 @@ class ClipPlayer(context: Context, file: File, val durationMs: Long) {
 
     /** While a finger moves along the pictures of the clip, only the newest place matters. */
     fun scrub(active: Boolean) {
-        if (active) player.pause()
+        if (active) {
+            player.pause()
+            recover()
+        }
         player.isScrubbingModeEnabled = active
     }
 
     /** One frame forward or back. */
     fun step(frames: Int) {
         player.pause()
+        recover()
         seekTo(positionMs + frames * FRAME_MS)
     }
 

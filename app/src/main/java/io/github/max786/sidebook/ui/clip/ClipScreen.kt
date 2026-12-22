@@ -116,7 +116,7 @@ fun ClipScreen(
     val file = remember(clip.file) { graph.notes.mediaFile(lessonId, clip.file) }
     val poster = rememberImage(graph.notes.mediaFile(lessonId, clip.poster))
     val player = remember(file) {
-        ClipPlayer(context, file, clip.durationMs).apply {
+        ClipPlayer(context, file, clip.durationMs, clip.hasSound).apply {
             setSpeed(clip.speed)
             repeat(clip.loop)
             play()
@@ -124,6 +124,7 @@ fun ClipScreen(
     }
     DisposableEffect(player) { onDispose { player.release() } }
     LaunchedEffect(player) { player.follow() }
+    LifecycleEventEffect(Lifecycle.Event.ON_START) { player.recover() }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
         player.pause()
         model.finishText()
@@ -287,7 +288,8 @@ private fun FlatControls(model: ClipModel, clip: Clip, player: ClipPlayer, file:
 
 @Composable
 private fun PlayButton(player: ClipPlayer) {
-    SbIconButton(if (player.isPlaying) Icons.Pause else Icons.Play, if (player.isPlaying) "Pause" else "Play", player::toggle, size = 52.dp, iconSize = 30.dp)
+    val plays = player.wantsToPlay
+    SbIconButton(if (plays) Icons.Pause else Icons.Play, if (plays) "Pause" else "Play", player::toggle, size = 52.dp, iconSize = 30.dp)
 }
 
 @Composable
