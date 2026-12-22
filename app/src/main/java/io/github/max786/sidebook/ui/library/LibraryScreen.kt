@@ -18,12 +18,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -98,18 +100,31 @@ fun LibraryScreen(capturing: Boolean, actions: LibraryActions) {
     var menuOf by remember { mutableStateOf<String?>(null) }
     /** The section to scroll to. */
     var goTo by remember { mutableStateOf<String?>(null) }
+    /** Where every notebook was left, to come back there. */
+    val places = rememberSaveable(saver = placesSaver) { HashMap() }
+    /** Every search begins at the top. */
+    val results = rememberSaveable(query == null, saver = LazyGridState.Saver) { LazyGridState() }
+    val grid = if (query == null) places.getOrPut(notebook.id) { LazyGridState() } else results
     val notices = LocalNotices.current
     BackHandler(enabled = query != null) { query = null }
     BackHandler(enabled = choice != null) { choice = null }
 
     fun open(id: String) {
         query = null
+        goTo = null
         if (id != notebook.id) choice = null
         graph.settings.update { it.copy(lastNotebookId = id) }
     }
 
+    fun file(ids: List<String>, notebookId: String, sectionId: String?, before: String?): () -> Unit {
+        // By itself the list would follow the lesson at its top to the new place.
+        val top = grid.layoutInfo.visibleItemsInfo.firstOrNull { it.index == grid.firstVisibleItemIndex }?.key
+        if (ids.any { it == top }) grid.requestScrollToItem(grid.firstVisibleItemIndex, grid.firstVisibleItemScrollOffset)
+        return notes.fileLessons(ids, notebookId, sectionId, before)
+    }
+
     fun move(ids: List<String>, notebookId: String, sectionId: String?, before: String? = null) {
-        val undo = notes.fileLessons(ids, notebookId, sectionId, before)
+        val undo = file(ids, notebookId, sectionId, before)
         choice = null
         val target = notes.notebook(notebookId) ?: return
         val name = target.section(sectionId)?.name ?: target.name
@@ -127,7 +142,7 @@ fun LibraryScreen(capturing: Boolean, actions: LibraryActions) {
                 else group.lessons.dropWhile { it.id != lesson.id }.drop(1).firstOrNull { it.id !in ids }
                 val moves = ids.mapNotNull(library::lesson)
                 val stays = moves.all { it in group.lessons }
-                if (stays) notes.fileLessons(ids, lesson.notebookId, group.section?.id, before?.id)
+                if (stays) file(ids, lesson.notebookId, group.section?.id, before?.id)
                 else move(ids, lesson.notebookId, group.section?.id, before?.id)
             }
         }
@@ -195,7 +210,7 @@ fun LibraryScreen(capturing: Boolean, actions: LibraryActions) {
 
         @Composable
         fun Pages() = OpenNotebook(
-            library, notebook, side, !sideBySide, query, { query = it }, capturing, drag, choice, { choice = it }, menuOf, { menuOf = it },
+            library, notebook, grid, side, !sideBySide, query, { query = it }, capturing, drag, choice, { choice = it }, menuOf, { menuOf = it },
             goTo, { goTo = null }, actions, lessonActions, sectionActions, { dialog = it },
         )
         if (sideBySide) {
@@ -363,6 +378,14 @@ private fun LibraryDialogs(
 
 private fun Library.inBookOrder(ids: Set<String>): List<String> =
     notebooks.flatMap { lessonsIn(it.id) }.map { it.id }.filter(ids::contains)
+
+/** One list for each notebook, saved as its id and the item and pixel at the top. */
+internal val placesSaver = listSaver<HashMap<String, LazyGridState>, Any>(
+    save = { places -> places.flatMap { (id, grid) -> listOf(id, grid.firstVisibleItemIndex, grid.firstVisibleItemScrollOffset) } },
+    restore = { saved ->
+        saved.chunked(3).associateTo(HashMap()) { (id, index, offset) -> id as String to LazyGridState(index as Int, offset as Int) }
+    },
+)
 
 /** After "Unit 1" and "Unit 2" comes "Unit 3". Without a number to go on, it is left to the user. */
 internal fun nextName(names: List<String>): String {

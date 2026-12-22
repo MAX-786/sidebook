@@ -1,9 +1,12 @@
 package io.github.max786.sidebook.ui
 
+import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.runtime.saveable.SaverScope
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import io.github.max786.sidebook.ui.library.Drop
 import io.github.max786.sidebook.ui.library.LessonDrag
+import io.github.max786.sidebook.ui.library.placesSaver
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -61,6 +64,19 @@ class LibraryTest {
         }
         drag.moveTo(Offset(100f, 330f))
         assertEquals("beside the bar", next, drag.target)
+    }
+
+    @Test
+    fun `every notebook is found again where it was left`() {
+        val places = hashMapOf("piano" to LazyGridState(12, 40), "chess" to LazyGridState())
+        val anything = object : SaverScope {
+            override fun canBeSaved(value: Any) = true
+        }
+        val saved = with(placesSaver) { anything.save(places) }!!
+        val restored = placesSaver.restore(saved)!!
+        fun shown(grids: Map<String, LazyGridState>) =
+            grids.mapValues { (_, grid) -> grid.firstVisibleItemIndex to grid.firstVisibleItemScrollOffset }
+        assertEquals(mapOf("piano" to (12 to 40), "chess" to (0 to 0)), shown(restored))
     }
 
     private companion object {

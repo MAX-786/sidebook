@@ -17,9 +17,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -65,6 +65,7 @@ import io.github.max786.sidebook.ui.kit.SbTextField
 import io.github.max786.sidebook.ui.kit.countOf
 import io.github.max786.sidebook.ui.theme.Theme
 import io.github.max786.sidebook.ui.theme.Type
+import kotlinx.coroutines.isActive
 
 /** What the open notebook shows, from top to bottom. */
 private sealed interface Entry {
@@ -103,6 +104,7 @@ private sealed interface Entry {
 internal fun OpenNotebook(
     library: Library,
     notebook: Notebook,
+    grid: LazyGridState,
     side: Dp,
     /** The notebooks are tabs in a row above this one, not a column beside it. */
     tabsAbove: Boolean,
@@ -151,9 +153,8 @@ internal fun OpenNotebook(
         SideEffect { drag.stacked = columns == 1 }
         val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + if (choice == null) 40.dp else 110.dp
         val padding = PaddingValues(start = side, end = side, top = if (roomy) 26.dp else 18.dp, bottom = bottom)
-        // Every notebook keeps its own place.
-        key(notebook.id, query != null) {
-            val grid = rememberLazyGridState()
+        // A list of its own for each, so nothing moves from one notebook over to the next.
+        key(grid) {
             LazyVerticalGrid(
                 columns = GridCells.Fixed(columns),
                 state = grid,
@@ -221,9 +222,11 @@ internal fun OpenNotebook(
                     // The list is about to change, and this runs again.
                     index < 0 -> return@LaunchedEffect
                     section?.folded == true -> sectionActions.onFold(section)
-                    else -> {
+                    else -> try {
                         grid.animateScrollToItem(index)
-                        onGone()
+                    } finally {
+                        // A finger that stops the list has the last word. When only the list has changed, this starts again.
+                        if (isActive) onGone()
                     }
                 }
             }
