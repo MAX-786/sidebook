@@ -46,8 +46,9 @@ object Access {
         false
     }
 
+    // Android can still know the permission from the other build.
     fun canFindVideo(context: Context): Boolean =
-        context.getSystemService(NotificationManager::class.java).isNotificationListenerAccessGranted(watcher(context))
+        hasVideoSwitch(context) && context.getSystemService(NotificationManager::class.java).isNotificationListenerAccessGranted(watcher(context))
 
     fun videoSettings(context: Context): Intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
         Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS)
