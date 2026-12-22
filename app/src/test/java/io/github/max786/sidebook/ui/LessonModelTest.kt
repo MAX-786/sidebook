@@ -64,6 +64,8 @@ class LessonModelTest {
 
     private fun page(id: String): Page = notes.library.value.lessons.flatMap { it.pages }.first { it.id == id }
 
+    private fun pagesOf(lesson: Lesson): List<String> = notes.lesson(lesson.id)!!.pages.map { it.id }
+
     private fun textsOn(id: String): List<String> = page(id).elements.filterIsInstance<TextBox>().map { it.text }
 
     private fun clipOn(id: String): Clip = page(id).elements.filterIsInstance<Clip>().single()
@@ -309,15 +311,86 @@ class LessonModelTest {
         model.setPaper("a", Paper.Grid)
         model.show("b")
         model.turnPage("b")
-        val back = model.deletePage("b")!!
+        val gone = page("b")
+        // Not from here. A file that was opened can do this.
+        notes.deletePage(lesson.id, "b")
         assertTrue(model.canUndo)
         model.undo()
         assertEquals(Paper.Plain, page("a").paper)
         assertFalse("nothing is left that could be seen", model.canUndo)
-        back()
+        notes.restorePage(lesson.id, gone, 1)
         assertTrue(model.canUndo)
         model.undo()
         assertEquals(Page.A4_LONG, page("b").width)
+    }
+
+    @Test
+    fun `undo takes away a page that was added`() {
+        val lesson = lessonWith(Page("a", paper = Paper.Plain), Page("b"))
+        val model = open(lesson)
+        model.setPaper("a", Paper.Grid)
+        val added = model.addPage(after = "a")!!
+        model.write(added, Offset(100f, 100f), "Chords")
+        model.undo()
+        assertEquals(emptyList<String>(), textsOn(added))
+        model.undo()
+        assertEquals(listOf("a", "b"), pagesOf(lesson))
+        assertEquals("the page that was open before", "a", model.currentPageId)
+        assertEquals("what was done earlier stays", Paper.Grid, page("a").paper)
+        assertEquals("an empty page is not kept", emptyList<Any>(), notes.lesson(lesson.id)!!.removed)
+        model.redo()
+        assertEquals(listOf("a", added, "b"), pagesOf(lesson))
+        assertEquals(added, model.currentPageId)
+        model.redo()
+        assertEquals(listOf("Chords"), textsOn(added))
+        repeat(3) { model.undo() }
+        assertEquals(Paper.Plain, page("a").paper)
+        assertFalse(model.canUndo)
+    }
+
+    @Test
+    fun `undo takes away the copy of a page, not the page`() = runBlocking {
+        val lesson = lessonWith(Page("a"), Page("b"))
+        val model = open(lesson)
+        model.write("a", Offset(100f, 100f), "Chords")
+        model.loadInk(model.placed("a").ref)
+        model.duplicatePage("a")
+        assertEquals(3, pagesOf(lesson).size)
+        val copy = model.currentPageId!!
+        assertEquals(listOf("Chords"), textsOn(copy))
+        model.undo()
+        assertEquals(listOf("a", "b"), pagesOf(lesson))
+        assertEquals("a", model.currentPageId)
+        model.redo()
+        assertEquals(listOf("a", copy, "b"), pagesOf(lesson))
+        assertEquals(listOf("Chords"), textsOn(copy))
+    }
+
+    @Test
+    fun `undo brings back a page that was deleted, once`() {
+        val lesson = lessonWith(Page("a"), Page("b"), Page("c"))
+        val model = open(lesson)
+        model.write("b", Offset(100f, 100f), "Chords")
+        val back = model.deletePage("b")!!
+        assertEquals(listOf("a", "c"), pagesOf(lesson))
+        model.undo()
+        assertEquals(listOf("a", "b", "c"), pagesOf(lesson))
+        assertEquals("b", model.currentPageId)
+        assertEquals(listOf("Chords"), textsOn("b"))
+        // The message about the deletion may still be there.
+        back()
+        assertEquals(listOf("a", "b", "c"), pagesOf(lesson))
+        model.redo()
+        assertEquals(listOf("a", "c"), pagesOf(lesson))
+        model.write("c", Offset(100f, 100f), "Slowly")
+        back()
+        assertEquals(listOf("a", "b", "c"), pagesOf(lesson))
+        assertEquals("what came later stays", listOf("Slowly"), textsOn("c"))
+        model.undo()
+        assertEquals(emptyList<String>(), textsOn("c"))
+        model.undo()
+        assertEquals("then what came before", emptyList<String>(), textsOn("b"))
+        assertFalse(model.canUndo)
     }
 
     @Test

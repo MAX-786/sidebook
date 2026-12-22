@@ -90,8 +90,8 @@ class LessonModel(
     startWriting: Boolean,
 ) : ViewModel() {
     private val ink = HashMap<String, MutableState<List<InkStroke>?>>()
-    private val undone = mutableStateListOf<Edit>()
-    private val done = mutableStateListOf<Edit>()
+    private val undone = mutableStateListOf<Step>()
+    private val done = mutableStateListOf<Step>()
     private var gestureStart: Pair<String, Content>? = null
 
     /** What the page held when typing began. */
@@ -130,8 +130,8 @@ class LessonModel(
     var jumps by mutableIntStateOf(0)
         private set
 
-    val canUndo: Boolean get() = done.any { find(it.pageId) != null }
-    val canRedo: Boolean get() = undone.any { find(it.pageId) != null }
+    val canUndo: Boolean get() = done.any(::canTakeBack)
+    val canRedo: Boolean get() = undone.any(::canRepeat)
 
     // What is open
 
@@ -545,6 +545,7 @@ class LessonModel(
         } else {
             notes.addPage(lesson.id, page, if (before) lesson.pages.getOrNull(index - 1)?.id else after)
         }
+        remember(PageStep(lesson.id, page, isDeletion = false, openBefore = currentPageId))
         show(page.id)
         return page.id
     }
@@ -568,6 +569,7 @@ class LessonModel(
             inkState(copy.id).value = strokes
             notes.addPage(ref.lessonId, copy, pageId)
             notes.saveInk(ref.lessonId, copy.id, mapOf(PAGE_LAYER to strokes))
+            remember(PageStep(ref.lessonId, copy, isDeletion = false, openBefore = pageId))
             show(copy.id)
         }
     }
@@ -576,19 +578,30 @@ class LessonModel(
     fun deletePage(pageId: String): (() -> Unit)? {
         // First of all, so that the text comes back with the page.
         finishText()
-        val lesson = lessonOf(pageId) ?: return null
-        val index = lesson.pages.indexOfFirst { it.id == pageId }
-        if (index < 0) return null
-        val page = lesson.pages[index]
-        val next = lesson.pages.getOrNull(index + 1) ?: lesson.pages.getOrNull(index - 1)
+        val ref = find(pageId) ?: return null
+        val step = PageStep(ref.lessonId, ref.page, isDeletion = true)
+        remember(step)
+        takeOut(step)
+        // Undo may have brought it back already.
+        return { if (done.remove(step)) putBack(step) }
+    }
+
+    private fun takeOut(step: PageStep) {
+        val pages = notes.lesson(step.lessonId)?.pages ?: return
+        val index = pages.indexOfFirst { it.id == step.page.id }
+        val page = pages.getOrNull(index) ?: return
+        step.page = page
+        step.index = index
+        val next = pages.firstOrNull { it.id == step.openBefore } ?: pages.getOrNull(index + 1) ?: pages.getOrNull(index - 1)
         selection = null
         if (next != null) show(next.id) else currentPageId = null
         // An empty page is not worth keeping.
-        notes.deletePage(lesson.id, pageId, keep = page.elements.isNotEmpty() || inkOf(pageId)?.isEmpty() != true)
-        return {
-            notes.restorePage(lesson.id, page, index)
-            show(pageId)
-        }
+        notes.deletePage(step.lessonId, page.id, keep = page.elements.isNotEmpty() || inkOf(page.id)?.isEmpty() != true)
+    }
+
+    private fun putBack(step: PageStep) {
+        notes.restorePage(step.lessonId, step.page, step.index)
+        show(step.page.id)
     }
 
     fun movePage(pageId: String, toIndex: Int) {
@@ -645,21 +658,41 @@ class LessonModel(
     fun undo() {
         // What was typed stays until this is asked for once more.
         if (editing != null) return finishText()
-        val edit = done.takeLastStep() ?: return
-        undone += edit
-        restore(edit.pageId, edit.before)
+        val step = done.takeLast(::canTakeBack) ?: return
+        undone += step
+        when (step) {
+            is Edit -> restore(step.pageId, step.before)
+            is PageStep -> if (step.isDeletion) putBack(step) else takeOut(step)
+        }
     }
 
     fun redo() {
         finishText()
-        val edit = undone.takeLastStep() ?: return
-        done += edit
-        restore(edit.pageId, edit.after)
+        val step = undone.takeLast(::canRepeat) ?: return
+        done += step
+        when (step) {
+            is Edit -> restore(step.pageId, step.after)
+            is PageStep -> if (step.isDeletion) takeOut(step) else putBack(step)
+        }
     }
 
-    /** Steps on a page that was deleted stay where they are. The page may come back. */
-    private fun MutableList<Edit>.takeLastStep(): Edit? {
-        val index = indexOfLast { find(it.pageId) != null }
+    // A page can also come and go another way, for example with a file that is opened. Steps that make no sense
+    // without it stay where they are.
+
+    private fun canTakeBack(step: Step): Boolean = when (step) {
+        is Edit -> find(step.pageId) != null
+        is PageStep -> isThere(step) != step.isDeletion
+    }
+
+    private fun canRepeat(step: Step): Boolean = when (step) {
+        is Edit -> find(step.pageId) != null
+        is PageStep -> isThere(step) == step.isDeletion
+    }
+
+    private fun isThere(step: PageStep): Boolean = find(step.page.id) != null
+
+    private fun MutableList<Step>.takeLast(isPossible: (Step) -> Boolean): Step? {
+        val index = indexOfLast(isPossible)
         return if (index < 0) null else removeAt(index)
     }
 
@@ -695,9 +728,9 @@ class LessonModel(
         }
     }
 
-    private fun remember(edit: Edit) {
+    private fun remember(step: Step) {
         undone.clear()
-        done += edit
+        done += step
         if (done.size > MAX_HISTORY) done.removeAt(0)
     }
 
@@ -720,7 +753,19 @@ class LessonModel(
         val ink: List<InkStroke>?,
     )
 
-    private class Edit(val pageId: String, val before: Content, val after: Content)
+    private sealed interface Step
+
+    private class Edit(val pageId: String, val before: Content, val after: Content) : Step
+
+    /** A page that was added, or deleted. [page] and [index] are what it was like when it was taken out last. */
+    private class PageStep(
+        val lessonId: String,
+        var page: Page,
+        val isDeletion: Boolean,
+        /** The page to go back to when this one is taken out. */
+        val openBefore: String? = null,
+        var index: Int = 0,
+    ) : Step
 
     private companion object {
         const val MAX_HISTORY = 100
