@@ -27,8 +27,8 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import io.github.max786.sidebook.capture.EdgeTab
 import io.github.max786.sidebook.capture.TabLook
 import io.github.max786.sidebook.data.formatTime
@@ -96,9 +96,11 @@ internal fun tabShape(onRight: Boolean): Shape =
 @Composable
 private fun Running(look: TabLook.Recording) {
     val elapsed by elapsedMs(look)
+    // The tab is as narrow as ever when the letters of the device are large.
+    val style = with(LocalDensity.current) { Type.number.copy(fontSize = 11.5.dp.toSp(), lineHeight = 14.dp.toSp()) }
     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Icon(Icons.Stop, null, tint = Color.White.copy(alpha = if (look.endedAtMs == null) 1f else 0.4f), modifier = Modifier.size(20.dp))
-        Text(formatTime(elapsed), style = Type.number.copy(fontSize = 11.5.sp, lineHeight = 14.sp), color = Color.White, maxLines = 1)
+        Text(formatTime(elapsed), style = style, color = Color.White, maxLines = 1)
     }
 }
 
