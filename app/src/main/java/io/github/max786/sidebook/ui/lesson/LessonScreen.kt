@@ -123,8 +123,11 @@ fun LessonScreen(
     val library by graph.notes.library.collectAsStateWithLifecycle()
     val settings by graph.settings.state.collectAsStateWithLifecycle()
     val colors = Theme.colors
-    if (!library.loaded) {
+    val isGone = library.loaded && source is PageSource.OfLesson && library.lesson(source.lessonId) == null
+    if (!library.loaded || isGone) {
         Box(Modifier.fillMaxSize().background(colors.desk))
+        // An old notification can lead to a lesson that was deleted in the meantime.
+        if (isGone) LaunchedEffect(Unit) { onBack() }
         return
     }
     // Android may end the app while it is in the background. Then it opens at the same page again.
