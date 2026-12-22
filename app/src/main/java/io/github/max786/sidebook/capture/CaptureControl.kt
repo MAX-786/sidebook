@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.pm.PackageManager
 import io.github.max786.sidebook.data.SettingsStore
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -75,7 +76,10 @@ class CaptureControl(private val settings: SettingsStore) {
         val answer = CompletableDeferred<Boolean>()
         soundAnswer = answer
         context.startActivity(CaptureActivity.askForSound(context))
-        return answer.await()
+        val isGranted = answer.await()
+        // The question took the player out of its full screen. It needs a moment to get back.
+        delay(700)
+        return isGranted
     }
 
     internal fun answerSound(granted: Boolean) {

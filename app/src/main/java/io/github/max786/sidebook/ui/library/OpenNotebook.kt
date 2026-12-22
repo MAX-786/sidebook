@@ -380,17 +380,17 @@ internal fun ChoiceBar(
         SbIconButton(Icons.Close, "Stop choosing", onClose)
         Text(
             when {
-                choice.into != null && count == 0 -> "Choose lessons for ${choice.into.name}"
+                choice.into != null -> "Choose lessons for ${choice.into.name}"
                 count == 0 -> "Choose lessons"
                 else -> "$count chosen"
             },
             style = Type.label,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f, fill = false).padding(start = 4.dp, end = 18.dp),
+            modifier = Modifier.weight(1f, fill = false).padding(start = 4.dp, end = 18.dp).widthIn(min = 106.dp),
         )
         if (choice.into != null) {
-            SbButton("Bring here", { onBring(choice.into) }, enabled = count > 0)
+            SbButton(if (count == 0) "Bring here" else "Bring $count here", { onBring(choice.into) }, enabled = count > 0)
         } else {
             SbIconButton(Icons.Share, "Share, print or save", onShare, enabled = count > 0)
             SbIconButton(Icons.Trash, "Delete", onDelete, enabled = count > 0)

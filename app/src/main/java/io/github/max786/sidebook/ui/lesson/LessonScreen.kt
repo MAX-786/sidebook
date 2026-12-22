@@ -274,7 +274,7 @@ fun LessonScreen(
                 if (undo != null) notices.show("Page deleted", "Undo", onAction = undo)
             },
             onOverview = { overview = true },
-            onOpenVideo = if (current != null && lesson?.source != null) ({ openMoment(current) }) else null,
+            onOpenVideo = if (current != null && lesson?.source?.isKnown == true) ({ openMoment(current) }) else null,
             onCapture = if (practising || width >= CaptureInBar) null else lesson?.let { { onCapture(it.id) } },
             onShare = lesson?.let { { onShare(it.id) } },
             onFingerDraws = { on -> graph.settings.update { it.copy(fingerDraws = on) } },

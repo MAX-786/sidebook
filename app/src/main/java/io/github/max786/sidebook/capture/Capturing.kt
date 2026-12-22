@@ -260,33 +260,30 @@ internal class Capturing(private val service: CaptureService, private val graph:
     private fun takePicture(area: Area?) = alone {
         // Read before the video is paused, and before the user can move on.
         val moment = playback.video()?.moment()
-        val screen = look() ?: return@alone
-        keepPicture(screen, area, moment)
+        val seen = look() ?: return@alone
+        keepPicture(seen, area, moment)
     }
 
-    private suspend fun keepPicture(screen: Bitmap, area: Area?, moment: Moment?) {
+    private suspend fun keepPicture(seen: Seen, area: Area?, moment: Moment?) {
         // Only now, because players show their controls when they are paused.
         if (opensPage && settings.pauseVideo) playback.pause()
-        val pixels = screen.pixels()
-        val picture = withContext(Dispatchers.Default) {
-            if (pixels.isBlack()) null else screen.cut(area?.on(screen.width, screen.height) ?: pixels.withoutBars())
-        }
+        val picture = withContext(Dispatchers.Default) { if (seen.isBlack()) null else seen.screen.cut(seen.part(area)) }
         if (picture == null) {
             // What was seen cannot be kept, but the place in the video can.
             open(pages.addEmpty(target(), moment), "The screen was black. This app may not allow screenshots, so here is an empty page.")
         } else {
-            val isDoubtful = withContext(Dispatchers.Default) { pixels.isBlack(share = 0.97f) }
+            val isDoubtful = withContext(Dispatchers.Default) { seen.isBlack(share = 0.97f) }
             present(pages.addPicture(target(), picture, moment), picture, if (isDoubtful) "Is the picture black? Then this app does not allow screenshots." else null)
         }
     }
 
     private fun chooseArea() = alone {
         val moment = playback.video()?.moment()
-        val screen = look() ?: return@alone
+        val seen = look() ?: return@alone
         playback.pause()
         val choice = CompletableDeferred<Choice?>()
         choosing = choice
-        val still = screen.asImageBitmap()
+        val still = seen.screen.asImageBitmap()
         val window = windows.add(windows.params(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)) {
             AreaSelector(still, settings.area, onCancel = { choice.complete(null) }, onChosen = { area, record -> choice.complete(Choice(area, record)) })
         }
@@ -305,7 +302,7 @@ internal class Capturing(private val service: CaptureService, private val graph:
             val from = playback.resume()
             record(chosen.area, if (from != null) moment?.copy(positionMs = from) else moment)
         } else {
-            keepPicture(screen, chosen.area, moment)
+            keepPicture(seen, chosen.area, moment)
             if (!opensPage) playback.resume()
         }
     }
@@ -334,11 +331,10 @@ internal class Capturing(private val service: CaptureService, private val graph:
             // Asking again before every clip would be a nuisance. The switch in the settings asks again.
             graph.settings.update { it.copy(clipSound = false) }
         }
-        val screen = look() ?: return
+        val seen = look() ?: return
         val share = share ?: return
-        val region = withContext(Dispatchers.Default) {
-            if (screen.pixels().isBlack()) null else area?.on(screen.width, screen.height) ?: screen.pixels().withoutBars()
-        } ?: return beside.show(Beside.Words("The screen is black. This app may not allow recording."))
+        val region = withContext(Dispatchers.Default) { if (seen.isBlack()) null else seen.part(area) }
+            ?: return beside.show(Beside.Words("The screen is black. This app may not allow recording."))
 
         val limitMs = settings.clipSeconds * 1000L
         val isInClip = region.overlaps(tab.bounds)
@@ -391,8 +387,15 @@ internal class Capturing(private val service: CaptureService, private val graph:
         }
     }
 
-    /** The screen without the windows of this app. Null when it did not work, and the user knows. */
-    private suspend fun look(): Bitmap? {
+    /** The screen without the windows of this app, and the part of it that the bars of the system left [free]. */
+    private class Seen(val screen: Bitmap, val free: IntRect) {
+        fun isBlack(share: Float = 0.999f) = screen.pixels(free).isBlack(share)
+
+        fun part(area: Area?): IntRect = area?.on(screen.width, screen.height) ?: screen.pixels().withoutBars(free)
+    }
+
+    /** Null when it did not work, and the user knows. */
+    private suspend fun look(): Seen? {
         val share = share
         if (share == null) {
             closePanel()
@@ -403,6 +406,7 @@ internal class Capturing(private val service: CaptureService, private val graph:
         closePanel()
         beside.close()
         val now = windows.screen()
+        val free = windows.free()
         var picture = share.screen.still(now)
         val first = picture
         if (first != null && withContext(Dispatchers.Default) { first.pixels().isBlack() }) {
@@ -412,7 +416,7 @@ internal class Capturing(private val service: CaptureService, private val graph:
         }
         windows.show()
         if (picture == null) beside.show(Beside.Words("The screen could not be captured. Please try again."))
-        return picture
+        return picture?.let { Seen(it, free) }
     }
 
     // Afterwards

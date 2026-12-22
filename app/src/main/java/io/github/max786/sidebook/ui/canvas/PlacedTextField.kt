@@ -19,6 +19,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -54,6 +55,8 @@ fun PlacedTextField(
     origin: Offset,
     viewport: Viewport,
     screen: Size,
+    /** Pixels of the window that lie below [screen]. */
+    below: Float,
     onWidth: (change: Float) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -68,8 +71,12 @@ fun PlacedTextField(
     // Keeps the line being typed above the keyboard.
     val bottom by rememberUpdatedState(corner.y + height)
     LaunchedEffect(keyboard, height, screen) {
-        val limit = screen.height - keyboard - with(density) { 20.dp.toPx() }
+        val limit = screen.height + below - keyboard - with(density) { 20.dp.toPx() }
         if (keyboard > 0 && bottom > limit) viewport.lift(limit - bottom)
+    }
+    var wasLifted by remember { mutableStateOf(false) }
+    LaunchedEffect(keyboard > 0) {
+        if (keyboard > 0) wasLifted = true else if (wasLifted) viewport.settle()
     }
 
     val scale by rememberUpdatedState(placement.scale)

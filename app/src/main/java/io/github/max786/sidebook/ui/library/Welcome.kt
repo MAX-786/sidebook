@@ -6,10 +6,13 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
@@ -48,6 +51,7 @@ import io.github.max786.sidebook.ui.theme.Type
 
 /** The first screen of a new installation. One question, and the first notebook exists. */
 @Composable
+@OptIn(ExperimentalLayoutApi::class)
 internal fun Welcome(onStart: (String, Cover) -> Unit, onImport: () -> Unit) {
     val colors = Theme.colors
     var name by rememberSaveable { mutableStateOf("") }
@@ -58,7 +62,8 @@ internal fun Welcome(onStart: (String, Cover) -> Unit, onImport: () -> Unit) {
             Modifier.verticalScroll(rememberScrollState()).padding(28.dp).widthIn(max = 480.dp),
             verticalArrangement = Arrangement.spacedBy(22.dp),
         ) {
-            BookMark(Modifier.size(52.dp))
+            // With the keyboard open the button must still be in sight.
+            if (!WindowInsets.isImeVisible) BookMark(Modifier.size(52.dp))
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Write on any video lesson", style = Type.display, modifier = Modifier.semantics { heading() })
                 Text(

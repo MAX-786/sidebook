@@ -30,6 +30,11 @@ fun Library.nextLessonName(notebookId: String): String {
     return generateSequence(taken.size + 1) { it + 1 }.map { "Lesson $it" }.first { it !in taken }
 }
 
+/** Such a name says nothing. A better one can take its place. */
+fun isNumberedLesson(name: String): Boolean = numbered.matches(name)
+
+private val numbered = Regex("Lesson \\d+")
+
 /** For example "Unit 2 in Piano". */
 fun Library.placeOf(lesson: Lesson): String {
     val notebook = notebook(lesson.notebookId) ?: return ""

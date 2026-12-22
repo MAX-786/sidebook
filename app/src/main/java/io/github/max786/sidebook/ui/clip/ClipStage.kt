@@ -17,6 +17,7 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -24,6 +25,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
@@ -40,7 +42,9 @@ import androidx.compose.ui.input.pointer.motionEventSpy
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChangeIgnoreConsumed
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.findRootCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
@@ -55,8 +59,8 @@ import io.github.max786.sidebook.ink.InkStroke
 import io.github.max786.sidebook.ink.InkTool
 import io.github.max786.sidebook.ink.PagePainter
 import io.github.max786.sidebook.ink.brush
-import io.github.max786.sidebook.ui.canvas.Placement
 import io.github.max786.sidebook.ui.canvas.PlacedTextField
+import io.github.max786.sidebook.ui.canvas.Placement
 import io.github.max786.sidebook.ui.canvas.SurfaceTouch
 import io.github.max786.sidebook.ui.canvas.Viewport
 import io.github.max786.sidebook.ui.canvas.WetInkLayer
@@ -93,7 +97,12 @@ internal fun ClipStage(
     touch.unit = clip.unit
     SideEffect { viewport.open(clip.id, video) }
 
-    Box(modifier.fillMaxSize().onSizeChanged { touch.size = it.toSize() }) {
+    Box(
+        modifier.fillMaxSize().clipToBounds().onGloballyPositioned {
+            touch.size = it.size.toSize()
+            touch.below = it.findRootCoordinates().size.height - it.boundsInRoot().bottom
+        },
+    ) {
         Box(
             Modifier
                 .fillMaxSize()
@@ -125,6 +134,7 @@ internal fun ClipStage(
                 origin = Offset.Zero,
                 viewport = viewport,
                 screen = touch.size,
+                below = touch.below,
                 onWidth = { model.widenText(it) },
             )
         }
@@ -195,6 +205,7 @@ private class ClipTouch(
     var unit = 1f
     var onPenSeen: () -> Unit = {}
     var size by mutableStateOf(Size.Zero)
+    var below by mutableFloatStateOf(0f)
     var eraser by mutableStateOf<Offset?>(null)
 
     override fun onFingersTapped(count: Int) {
@@ -270,7 +281,7 @@ private suspend fun AwaitPointerEventScope.erase(touch: ClipTouch, first: Pointe
     }
 }
 
-/** A finger plays and stops the clip with a tap, and moves it when it is zoomed in. */
+/** A finger plays and stops the clip with a tap, or says where to type. It moves the clip when it is zoomed in. */
 private suspend fun AwaitPointerEventScope.moveOrPlay(touch: ClipTouch, first: PointerInputChange) {
     first.consume()
     touch.stopMotion()
@@ -282,7 +293,15 @@ private suspend fun AwaitPointerEventScope.moveOrPlay(touch: ClipTouch, first: P
     }
     if (!completed) return
     if (moved < viewConfiguration.touchSlop) {
-        if (touch.model.editing != null) touch.model.finishText() else touch.player.toggle()
+        val model = touch.model
+        when {
+            model.editing != null -> model.finishText()
+            model.tool == ClipTool.Text -> {
+                touch.player.pause()
+                model.editTextAt(touch.toPoints(first.position), touch.player.positionMs)
+            }
+            else -> touch.player.toggle()
+        }
     } else {
         touch.settle()
     }

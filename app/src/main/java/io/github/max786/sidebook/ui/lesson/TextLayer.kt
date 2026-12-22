@@ -23,6 +23,7 @@ internal fun TextLayer(model: LessonModel, spread: Spread?, viewport: Viewport, 
         origin = placed.offset,
         viewport = viewport,
         screen = screen,
+        below = 0f,
         onWidth = { change ->
             model.styleText {
                 val most = page.width - it.frame.x

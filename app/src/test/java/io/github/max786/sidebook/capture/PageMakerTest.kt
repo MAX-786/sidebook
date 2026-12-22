@@ -3,6 +3,7 @@ package io.github.max786.sidebook.capture
 import io.github.max786.sidebook.Device
 import io.github.max786.sidebook.data.Cover
 import io.github.max786.sidebook.data.Moment
+import io.github.max786.sidebook.data.Page
 import io.github.max786.sidebook.data.Settings
 import io.github.max786.sidebook.data.VideoSource
 import org.junit.Assert.assertEquals
@@ -46,6 +47,19 @@ class PageMakerTest {
     }
 
     @Test
+    fun `a lesson gets the name of its video as soon as that is known`() {
+        val unnamed = pages.addEmpty(CaptureTarget.NewLesson(piano.id), at(null)).lesson
+        assertEquals("Lesson 1", unnamed.title)
+        pages.addEmpty(CaptureTarget.Into(unnamed.id), at("Scales in C"))
+        assertEquals(listOf("Scales in C" to 2), titles())
+        // A name that the user gave stays.
+        val own = notes.addLesson(piano.id, "Lesson 2")
+        pages.addEmpty(CaptureTarget.Into(own.id), at("Chords in G"))
+        assertEquals("Lesson 2", notes.lesson(own.id)!!.title)
+        assertEquals("Chords in G", notes.lesson(own.id)!!.source!!.title)
+    }
+
+    @Test
     fun `the next video of a playlist gets its own lesson in the same section`() {
         val unit = notes.addSection(piano.id, "Unit 1")
         val one = pages.addEmpty(CaptureTarget.NewLesson(piano.id, unit.id), at("Lesson 1")).lesson
@@ -56,6 +70,34 @@ class PageMakerTest {
         val back = pages.addEmpty(CaptureTarget.Into(two.lesson.id), at("lesson 1 "))
         assertFalse(back.isNewLesson)
         assertEquals(listOf("Lesson 1" to 2, "Lesson 2" to 1), titles())
+    }
+
+    @Test
+    fun `a capture takes the place of the empty first page, but not of one that was used`() {
+        fun pagesAfterCapture(first: Page): List<String> {
+            val lesson = notes.addLesson(piano.id, "Lesson")
+            notes.addPage(lesson.id, first)
+            pages.addEmpty(CaptureTarget.Into(lesson.id), at(null))
+            return notes.lesson(lesson.id)!!.pages.map { if (it.id == first.id) "first" else "capture" }
+        }
+        assertEquals(listOf("capture"), pagesAfterCapture(Page("a", createdAt = 5, editedAt = 5)))
+        assertEquals(listOf("first", "capture"), pagesAfterCapture(Page("b", createdAt = 5, editedAt = 6)))
+        assertEquals(listOf("first", "capture"), pagesAfterCapture(Page("c", createdAt = 5, editedAt = 5, moment = at("Lesson 1"))))
+    }
+
+    @Test
+    fun `starting again with the same video goes on in its lesson`() {
+        val unit = notes.addSection(piano.id, "Unit 1")
+        val first = pages.addEmpty(CaptureTarget.NewLesson(piano.id, unit.id), at("Lesson 1")).lesson
+        val again = pages.addEmpty(CaptureTarget.NewLesson(piano.id), at("Lesson 1", positionMs = 90_000))
+        assertFalse(again.isNewLesson)
+        assertEquals(first.id, again.lesson.id)
+        // In another notebook the video can have notes of its own.
+        val theory = notes.addNotebook("Theory", Cover.Green)
+        assertTrue(pages.addEmpty(CaptureTarget.NewLesson(theory.id), at("Lesson 1")).isNewLesson)
+        // And so it can when a lesson is not for one video only.
+        settings = settings.copy(lessonPerVideo = false)
+        assertTrue(pages.addEmpty(CaptureTarget.NewLesson(piano.id), at("Lesson 1")).isNewLesson)
     }
 
     @Test

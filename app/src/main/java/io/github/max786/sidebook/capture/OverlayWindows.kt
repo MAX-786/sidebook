@@ -64,6 +64,14 @@ class OverlayWindows(service: Context) {
         return IntRect(insets.left, insets.top, screen.width - insets.right, screen.height - insets.bottom)
     }
 
+    /** The part that the bars of the system leave free now. All of the screen while a player hides them. */
+    fun free(): IntRect {
+        val screen = screen()
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return IntRect(0, 0, screen.width, screen.height)
+        val bars = manager.maximumWindowMetrics.windowInsets.getInsets(WindowInsets.Type.statusBars() or WindowInsets.Type.navigationBars())
+        return IntRect(bars.left, bars.top, screen.width - bars.right, screen.height - bars.bottom)
+    }
+
     /** The places of cameras in the screen. */
     fun cameras(): List<IntRect> {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return emptyList()

@@ -210,4 +210,8 @@ internal fun NotebookRow(
     }
 }
 
-internal fun countOf(count: Int, noun: String): String = if (count == 1) "1 $noun" else "$count ${noun}s"
+internal fun countOf(count: Int, noun: String): String = when (count) {
+    0 -> "No ${noun}s"
+    1 -> "1 $noun"
+    else -> "$count ${noun}s"
+}

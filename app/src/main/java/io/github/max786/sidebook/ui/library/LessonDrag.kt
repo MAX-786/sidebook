@@ -1,6 +1,7 @@
 package io.github.max786.sidebook.ui.library
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -277,6 +278,8 @@ internal fun LiftedLessons(drag: LessonDrag, library: Library) {
         drawRoundRect(colors.ink, bar.topLeft, bar.size, CornerRadius(half))
     }
 
+    // Beside the finger over the tabs, whose names it would cover.
+    val aside by animateFloatAsState(if (drag.finger in drag.area) 0f else 1f, tween(160, easing = EaseOutStrong))
     val width = LIFTED_WIDTH
     val widthPx = with(density) { width.toPx() }
     Box(
@@ -284,11 +287,12 @@ internal fun LiftedLessons(drag: LessonDrag, library: Library) {
             .width(width)
             .graphicsLayer {
                 // It shrinks towards the finger, so what lies under it can be seen.
-                val small = drag.finger - Offset(size.width * 0.5f, size.height * 0.62f)
+                val scale = lerp(1f, 0.62f, aside)
+                val small = drag.finger - Offset(size.width * scale * lerp(0.5f, -0.18f, aside), size.height * scale * lerp(0.62f, 0.4f, aside))
                 val at = lerp(drag.from.topLeft, small, lift.value)
                 translationX = at.x
                 translationY = at.y
-                scaleX = lerp(drag.from.width / widthPx, 1f, lift.value)
+                scaleX = lerp(drag.from.width / widthPx, scale, lift.value)
                 scaleY = scaleX
                 transformOrigin = TransformOrigin(0f, 0f)
             },

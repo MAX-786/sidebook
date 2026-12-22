@@ -77,6 +77,8 @@ data class VideoSource(
     /** Package name of the app the video was playing in. */
     val app: String? = null,
 ) {
+    val isKnown: Boolean get() = url != null || title != null
+
     /** Players and share menus do not always write a name in quite the same way. */
     fun isNamed(name: String): Boolean = title != null && plain(title) == plain(name)
 
@@ -105,6 +107,9 @@ data class Page(
     val editedAt: Long = 0,
 ) {
     val isLandscape: Boolean get() = width > height
+
+    /** An empty page that was laid out for the user and has not been used. */
+    val isUntouched: Boolean get() = elements.isEmpty() && moment == null && !flagged && editedAt == createdAt
 
     /** The images to read before this page can be drawn. A clip is drawn as its still. */
     fun pictureNames(): List<String> = elements.mapNotNull { element ->

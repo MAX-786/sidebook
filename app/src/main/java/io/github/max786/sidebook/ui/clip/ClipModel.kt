@@ -120,8 +120,8 @@ class ClipModel(
         clip.marks.firstOrNull { it.id == selectedId && it.isShownAt(atMs) } ?: newMark(clip, atMs)
 
     private fun newMark(clip: Clip, atMs: Long): Mark {
-        // A note at the very end would never be seen, so it starts a little earlier.
-        val start = atMs.coerceIn(0, (clip.durationMs - SHORTEST_NOTE_MS).coerceAtLeast(0))
+        // A note at the very end would be gone too soon, so it starts a little earlier.
+        val start = atMs.coerceIn(0, (clip.durationMs - LAST_NOTE_MS).coerceAtLeast(0))
         return Mark(newId(), start, (start + NOTE_MS).coerceAtMost(clip.durationMs))
     }
 
@@ -311,6 +311,7 @@ class ClipModel(
 
     companion object {
         const val NOTE_MS = 3_000L
+        const val LAST_NOTE_MS = 1_500L
         const val SHORTEST_NOTE_MS = 500L
         private const val TEXT_SIZE = 42f
         private const val MAX_HISTORY = 100

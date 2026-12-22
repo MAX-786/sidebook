@@ -14,7 +14,7 @@ Guava. Copyright The Guava Authors.
 
 # Fonts
 
-Schibsted Grotesk. Copyright 2023 The Schibsted-Grotesk Project Authors (https://github.com/schibsted/schibsted-grotesk). Licensed under the SIL Open Font License 1.1 printed below.
+Schibsted Grotesk. Copyright 2023 The Schibsted-Grotesk Project Authors (https://github.com/schibsted/schibsted-grotesk). Licensed under the SIL Open Font License 1.1 printed below. Modified for Sidebook: the figure 1 and the space between words have a little more room.
 
 Kalam. Copyright (c) 2014 Indian Type Foundry (info@indiantypefoundry.com). Licensed under the SIL Open Font License 1.1 printed below.
 

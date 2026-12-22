@@ -1,5 +1,7 @@
 package io.github.max786.sidebook.ui.overlay
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -30,6 +32,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
@@ -54,6 +57,7 @@ fun AreaSelector(still: ImageBitmap, last: Area?, onCancel: () -> Unit, onChosen
             val start = last ?: Area(0.2f, 0.16f, 0.8f, 0.8f)
             mutableStateOf(Rect(start.left * screen.width, start.top * screen.height, start.right * screen.width, start.bottom * screen.height))
         }
+        var isMoving by remember { mutableStateOf(false) }
         Canvas(
             Modifier.fillMaxSize().pointerInput(screen) {
                 val smallest = 64.dp.toPx()
@@ -62,14 +66,17 @@ fun AreaSelector(still: ImageBitmap, last: Area?, onCancel: () -> Unit, onChosen
                     val down = awaitFirstDown()
                     val before = frame
                     val grip = gripAt(before, down.position, reach)
-                    var isMoving = false
-                    drag(down.id) { change ->
-                        val by = change.position - down.position
-                        // A tap beside the frame must not throw it away.
-                        if (!isMoving && by.getDistance() < viewConfiguration.touchSlop) return@drag
-                        isMoving = true
-                        frame = if (grip == null) drawn(down.position, change.position, screen, smallest) else before.pulled(grip, by, screen, smallest)
-                        change.consume()
+                    try {
+                        drag(down.id) { change ->
+                            val by = change.position - down.position
+                            // A tap beside the frame must not throw it away.
+                            if (!isMoving && by.getDistance() < viewConfiguration.touchSlop) return@drag
+                            isMoving = true
+                            frame = if (grip == null) drawn(down.position, change.position, screen, smallest) else before.pulled(grip, by, screen, smallest)
+                            change.consume()
+                        }
+                    } finally {
+                        isMoving = false
                     }
                 }
             },
@@ -78,10 +85,15 @@ fun AreaSelector(still: ImageBitmap, last: Area?, onCancel: () -> Unit, onChosen
             around(frame)
         }
         val area = Area(frame.left / screen.width, frame.top / screen.height, frame.right / screen.width, frame.bottom / screen.height)
+        // The buttons stay clear of the frame and its corners, on whichever side has room.
+        val room = with(LocalDensity.current) { 108.dp.toPx() }
+        val atTop = frame.bottom > screen.height - room && frame.top > room
+        val alpha by animateFloatAsState(if (isMoving) 0f else 1f, tween(if (isMoving) 90 else 160))
         Row(
             Modifier
-                .align(Alignment.BottomCenter)
-                .padding(bottom = 34.dp)
+                .align(if (atTop) Alignment.TopCenter else Alignment.BottomCenter)
+                .padding(vertical = 34.dp)
+                .graphicsLayer { this.alpha = alpha }
                 .background(Theme.colors.sheet, RoundedCornerShape(18.dp))
                 .border(1.dp, Theme.colors.line, RoundedCornerShape(18.dp))
                 .padding(6.dp),
@@ -159,7 +171,18 @@ private fun DrawScope.around(frame: Rect) {
     drawRect(dim, Offset(0f, frame.bottom), Size(size.width, size.height - frame.bottom))
     drawRect(dim, Offset(0f, frame.top), Size(frame.left, frame.height))
     drawRect(dim, Offset(frame.right, frame.top), Size(size.width - frame.right, frame.height))
-    drawRect(Color.White, frame.topLeft, frame.size, style = Stroke(2.dp.toPx()))
+    // On white piano keys the white frame would be lost without a dark edge.
+    val edge = Color.Black.copy(alpha = 0.45f)
+    val line = 2.dp.toPx()
+    val hair = 1.dp.toPx()
+    drawRect(edge, frame.topLeft, frame.size, style = Stroke(line + 2 * hair))
+    drawRect(Color.White, frame.topLeft, frame.size, style = Stroke(line))
+    corners(frame, edge, hair)
+    corners(frame, Color.White, 0f)
+}
+
+/** The corners to pull at, drawn [wider] on every side. */
+private fun DrawScope.corners(frame: Rect, color: Color, wider: Float) {
     val thick = 5.dp.toPx()
     val long = 26.dp.toPx()
     // The corners stay inside the screen, where a finger can get at them.
@@ -167,8 +190,8 @@ private fun DrawScope.around(frame: Rect) {
     for ((x, wayX) in listOf(frame.left to 1f, frame.right to -1f)) {
         for ((y, wayY) in listOf(frame.top to 1f, frame.bottom to -1f)) {
             val corner = Offset(x + inner * wayX, y + inner * wayY)
-            drawLine(Color.White, corner - Offset(inner * wayX, 0f), corner + Offset(long * wayX, 0f), thick)
-            drawLine(Color.White, corner - Offset(0f, inner * wayY), corner + Offset(0f, long * wayY), thick)
+            drawLine(color, corner - Offset((inner + wider) * wayX, 0f), corner + Offset((long + wider) * wayX, 0f), thick + 2 * wider)
+            drawLine(color, corner - Offset(0f, (inner + wider) * wayY), corner + Offset(0f, (long + wider) * wayY), thick + 2 * wider)
         }
     }
 }

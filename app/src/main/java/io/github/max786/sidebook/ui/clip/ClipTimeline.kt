@@ -24,10 +24,13 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -41,10 +44,10 @@ import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.progressBarRangeInfo
-import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
@@ -87,7 +90,11 @@ internal fun ClipTimeline(
         val perMs = width / clip.durationMs.coerceAtLeast(1)
         val narrowest = with(density) { 40.dp.toPx() }
         val lanes = remember(clip.marks, width) { lanesOf(clip.marks, (narrowest / perMs).toLong(), mostLanes) }
-        val laneCount = (lanes.values.maxOrNull() ?: -1) + 1
+        // The picture above must not move under the pen. So there is always one row, and the
+        // number of rows only changes while the clip plays or the timeline is used.
+        val wanted = (lanes.values.maxOrNull() ?: 0) + 1
+        var laneCount by remember { mutableIntStateOf(wanted) }
+        LaunchedEffect(wanted, player.isPlaying) { if (player.isPlaying) laneCount = wanted }
         Column {
             Box(Modifier.fillMaxWidth().height(stripHeight)) {
                 Filmstrip(
@@ -109,15 +116,16 @@ internal fun ClipTimeline(
                             progressBarRangeInfo = ProgressBarRangeInfo(player.positionMs.toFloat(), 0f..clip.durationMs.toFloat())
                             setProgress { player.seekTo(it.toLong()); true }
                         }
-                        .scrubs(player, perMs, onStart = { model.select(null) }),
+                        .scrubs(player, perMs) {
+                            model.select(null)
+                            laneCount = wanted
+                        },
                 )
                 player.loop?.let { LoopHandles(it, clip, player, model, perMs) }
             }
-            if (laneCount > 0) {
-                Box(Modifier.fillMaxWidth().padding(top = 8.dp).height((PillHeight + LaneGap) * laneCount - LaneGap)) {
-                    for (mark in clip.marks) key(mark.id) {
-                        MarkPill(model, clip, player, mark, perMs, narrowest, lanes[mark.id] ?: 0)
-                    }
+            Box(Modifier.fillMaxWidth().padding(top = 8.dp).height((PillHeight + LaneGap) * laneCount - LaneGap)) {
+                for (mark in clip.marks) key(mark.id) {
+                    MarkPill(model, clip, player, mark, perMs, narrowest, (lanes[mark.id] ?: 0).coerceAtMost(laneCount - 1))
                 }
             }
         }
