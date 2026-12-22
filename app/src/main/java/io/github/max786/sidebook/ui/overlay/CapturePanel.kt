@@ -5,9 +5,11 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -35,9 +37,12 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.dp
 import io.github.max786.sidebook.AppGraph
@@ -68,6 +73,8 @@ fun CapturePanel(
 ) {
     val colors = Theme.colors
     val reducedMotion = LocalReducedMotion.current
+    // A phone on its side, the way videos are watched, has no room for a list of everything.
+    val isLow = with(LocalDensity.current) { safeArea.height.toDp() } < 450.dp
     val appear = remember { Animatable(0f) }
     LaunchedEffect(Unit) { appear.animateTo(1f, tween(170, easing = EaseOutStrong)) }
     Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { onClose() } }) {
@@ -101,7 +108,7 @@ fun CapturePanel(
             val target by graph.capture.target.collectAsState()
             val settings by graph.settings.state.collectAsState()
             var isChoosing by remember { mutableStateOf(false) }
-            Header(library, target, isChoosing) { isChoosing = !isChoosing }
+            Header(library, target, isChoosing, isLow) { isChoosing = !isChoosing }
             if (isChoosing) {
                 Lessons(library, target) {
                     actions.onAim(it)
@@ -118,14 +125,15 @@ fun CapturePanel(
                     label = { if (it == TapAction.WholeScreen) "Whole screen" else "My area" },
                     modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = 2.dp, bottom = 8.dp),
                 )
-                Line(Icons.Capture, "Screenshot", isMain = true, onClick = actions::onScreenshot)
+                val height = if (isLow) 50.dp else 54.dp
+                Line(Icons.Capture, "Screenshot", height = height, isMain = true, onClick = actions::onScreenshot)
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Line(Icons.Clip, "Record a clip", Modifier.weight(1f)) { actions.onRecord(fromBefore = false) }
+                    Line(Icons.Clip, "Record a clip", Modifier.weight(1f), height) { actions.onRecord(fromBefore = false) }
                     if (canGoBack) {
                         Box(
                             Modifier
                                 .pressable(RoundedCornerShape(14.dp), label = "Record, starting 10 seconds back") { actions.onRecord(fromBefore = true) }
-                                .height(54.dp)
+                                .height(height)
                                 .padding(horizontal = 14.dp),
                             contentAlignment = Alignment.Center,
                         ) {
@@ -133,17 +141,28 @@ fun CapturePanel(
                         }
                     }
                 }
-                Line(Icons.Area, if (settings.area == null) "Choose an area" else "Change my area", onClick = actions::onChooseArea)
-                Line(Icons.Write, "Write without capture", onClick = actions::onWrite)
-                MenuDivider()
-                Line(Icons.Stop, "Stop capturing", color = colors.inkSoft, onClick = actions::onStop)
+                val area = if (settings.area == null) "Choose an area" else "Change my area"
+                val write = "Write without capture"
+                val stop = "Stop capturing"
+                if (isLow) {
+                    Row {
+                        Tile(Icons.Area, "Area", area, onClick = actions::onChooseArea)
+                        Tile(Icons.Write, "Write", write, onClick = actions::onWrite)
+                        Tile(Icons.Stop, "Stop", stop, color = colors.inkSoft, onClick = actions::onStop)
+                    }
+                } else {
+                    Line(Icons.Area, area, onClick = actions::onChooseArea)
+                    Line(Icons.Write, write, onClick = actions::onWrite)
+                    MenuDivider()
+                    Line(Icons.Stop, stop, color = colors.inkSoft, onClick = actions::onStop)
+                }
             }
         }
     }
 }
 
 @Composable
-private fun Header(library: Library, target: CaptureTarget?, isOpen: Boolean, onClick: () -> Unit) {
+private fun Header(library: Library, target: CaptureTarget?, isOpen: Boolean, isLow: Boolean, onClick: () -> Unit) {
     val lesson = (target as? CaptureTarget.Into)?.let { library.lesson(it.lessonId) }
     val place = target as? CaptureTarget.NewLesson
     val notebook = library.notebook(lesson?.notebookId ?: place?.notebookId ?: "")
@@ -153,7 +172,7 @@ private fun Header(library: Library, target: CaptureTarget?, isOpen: Boolean, on
         Modifier
             .fillMaxWidth()
             .pressable(RoundedCornerShape(14.dp), label = if (isOpen) "Close the list" else "Choose another lesson", pressedScale = 0.985f, onClick = onClick)
-            .padding(start = 14.dp, end = 12.dp, top = 11.dp, bottom = 11.dp),
+            .padding(horizontal = 14.dp, vertical = if (isLow) 8.dp else 11.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
@@ -191,6 +210,7 @@ private fun Line(
     icon: ImageVector?,
     text: String,
     modifier: Modifier = Modifier,
+    height: Dp = 54.dp,
     isMain: Boolean = false,
     color: Color = Theme.colors.ink,
     onClick: () -> Unit,
@@ -202,7 +222,7 @@ private fun Line(
             .fillMaxWidth()
             .pressable(shape, pressedScale = 0.985f, onClick = onClick)
             .background(if (isMain) Theme.colors.signal else Color.Transparent, shape)
-            .height(54.dp)
+            .height(height)
             .padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -210,5 +230,22 @@ private fun Line(
             if (icon != null) Icon(icon, null, tint = content, modifier = Modifier.fillMaxSize())
         }
         Text(text, style = Type.label, color = content, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/** One of a few beside each other, where a [Line] each would take too much height. */
+@Composable
+private fun RowScope.Tile(icon: ImageVector, text: String, description: String, color: Color = Theme.colors.ink, onClick: () -> Unit) {
+    Column(
+        Modifier
+            .weight(1f)
+            .pressable(RoundedCornerShape(14.dp), onClick = onClick)
+            .height(56.dp)
+            .clearAndSetSemantics { contentDescription = description },
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically),
+    ) {
+        Icon(icon, null, tint = color, modifier = Modifier.size(21.dp))
+        Text(text, style = Type.meta, color = color, maxLines = 1)
     }
 }

@@ -53,8 +53,10 @@ import kotlin.math.roundToInt
 fun AreaSelector(still: ImageBitmap, last: Area?, onCancel: () -> Unit, onChosen: (Area, record: Boolean) -> Unit) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val screen = with(LocalDensity.current) { Size(maxWidth.toPx(), maxHeight.toPx()) }
+        // The buttons stay clear of the frame and its corners, on whichever side has room.
+        val room = with(LocalDensity.current) { 108.dp.toPx() }
         var frame by remember(screen) {
-            val start = last ?: Area(0.2f, 0.16f, 0.8f, 0.8f)
+            val start = last ?: Area(0.2f, 0.16f, 0.8f, min(0.8f, 1f - room / screen.height))
             mutableStateOf(Rect(start.left * screen.width, start.top * screen.height, start.right * screen.width, start.bottom * screen.height))
         }
         var isMoving by remember { mutableStateOf(false) }
@@ -85,8 +87,6 @@ fun AreaSelector(still: ImageBitmap, last: Area?, onCancel: () -> Unit, onChosen
             around(frame)
         }
         val area = Area(frame.left / screen.width, frame.top / screen.height, frame.right / screen.width, frame.bottom / screen.height)
-        // The buttons stay clear of the frame and its corners, on whichever side has room.
-        val room = with(LocalDensity.current) { 108.dp.toPx() }
         val atTop = frame.bottom > screen.height - room && frame.top > room
         val alpha by animateFloatAsState(if (isMoving) 0f else 1f, tween(if (isMoving) 90 else 160))
         Row(

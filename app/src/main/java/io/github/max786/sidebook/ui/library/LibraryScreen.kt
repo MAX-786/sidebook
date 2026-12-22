@@ -195,7 +195,7 @@ fun LibraryScreen(capturing: Boolean, actions: LibraryActions) {
 
         @Composable
         fun Pages() = OpenNotebook(
-            library, notebook, side, query, { query = it }, capturing, drag, choice, { choice = it }, menuOf, { menuOf = it },
+            library, notebook, side, !sideBySide, query, { query = it }, capturing, drag, choice, { choice = it }, menuOf, { menuOf = it },
             goTo, { goTo = null }, actions, lessonActions, sectionActions, { dialog = it },
         )
         if (sideBySide) {

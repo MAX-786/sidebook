@@ -103,6 +103,8 @@ internal fun OpenNotebook(
     library: Library,
     notebook: Notebook,
     side: Dp,
+    /** The notebooks are tabs in a row above this one, not a column beside it. */
+    tabsAbove: Boolean,
     query: String?,
     onQuery: (String?) -> Unit,
     capturing: Boolean,
@@ -176,7 +178,7 @@ internal fun OpenNotebook(
                 } else {
                     items(entries, key = { it.key }, span = { GridItemSpan(if (it.isWide) maxLineSpan else 1) }, contentType = { it::class }) { entry ->
                         when (entry) {
-                            Entry.Top -> Header(library, notebook, lessons, roomy, capturing, onSearch = { onQuery("") }, actions, onChoice, onDialog)
+                            Entry.Top -> Header(library, notebook, lessons, roomy, tabsAbove, capturing, onSearch = { onQuery("") }, actions, onChoice, onDialog)
                             Entry.HowTo -> HowItWorks()
                             Entry.Shortcuts -> Shortcuts(notebook, lessons, actions, onDialog, Modifier.animateItem())
                             is Entry.Heading -> SectionHeading(
@@ -274,6 +276,7 @@ private fun Header(
     notebook: Notebook,
     lessons: List<Lesson>,
     roomy: Boolean,
+    tabsAbove: Boolean,
     capturing: Boolean,
     onSearch: () -> Unit,
     actions: LibraryActions,
@@ -298,8 +301,14 @@ private fun Header(
                 val index = library.notebooks.indexOf(notebook)
                 MenuItem("Name and cover", then { onDialog(LibraryDialog.EditNotebook(notebook)) }, icon = Icons.Notebook)
                 if (lessons.isNotEmpty()) MenuItem("Choose lessons", then { onChoice(Choice()) }, icon = Icons.Check)
-                if (index > 0) MenuItem("Move up", then { notes.moveNotebook(notebook.id, index - 1) }, icon = Icons.Up)
-                if (index < library.notebooks.lastIndex) MenuItem("Move down", then { notes.moveNotebook(notebook.id, index + 1) }, icon = Icons.Down)
+                if (index > 0) {
+                    val text = if (tabsAbove) "Move left" else "Move up"
+                    MenuItem(text, then { notes.moveNotebook(notebook.id, index - 1) }, icon = if (tabsAbove) Icons.Back else Icons.Up)
+                }
+                if (index < library.notebooks.lastIndex) {
+                    val text = if (tabsAbove) "Move right" else "Move down"
+                    MenuItem(text, then { notes.moveNotebook(notebook.id, index + 1) }, icon = if (tabsAbove) Icons.Forward else Icons.Down)
+                }
                 if (lessons.isNotEmpty()) {
                     MenuItem("Share, print or save", then { actions.onShare(notebook.name, lessons.map { it.id }) }, icon = Icons.Share)
                 }

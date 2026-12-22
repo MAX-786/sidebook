@@ -38,6 +38,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isCtrlPressed
@@ -170,20 +171,24 @@ fun ClipScreen(
             },
     ) {
         val width = maxWidth
-        val compact = width < 700.dp
         val short = maxHeight < 480.dp
+        // A phone on its side, the way videos are watched. Its height belongs to the picture.
+        val flat = short && width >= 600.dp
+        val compact = width < 700.dp && !flat
         val density = LocalDensity.current
         val bottom = WindowInsets.navigationBarsIgnoringVisibility.asPaddingValues().calculateBottomPadding()
         val onPen: ((PenSettings) -> PenSettings) -> Unit = graph.settings::updatePen
         Column(Modifier.fillMaxSize()) {
             Row(
-                Modifier.fillMaxWidth().height(64.dp).padding(horizontal = 10.dp),
+                Modifier.fillMaxWidth().height(if (flat) 56.dp else 64.dp).padding(horizontal = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 SbIconButton(Icons.Back, "Back", onBack)
                 Column(Modifier.weight(1f).padding(horizontal = 6.dp)) {
-                    Text("Clip, ${formatTime(clip.durationMs + 500)}", style = Type.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(lesson?.title.orEmpty(), style = Type.meta, color = colors.inkSoft, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (!flat || width >= 760.dp) {
+                        Text("Clip, ${formatTime(clip.durationMs + 500)}", style = Type.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(lesson?.title.orEmpty(), style = Type.meta, color = colors.inkSoft, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
                 }
                 if (!compact) ClipTools(model, settings.pen, onPen)
                 // The tools are in the middle where there is room for that, else the name gets shorter.
@@ -215,18 +220,22 @@ fun ClipScreen(
                 Modifier
                     .fillMaxWidth()
                     .background(colors.sheet, RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp))
-                    .padding(start = 18.dp, end = 18.dp, top = 6.dp, bottom = bottom + if (short) 8.dp else 16.dp),
+                    .padding(start = 18.dp, end = 18.dp, top = if (flat) 12.dp else 6.dp, bottom = bottom + if (short) 8.dp else 16.dp),
             ) {
-                PlayRow(model, clip, player, compact, namesOptions = width >= 900.dp)
-                ClipTimeline(
-                    model, clip, player, file, poster,
-                    stripHeight = if (short) 38.dp else 58.dp,
-                    mostLanes = if (short) 1 else 3,
-                    modifier = Modifier.padding(top = 8.dp),
-                )
-                // Its place is always there, because the picture above must not move under the pen.
-                if (compact) Box(Modifier.padding(top = 8.dp).height(48.dp), contentAlignment = Alignment.CenterStart) {
-                    NoteOptions(model, clip, isNamed = width >= 460.dp)
+                if (flat) {
+                    FlatControls(model, clip, player, file, poster)
+                } else {
+                    PlayRow(model, clip, player, compact, namesOptions = width >= 900.dp)
+                    ClipTimeline(
+                        model, clip, player, file, poster,
+                        stripHeight = if (short) 38.dp else 58.dp,
+                        mostLanes = if (short) 1 else 3,
+                        modifier = Modifier.padding(top = 8.dp),
+                    )
+                    // Its place is always there, because the picture above must not move under the pen.
+                    if (compact) Box(Modifier.padding(top = 8.dp).height(48.dp), contentAlignment = Alignment.CenterStart) {
+                        NoteOptions(model, clip, isNamed = width >= 460.dp)
+                    }
                 }
             }
         }
@@ -238,23 +247,55 @@ private fun PlayRow(model: ClipModel, clip: Clip, player: ClipPlayer, compact: B
     val colors = Theme.colors
     Row(Modifier.fillMaxWidth().height(56.dp), verticalAlignment = Alignment.CenterVertically) {
         if (!compact) SbIconButton(Icons.StepBack, "One frame back", { player.step(-1) }, tint = colors.inkSoft)
-        SbIconButton(if (player.isPlaying) Icons.Pause else Icons.Play, if (player.isPlaying) "Pause" else "Play", player::toggle, size = 52.dp, iconSize = 30.dp)
+        PlayButton(player)
         if (!compact) SbIconButton(Icons.StepForward, "One frame forward", { player.step(1) }, tint = colors.inkSoft)
         Position(player, clip, Modifier.padding(start = 6.dp, end = 12.dp))
         SpeedButton(model, clip, player)
-        SbChip(
-            "Loop",
-            {
-                val loop = if (player.loop == null) clip.loop ?: Loop(0, clip.durationMs) else null
-                player.repeat(loop)
-                model.update { it.copy(loop = loop) }
-            },
-            Modifier.padding(start = 6.dp),
-            selected = player.loop != null,
-            icon = Icons.Loop,
-        )
+        LoopButton(model, clip, player, Modifier.padding(start = 6.dp))
         if (!compact) Box(Modifier.weight(1f).padding(start = 12.dp), contentAlignment = Alignment.CenterEnd) { NoteOptions(model, clip, namesOptions) }
     }
+}
+
+/** Everything in one line. The options of a chosen note take the place of speed and loop, so nothing else moves. */
+@Composable
+private fun FlatControls(model: ClipModel, clip: Clip, player: ClipPlayer, file: File, poster: ImageBitmap?) {
+    Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        Row(Modifier.height(44.dp), verticalAlignment = Alignment.CenterVertically) {
+            PlayButton(player)
+            Position(player, clip, Modifier.padding(start = 6.dp))
+        }
+        ClipTimeline(model, clip, player, file, poster, stripHeight = 44.dp, mostLanes = 1, modifier = Modifier.weight(1f))
+        Box(Modifier.width(248.dp).height(44.dp), contentAlignment = Alignment.CenterEnd) {
+            if (clip.marks.any { it.id == model.selectedId }) {
+                NoteOptions(model, clip, isNamed = false, isShort = true)
+            } else {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    SpeedButton(model, clip, player)
+                    LoopButton(model, clip, player)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlayButton(player: ClipPlayer) {
+    SbIconButton(if (player.isPlaying) Icons.Pause else Icons.Play, if (player.isPlaying) "Pause" else "Play", player::toggle, size = 52.dp, iconSize = 30.dp)
+}
+
+@Composable
+private fun LoopButton(model: ClipModel, clip: Clip, player: ClipPlayer, modifier: Modifier = Modifier) {
+    SbChip(
+        "Loop",
+        {
+            val loop = if (player.loop == null) clip.loop ?: Loop(0, clip.durationMs) else null
+            player.repeat(loop)
+            model.update { it.copy(loop = loop) }
+        },
+        modifier,
+        selected = player.loop != null,
+        icon = Icons.Loop,
+    )
 }
 
 @Composable
@@ -287,7 +328,7 @@ private fun speedName(speed: Float): String = if (speed == 1f) "1x" else "${spee
 
 /** How long the selected note stays on the picture. */
 @Composable
-private fun NoteOptions(model: ClipModel, clip: Clip, isNamed: Boolean) {
+private fun NoteOptions(model: ClipModel, clip: Clip, isNamed: Boolean, isShort: Boolean = false) {
     val mark = clip.marks.firstOrNull { it.id == model.selectedId }
     val colors = Theme.colors
     if (mark == null) {
@@ -298,13 +339,15 @@ private fun NoteOptions(model: ClipModel, clip: Clip, isNamed: Boolean) {
     }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         if (isNamed) Text("Show this note", style = Type.labelSmall, color = colors.inkSoft, maxLines = 1)
-        val seconds = (mark.endMs - mark.startMs + 50) / 100 / 10f
+        val tenths = (mark.endMs - mark.startMs + 50) / 100
+        val seconds = "${if (tenths % 10 == 0L) tenths / 10 else tenths / 10f} ${if (isShort) "s" else "seconds"}"
         Segmented(
             options = listOf(false, true),
             selected = mark.whole,
             onSelect = { model.setWhole(mark.id, it) },
-            label = { whole -> if (whole) "Whole clip" else "${if (seconds % 1f == 0f) seconds.toInt() else seconds} seconds" },
+            label = { whole -> if (whole) "Whole clip" else seconds },
             modifier = Modifier.weight(1f, fill = false).widthIn(max = 236.dp),
+            maxLines = 1,
         )
         SbIconButton(Icons.Trash, "Delete this note", { model.deleteMark(mark.id) }, tint = colors.inkSoft)
     }

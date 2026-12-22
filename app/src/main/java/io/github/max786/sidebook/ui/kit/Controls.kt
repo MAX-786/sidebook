@@ -52,6 +52,7 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.max786.sidebook.ui.theme.LocalReducedMotion
 import io.github.max786.sidebook.ui.theme.Theme
@@ -66,6 +67,7 @@ fun <T> Segmented(
     onSelect: (T) -> Unit,
     label: (T) -> String,
     modifier: Modifier = Modifier,
+    maxLines: Int = 2,
 ) {
     val colors = Theme.colors
     Row(
@@ -92,7 +94,8 @@ fun <T> Segmented(
                     style = Type.labelSmall,
                     color = if (isSelected) colors.sheet else colors.inkSoft,
                     textAlign = TextAlign.Center,
-                    maxLines = 2,
+                    maxLines = maxLines,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
