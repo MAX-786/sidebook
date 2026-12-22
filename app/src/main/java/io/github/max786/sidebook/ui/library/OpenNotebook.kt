@@ -386,7 +386,6 @@ internal fun ChoiceBar(
     val shape = RoundedCornerShape(20.dp)
     Row(
         modifier
-            .padding(horizontal = 12.dp)
             .shadow(16.dp, shape)
             .background(colors.sheet, shape)
             .padding(6.dp),

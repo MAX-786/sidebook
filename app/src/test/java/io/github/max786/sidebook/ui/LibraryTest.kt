@@ -47,6 +47,22 @@ class LibraryTest {
         assertNull("its own place", drag.target)
     }
 
+    @Test
+    fun `what lies under the bar is out of reach`() {
+        val underBar = Offset(400f, 280f)
+        assertEquals("b", drag.cardAt(underBar))
+        drag.cover = Rect(200f, 260f, 500f, 340f)
+        assertNull(drag.cardAt(underBar))
+        assertEquals("b", drag.cardAt(Offset(400f, 200f)))
+        drag.lift(listOf("a"), "a", Offset(140f, 200f))
+        for (hidden in listOf(underBar, Offset(400f, 330f))) {
+            drag.moveTo(hidden)
+            assertNull("$hidden", drag.target)
+        }
+        drag.moveTo(Offset(100f, 330f))
+        assertEquals("beside the bar", next, drag.target)
+    }
+
     private companion object {
         val next = Drop.Into("piano", "next")
     }

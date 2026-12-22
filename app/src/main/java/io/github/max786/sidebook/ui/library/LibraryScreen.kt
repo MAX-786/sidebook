@@ -250,7 +250,11 @@ fun LibraryScreen(capturing: Boolean, actions: LibraryActions) {
                     choice = null
                 },
                 onDelete = { delete(chosen.lessonIds.mapNotNull(library::lesson)) },
-                modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 18.dp),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(start = 12.dp, end = 12.dp, bottom = 18.dp)
+                    .coversLessons(drag),
             )
         }
         LiftedLessons(drag, library)

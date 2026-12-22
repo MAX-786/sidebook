@@ -98,6 +98,9 @@ internal class LessonDrag {
     /** Where the lessons of the open notebook are on the screen. */
     var area = Rect.Zero
 
+    /** Something lies over them here. What is under it is out of reach. */
+    var cover = Rect.Zero
+
     /** One column, so lessons follow each other downwards. */
     var stacked = false
     private val cards = HashMap<Any, Pair<String, Rect>>()
@@ -105,7 +108,8 @@ internal class LessonDrag {
 
     fun isMoving(lessonId: String): Boolean = lessonId in lessonIds
 
-    fun cardAt(position: Offset): String? = cards.values.firstOrNull { position in it.second && position in area }?.first
+    fun cardAt(position: Offset): String? =
+        if (position in cover) null else cards.values.firstOrNull { position in it.second && position in area }?.first
 
     fun lift(ids: List<String>, held: String, position: Offset) {
         from = cards.values.firstOrNull { it.first == held }?.second ?: Rect(position, 1f)
@@ -121,8 +125,9 @@ internal class LessonDrag {
 
     /** Finds the place under the finger. Also needed when the places move and the finger does not. */
     fun look() {
-        val place = places.values.firstOrNull { finger in it.second }
-        val card = if (place != null || finger !in area) null else nearestCard()
+        val isCovered = finger in cover
+        val place = if (isCovered) null else places.values.firstOrNull { finger in it.second }
+        val card = if (isCovered || place != null || finger !in area) null else nearestCard()
         gap = null
         target = when {
             place != null -> place.first
@@ -182,6 +187,13 @@ internal fun Modifier.dropPlace(drag: LessonDrag, place: Drop.Into): Modifier {
     val key = remember { Any() }
     DisposableEffect(drag, key) { onDispose { drag.forget(key) } }
     return onGloballyPositioned { drag.putPlace(key, place, it.boundsInRoot()) }
+}
+
+/** Lies over the lessons and keeps all touches to itself. */
+@Composable
+internal fun Modifier.coversLessons(drag: LessonDrag): Modifier {
+    DisposableEffect(drag) { onDispose { drag.cover = Rect.Zero } }
+    return onGloballyPositioned { drag.cover = it.boundsInRoot() }.pointerInput(Unit) { }
 }
 
 /**
