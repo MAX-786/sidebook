@@ -68,12 +68,11 @@ class Images {
             }
             // JPEG has no transparency. On a page, what is behind a picture is white.
             val opaque = if (bitmap.hasAlpha()) bitmap.onWhite() else bitmap
-            target.outputStream().use { opaque.compress(Bitmap.CompressFormat.JPEG, quality, it) }
+            opaque.writeJpeg(target, quality)
             IntSize(bitmap.width, bitmap.height)
         } catch (failure: Exception) {
             // Other apps hand out what they like, so anything can go wrong here.
             Log.w("Sidebook", "Could not copy a picture", failure)
-            target.delete()
             null
         }
     }
@@ -103,5 +102,17 @@ class Images {
         private const val IMPORT_SIDE = 2400
 
         private fun budget(): Int = (Runtime.getRuntime().maxMemory() / 4).coerceIn(48L shl 20, 160L shl 20).toInt()
+    }
+}
+
+/** Writes a picture as a JPEG. One that did not get complete is not left behind. */
+fun Bitmap.writeJpeg(file: File, quality: Int) {
+    var isWritten = false
+    try {
+        // When the storage is full, only this result says so.
+        isWritten = file.outputStream().use { compress(Bitmap.CompressFormat.JPEG, quality, it) }
+        if (!isWritten) throw IOException("Could not write $file")
+    } finally {
+        if (!isWritten) file.delete()
     }
 }

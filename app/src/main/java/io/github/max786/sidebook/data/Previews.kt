@@ -9,6 +9,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import io.github.max786.sidebook.ink.PAGE_LAYER
 import io.github.max786.sidebook.ink.PagePainter
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -56,7 +57,10 @@ class Previews(
                     memory.put(key, image)
                 }
                 image
-            } catch (failure: IOException) {
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                // Whatever is wrong with one page, the library has to open.
                 Log.w("Sidebook", "Could not draw a preview", failure)
                 null
             }
@@ -78,7 +82,14 @@ class Previews(
     private fun save(bitmap: Bitmap, page: Page, file: File) {
         folder.mkdirs()
         folder.listFiles { old -> old.name.startsWith(page.id) }?.forEach { it.delete() }
-        file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, 90, it) }
+        val unfinished = File(folder, "${file.name}.tmp")
+        try {
+            bitmap.writeJpeg(unfinished, 90)
+            unfinished.renameTo(file)
+        } catch (failure: IOException) {
+            // It is on screen all the same, and will be drawn again next time.
+            Log.w("Sidebook", "Could not keep a preview", failure)
+        }
     }
 
     private fun key(page: Page) = "${page.id}-${page.editedAt}"

@@ -82,13 +82,17 @@ object InkCodec {
                     val bytes = ByteArray(length)
                     data.readFully(bytes)
                     // A tool this version does not know is skipped, the rest of the page stays readable.
-                    if (tool != null) {
-                        val inputs = StrokeInputBatch.decode(ByteArrayInputStream(bytes))
-                        strokes += InkStroke(tool, Stroke(tool.brush(color, size), inputs))
-                    }
+                    if (tool != null) strokes += decode(tool, color, size, bytes)
                 }
                 put(name, strokes)
             }
         }
+    }
+
+    private fun decode(tool: InkTool, color: Int, size: Float, bytes: ByteArray): InkStroke = try {
+        InkStroke(tool, Stroke(tool.brush(color, size), StrokeInputBatch.decode(ByteArrayInputStream(bytes))))
+    } catch (failure: RuntimeException) {
+        // This is how the ink library refuses what it cannot use.
+        throw IOException("Damaged ink file", failure)
     }
 }

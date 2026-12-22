@@ -18,6 +18,7 @@ import io.github.max786.sidebook.data.VideoSource
 import io.github.max786.sidebook.data.isNumberedLesson
 import io.github.max786.sidebook.data.newId
 import io.github.max786.sidebook.data.nextLessonName
+import io.github.max786.sidebook.data.writeJpeg
 import io.github.max786.sidebook.ink.PageGeometry
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -89,9 +90,7 @@ class PageMaker(
 
     private suspend fun save(lesson: Lesson, picture: Bitmap): String = withContext(Dispatchers.IO) {
         val file: File = notes.newMediaFile(lesson.id, "jpg")
-        file.outputStream().use { output ->
-            if (!picture.compress(Bitmap.CompressFormat.JPEG, QUALITY, output)) throw IOException("Could not write $file")
-        }
+        picture.writeJpeg(file, QUALITY)
         onSaved(file, picture)
         file.name
     }

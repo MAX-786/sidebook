@@ -4,6 +4,7 @@ import android.graphics.Color
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.ink.brush.InputToolType
+import androidx.ink.storage.encode
 import androidx.ink.strokes.MutableStrokeInputBatch
 import androidx.ink.strokes.Stroke
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -14,6 +15,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.ByteArrayOutputStream
+import java.io.DataOutputStream
 import java.io.IOException
 import kotlin.math.PI
 import kotlin.math.cos
@@ -62,6 +64,27 @@ class InkTest {
         assertThrows(IOException::class.java) { InkCodec.read("something else".byteInputStream()) }
         assertThrows(IOException::class.java) { InkCodec.read(good.copyOf(good.size / 2).inputStream()) }
         assertThrows(IOException::class.java) { InkCodec.read(good.copyOf().also { it[7] = 99 }.inputStream()) }
+    }
+
+    @Test
+    fun ink_that_cannot_be_used_is_noticed() {
+        fun file(size: Float, input: ByteArray) = ByteArrayOutputStream().also { bytes ->
+            DataOutputStream(bytes).run {
+                // As InkCodec writes it: what it is, its version, and one layer with one stroke.
+                listOf(0x5342494B, 1, 1).forEach(::writeInt)
+                writeUTF(PAGE_LAYER)
+                writeInt(1)
+                writeByte(InkTool.Pen.code)
+                writeInt(blue)
+                writeFloat(size)
+                writeInt(input.size)
+                write(input)
+            }
+        }.toByteArray()
+        val input = ByteArrayOutputStream().also { line(Offset(50f, 60f), Offset(400f, 90f)).stroke.inputs.encode(it) }.toByteArray()
+        assertEquals(1, InkCodec.read(file(3f, input).inputStream()).getValue(PAGE_LAYER).size)
+        assertThrows(IOException::class.java) { InkCodec.read(file(3f, "not the way of a pen".toByteArray()).inputStream()) }
+        assertThrows(IOException::class.java) { InkCodec.read(file(0f, input).inputStream()) }
     }
 
     @Test
