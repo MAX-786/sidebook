@@ -97,7 +97,13 @@ internal class Capturing(private val service: CaptureService, private val graph:
     private var recording: Job? = null
     private var choosing: CompletableDeferred<Choice?>? = null
     private var endOfClip: CompletableDeferred<Unit>? = null
-    private var isClosing = false
+
+    /** Stopped, but a clip may still have to be finished. */
+    var isClosing = false
+        private set
+
+    /** Where that clip goes. The next stretch may already have begun, with another lesson. */
+    private var lastTarget: CaptureTarget? = null
 
     init {
         // What was left when the app was closed in the middle of a clip.
@@ -124,7 +130,7 @@ internal class Capturing(private val service: CaptureService, private val graph:
             // Another lesson can be chosen in the app as well, and a lesson can get another name.
             combine(control.target, graph.notes.library) { target, library -> library.nameOf(target) }
                 .distinctUntilChanged()
-                .collect { service.updateNotification() }
+                .collect { if (!isClosing) service.updateNotification() }
         }
     }
 
@@ -304,7 +310,8 @@ internal class Capturing(private val service: CaptureService, private val graph:
         }
     }
 
-    private fun target(): CaptureTarget = control.target.value ?: CaptureTarget.NewLesson(settings.lastNotebookId.orEmpty())
+    private fun target(): CaptureTarget =
+        (if (isClosing) lastTarget else control.target.value) ?: CaptureTarget.NewLesson(settings.lastNotebookId.orEmpty())
 
     private val opensPage get() = settings.afterCapture == AfterCapture.OpenPage && !isClosing
 
@@ -635,6 +642,10 @@ internal class Capturing(private val service: CaptureService, private val graph:
     private fun leave(offersToGoOn: Boolean) {
         if (isClosing) return
         isClosing = true
+        val target = control.target.value
+        lastTarget = target
+        // To everybody else, it is over now.
+        control.ended()
         closePanel()
         choosing?.complete(null)
         endOfClip?.complete(Unit)
@@ -642,9 +653,8 @@ internal class Capturing(private val service: CaptureService, private val graph:
             // Everything is saved before it goes away. A slow device needs its time to finish a clip.
             withTimeoutOrNull(30_000) { recording?.join() }
             withTimeoutOrNull(8_000) { work?.join() }
-            val target = control.target.value
             service.finish()
-            if (offersToGoOn && target != null) service.offerToGoOn(target)
+            if (offersToGoOn && target != null && control.target.value == null) service.offerToGoOn(target)
         }
     }
 

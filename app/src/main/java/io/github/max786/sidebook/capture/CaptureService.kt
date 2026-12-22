@@ -27,6 +27,9 @@ import io.github.max786.sidebook.graph
 class CaptureService : Service() {
     private var capturing: Capturing? = null
     private var isSharing = false
+
+    /** Came while the last stretch was still finishing its clip, and begins after it. */
+    private var waiting: Intent? = null
     private val notifications by lazy { getSystemService(NotificationManager::class.java) }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -34,7 +37,7 @@ class CaptureService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             BEGIN -> begin(intent)
-            STOP -> capturing?.stop()
+            STOP -> graph.capture.stop()
         }
         if (capturing == null) stopSelf()
         // Android gives the permission to see the screen for one time only, so a restart is of no use.
@@ -47,6 +50,10 @@ class CaptureService : Service() {
         toForeground()
         // Allowed twice, for example from the app and from the tab. A second one would end the first.
         if (graph.capture.isSharing.value) return
+        if (capturing?.isClosing == true) {
+            waiting = intent
+            return
+        }
         val couldShowTab = Access.canShowTab(this)
         val projection = projection(intent) ?: return finish()
         graph.capture.isTabLent = !couldShowTab
@@ -162,12 +169,17 @@ class CaptureService : Service() {
     internal fun finish() {
         capturing?.close()
         capturing = null
+        val next = waiting
+        waiting = null
+        // Without a target, it was stopped again before it could begin.
+        if (next != null && graph.capture.target.value != null) return begin(next)
         graph.capture.ended()
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
 
     override fun onDestroy() {
+        waiting = null
         if (capturing != null) finish()
         super.onDestroy()
     }

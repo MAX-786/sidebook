@@ -30,6 +30,13 @@ class CaptureControlTest {
     }
 
     @Test
+    fun `what waits for its turn can be stopped, too`() {
+        control.aimAt(CaptureTarget.Into("lesson"))
+        control.stop()
+        assertNull(control.target.value)
+    }
+
+    @Test
     fun `whoever makes room for the video hides the app at once`() {
         control.appIs(AppPlace.InFront, by = "app")
         control.appIs(AppPlace.Hidden)

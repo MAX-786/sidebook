@@ -116,7 +116,9 @@ class CaptureControl(private val settings: SettingsStore) {
     }
 
     fun stop() {
-        running?.stop()
+        val capturing = running
+        // Without one, the next stretch is still waiting for the end of the last.
+        if (capturing != null) capturing.stop() else ended()
     }
 
     internal fun sharingIs(on: Boolean) {
