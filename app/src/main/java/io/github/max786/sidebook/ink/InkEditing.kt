@@ -9,6 +9,7 @@ import androidx.ink.geometry.Intersection.intersects
 import androidx.ink.strokes.MutableStrokeInputBatch
 import androidx.ink.strokes.Stroke
 import androidx.ink.strokes.StrokeInput
+import kotlin.math.ceil
 import kotlin.math.hypot
 
 /** Where the stroke's ink is, in points. */
@@ -46,58 +47,59 @@ private fun triangle(a: Offset, b: Offset, c: Offset) =
  */
 fun InkStroke.erasePart(from: Offset, to: Offset, radius: Float): List<InkStroke> {
     if (!isTouchedBy(from, to, radius)) return listOf(this)
-    val inputs = stroke.inputs
     val reach = radius + size / 2
-    val pieces = mutableListOf<MutableStrokeInputBatch>()
-    var piece = MutableStrokeInputBatch()
-    var last: StrokeInput? = null
-    var offsetMs = 0L
-
-    fun finishPiece() {
-        if (piece.size > 0) pieces += piece
-        piece = MutableStrokeInputBatch()
-        last = null
+    val pieces = mutableListOf(mutableListOf<Point>())
+    for (point in points(radius / 2)) {
+        when {
+            distanceToSegment(point.input.x, point.input.y, from, to) > reach -> pieces.last() += point
+            pieces.last().isNotEmpty() -> pieces += mutableListOf<Point>()
+        }
     }
-
-    fun add(input: StrokeInput, x: Float = input.x, y: Float = input.y) {
-        if (piece.isEmpty()) offsetMs = input.elapsedTimeMillis
-        piece.add(
-            type = input.toolType,
-            x = x,
-            y = y,
-            elapsedTimeMillis = input.elapsedTimeMillis - offsetMs,
-            strokeUnitLengthCm = input.strokeUnitLengthCm,
-            pressure = input.pressure,
-            tiltRadians = input.tiltRadians,
-            orientationRadians = input.orientationRadians,
-        )
+    return pieces.filter { it.size > 1 }.map { piece ->
+        val inputs = MutableStrokeInputBatch()
+        val start = piece.first().input.elapsedTimeMillis
+        piece.forEachIndexed { i, point ->
+            // Of the points in between, only those next to a cut matter.
+            if (point.isMeasured || i == 0 || i == piece.lastIndex) inputs.add(point.input.at(point.input.elapsedTimeMillis - start))
+        }
+        InkStroke(tool, Stroke(stroke.brush, inputs.toImmutable()))
     }
+}
 
-    var previous: StrokeInput? = null
+private class Point(val input: StrokeInput, val isMeasured: Boolean)
+
+/** Fast strokes have few points. With more in between, no [step] is wider than asked, and neither is a cut. */
+private fun InkStroke.points(step: Float): List<Point> {
+    val inputs = stroke.inputs
+    val points = ArrayList<Point>(inputs.size * 2)
     for (i in 0 until inputs.size) {
         val input = inputs[i]
-        val before = previous
-        // Fast strokes have few points. Steps between them keep the cut as narrow as the eraser.
-        if (before != null) {
-            val length = hypot(input.x - before.x, input.y - before.y)
-            val steps = (length / (radius * 0.5f)).toInt().coerceAtMost(64)
-            for (step in 1 until steps) {
-                val t = step / steps.toFloat()
-                val x = before.x + (input.x - before.x) * t
-                val y = before.y + (input.y - before.y) * t
-                if (distanceToSegment(x, y, from, to) <= reach) {
-                    finishPiece()
-                } else if (piece.isEmpty()) {
-                    add(before, x, y)
-                }
-            }
+        if (i > 0) {
+            val before = inputs[i - 1]
+            val steps = ceil(hypot(input.x - before.x, input.y - before.y) / step).toInt().coerceAtMost(64)
+            for (n in 1 until steps) points += Point(before.towards(input, n / steps.toFloat()), isMeasured = false)
         }
-        if (distanceToSegment(input.x, input.y, from, to) <= reach) finishPiece() else add(input)
-        previous = input
+        points += Point(input, isMeasured = true)
     }
-    finishPiece()
-    return pieces.filter { it.size > 1 }.map { InkStroke(tool, Stroke(stroke.brush, it.toImmutable())) }
+    return points
 }
+
+private fun StrokeInput.towards(next: StrokeInput, part: Float): StrokeInput {
+    fun between(a: Float, b: Float) = a + (b - a) * part
+    return StrokeInput.create(
+        x = between(x, next.x),
+        y = between(y, next.y),
+        elapsedTimeMillis = elapsedTimeMillis + ((next.elapsedTimeMillis - elapsedTimeMillis) * part).toLong(),
+        toolType = toolType,
+        strokeUnitLengthCm = strokeUnitLengthCm,
+        pressure = if (hasPressure && next.hasPressure) between(pressure, next.pressure) else pressure,
+        tiltRadians = tiltRadians,
+        orientationRadians = orientationRadians,
+    )
+}
+
+private fun StrokeInput.at(time: Long) =
+    StrokeInput.create(x, y, time, toolType, strokeUnitLengthCm, pressure, tiltRadians, orientationRadians)
 
 /** True when most of the stroke lies inside the loop drawn with the select tool. */
 fun InkStroke.isInside(loop: List<Offset>, loopBounds: Rect): Boolean {

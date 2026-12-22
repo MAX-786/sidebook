@@ -107,7 +107,7 @@ class PdfFinishTest {
         assertTrue(first, "/URI (https://youtu.be/a\\(b\\)?t=5s&q=%C3%A9%20x)" in first)
         // This page is 842 high. It leads to the second page, which is object 3.
         val (toPage, toWeb) = linksOf(7)
-        assertTrue(toPage, "/Rect [56.0 689.0 539.0 712.0]\n/Dest [3 0 R /Fit]" in toPage)
+        assertTrue(toPage, "/Rect [56.0 689.0 539.0 712.0]\n/A <</Type /Action\n/S /GoTo\n/D [3 0 R /XYZ 0 595.0 0]>>" in toPage)
         assertTrue(toWeb, "/Rect [28.0 253.0 92.0 273.0]" in toWeb)
     }
 

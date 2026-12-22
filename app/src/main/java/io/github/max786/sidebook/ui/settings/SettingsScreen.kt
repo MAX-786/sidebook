@@ -279,6 +279,7 @@ private fun QuickButton() {
 @Composable
 private fun AccessSection() {
     val context = LocalContext.current
+    val capture = context.graph.capture
     var canShowTab by remember { mutableStateOf(Access.canShowTab(context)) }
     var canFindVideo by remember { mutableStateOf(Access.canFindVideo(context)) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
@@ -292,12 +293,24 @@ private fun AccessSection() {
         if (switch.isOn(context)) context.openSettings(switch.page(context)) else asksFor = switch
     }
     Section("Permissions") {
-        ActionRow(
-            "Show the tab over other apps",
-            "Needed to capture while a video plays",
-            if (canShowTab) "Allowed" else "Allow",
-            canShowTab,
-        ) { change(AccessSwitch.Tab) }
+        val isSharing by capture.isSharing.collectAsStateWithLifecycle()
+        if (isSharing && capture.isTabLent) {
+            ActionRow(
+                "Keep the tab after a break",
+                "Android lets the tab appear only for as long as it shares the screen, and locking the device ends that. To allow it for good, stop capturing first.",
+                "Stop",
+                isDone = true,
+            ) { capture.stop() }
+        } else {
+            val isNeeded = Access.mustAskForTab(context)
+            ActionRow(
+                if (isNeeded) "Show the tab over other apps" else "Keep the tab after a break",
+                if (isNeeded) "Needed to capture while a video plays"
+                else "Locking the device ends the sharing of the screen, and the tab goes with it. When this is allowed the tab stays, and one tap goes on.",
+                if (canShowTab) "Allowed" else "Allow",
+                canShowTab,
+            ) { change(AccessSwitch.Tab) }
+        }
         ActionRow(
             "Find my place in the video",
             "Names lessons after the video, notes the time on each page, and pauses and resumes. Android calls this notification access. Sidebook does not read notifications.",

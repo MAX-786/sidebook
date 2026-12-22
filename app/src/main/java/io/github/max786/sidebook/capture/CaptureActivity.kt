@@ -34,6 +34,7 @@ import kotlinx.serialization.json.Json
  */
 class CaptureActivity : ComponentActivity() {
     private val target by lazy { intent.getStringExtra(EXTRA_TARGET)?.let { Json.decodeFromString(CaptureTarget.serializer(), it) } }
+    private val wasRefused by lazy { intent.getBooleanExtra(EXTRA_TAB, false) }
     private var asksForTab by mutableStateOf(false)
 
     /** The user has been to the settings, but the switch is still off. */
@@ -92,7 +93,7 @@ class CaptureActivity : ComponentActivity() {
         val target = target
         when {
             target == null -> finish()
-            !Access.canShowTab(this) -> asksForTab = true
+            if (wasRefused) !Access.canShowTab(this) else Access.mustAskForTab(this) -> asksForTab = true
             shouldAskForNotifications() -> {
                 asksForTab = false
                 graph.settings.update { it.copy(hintsSeen = it.hintsSeen + NOTIFICATIONS) }
@@ -180,6 +181,10 @@ class CaptureActivity : ComponentActivity() {
                 .putExtra(EXTRA_TARGET, Json.encodeToString(CaptureTarget.serializer(), target))
                 .putExtra(EXTRA_FROM_APP, fromApp)
                 .addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION or Intent.FLAG_ACTIVITY_NO_USER_ACTION)
+
+        /** When Android did not let the tab appear, although the screen was shared. */
+        internal fun askForTab(context: Context, target: CaptureTarget): Intent =
+            start(context, target).putExtra(EXTRA_TAB, true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 
         internal fun askForSound(context: Context): Intent =
             Intent(context, CaptureActivity::class.java)

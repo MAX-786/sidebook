@@ -46,8 +46,18 @@ class CaptureService : Service() {
         // Android wants to know that the screen will be shared before it is.
         isSharing = true
         toForeground()
-        val projection = projection(intent)
-        if (projection == null || !Access.canShowTab(this)) return finish()
+        // Allowed twice, for example from the app and from the tab. A second one would end the first.
+        if (graph.capture.isSharing.value) return
+        val couldShowTab = Access.canShowTab(this)
+        val projection = projection(intent) ?: return finish()
+        graph.capture.isTabLent = !couldShowTab
+        if (!Access.canShowTab(this)) {
+            // Should come with the sharing, but this device does not do that.
+            projection.stop()
+            graph.capture.target.value?.let { startActivity(CaptureActivity.askForTab(this, it)) }
+            return finish()
+        }
+        notifications.cancel(PAUSED)
         val run = capturing ?: Capturing(this, graph).also {
             capturing = it
             graph.capture.running = it
@@ -89,7 +99,7 @@ class CaptureService : Service() {
             is CaptureTarget.NewLesson -> library.notebook(target.notebookId)?.name
             null -> null
         }
-        return NotificationCompat.Builder(this, channel(RUNNING_CHANNEL, "While you watch", NotificationManager.IMPORTANCE_LOW))
+        return NotificationCompat.Builder(this, runningChannel())
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(if (name == null) "Ready to capture" else "Capturing into $name")
             .setContentText("Tap the tab at the edge of the screen. Hold it for more.")
@@ -124,6 +134,25 @@ class CaptureService : Service() {
         )
     }
 
+    /** Takes the place of the tab when Android has ended the sharing and does not let the tab stay. */
+    internal fun offerToGoOn(target: CaptureTarget) {
+        val again = CaptureActivity.start(this, target).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        notifications.notify(
+            PAUSED,
+            NotificationCompat.Builder(this, runningChannel())
+                .setSmallIcon(R.drawable.ic_notification)
+                .setContentTitle("Capturing has stopped")
+                .setContentText("Everything is saved. Tap to go on.")
+                .setContentIntent(PendingIntent.getActivity(this, 3, again, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
+                .setAutoCancel(true)
+                .setSilent(true)
+                .setTimeoutAfter(PAUSED_MS)
+                .build(),
+        )
+    }
+
+    private fun runningChannel() = channel(RUNNING_CHANNEL, "While you watch", NotificationManager.IMPORTANCE_LOW)
+
     private fun channel(id: String, name: String, importance: Int): String {
         notifications.createNotificationChannel(NotificationChannel(id, name, importance))
         return id
@@ -151,6 +180,8 @@ class CaptureService : Service() {
     companion object {
         private const val RUNNING = 1
         private const val READY = 2
+        private const val PAUSED = 3
+        private const val PAUSED_MS = 3 * 60 * 60_000L
         private const val RUNNING_CHANNEL = "capture"
         private const val READY_CHANNEL = "ready"
         private const val BEGIN = "begin"

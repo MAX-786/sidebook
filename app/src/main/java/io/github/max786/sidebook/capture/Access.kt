@@ -1,16 +1,31 @@
 package io.github.max786.sidebook.capture
 
+import android.app.AppOpsManager
 import android.app.NotificationManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import android.os.Process
 import android.provider.Settings
 
 /** The two permissions that Android only gives on its own settings pages. */
 object Access {
     fun canShowTab(context: Context): Boolean = Settings.canDrawOverlays(context)
+
+    /**
+     * From Android 11 on, an app that sees the screen may also show windows over other apps until the
+     * sharing ends. The switch in the settings is only needed before that, or when it was turned off.
+     */
+    fun mustAskForTab(context: Context): Boolean {
+        if (canShowTab(context)) return false
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return true
+        @Suppress("DEPRECATION") // The replacement is newer than most devices.
+        val answer = context.getSystemService(AppOpsManager::class.java)
+            .unsafeCheckOpRawNoThrow(AppOpsManager.OPSTR_SYSTEM_ALERT_WINDOW, Process.myUid(), context.packageName)
+        return answer != AppOpsManager.MODE_DEFAULT
+    }
 
     fun tabSettings(context: Context): Intent =
         Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}"))

@@ -47,6 +47,10 @@ internal object PdfFinish {
 
         fun text(id: Int): String = String(pdf, offsets[id], ends[id] - offsets[id], Charsets.ISO_8859_1)
 
+        /** Of a page, in points. */
+        fun height(page: Int): Float =
+            Regex("""/MediaBox \[\s*\S+ \S+ \S+ ([0-9.]+)""").find(text(page))?.groupValues?.get(1)?.toFloat() ?: 0f
+
         private fun head(id: Int): String = String(pdf, offsets[id], minOf(ends[id] - offsets[id], 300), Charsets.ISO_8859_1)
 
         private fun findPages(): Boolean {
@@ -129,7 +133,7 @@ internal object PdfFinish {
                     put("\nendstream\nendobj\n")
                 } else if (onPage.isNotEmpty()) {
                     val page = file.text(id)
-                    val height = Regex("""/MediaBox \[\s*\S+ \S+ \S+ ([0-9.]+)""").find(page)?.groupValues?.get(1)?.toFloat() ?: 0f
+                    val height = file.height(id)
                     put(page.replaceFirst("<<", "<</Annots [${onPage.indices.joinToString(" ") { "${next + it} 0 R" }}]\n"))
                     for (link in onPage) {
                         offsets[next] = position
@@ -150,7 +154,8 @@ internal object PdfFinish {
         }
 
         private fun action(target: Target): String = when (target) {
-            is Target.Page -> "/Dest [${file.pages[target.index]} 0 R /Fit]"
+            // To the top of the page. Android itself only follows links that are written like this.
+            is Target.Page -> file.pages[target.index].let { "/A <</Type /Action\n/S /GoTo\n/D [$it 0 R /XYZ 0 ${file.height(it)} 0]>>" }
             is Target.Web -> "/A <</Type /Action\n/S /URI\n/URI (${escaped(target.url)})>>"
         }
 

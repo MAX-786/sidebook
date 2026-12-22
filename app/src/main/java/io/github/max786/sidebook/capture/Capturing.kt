@@ -58,8 +58,8 @@ interface OverlayActions {
 
 /**
  * One stretch of taking notes, from "Start capturing" until "Stop". Android may end the sharing of
- * the screen in between, for example when the screen is locked. The tab stays then, and the next
- * tap asks for it again.
+ * the screen in between, for example when the screen is locked. Where the tab may stay without it, the
+ * next tap asks for it again. Otherwise a notification does.
  *
  * Everything here runs on the main thread. Only one thing is captured at a time.
  */
@@ -112,7 +112,10 @@ internal class Capturing(private val service: CaptureService, private val graph:
         projection.registerCallback(
             object : MediaProjection.Callback() {
                 override fun onStop() {
-                    if (share?.projection === projection) endSharing()
+                    if (share?.projection !== projection) return
+                    endSharing()
+                    // With the view of the screen, Android has also taken back what allowed the tab.
+                    if (!Access.canShowTab(service)) leave(offersToGoOn = true)
                 }
             },
             Handler(Looper.getMainLooper()),
@@ -465,7 +468,9 @@ internal class Capturing(private val service: CaptureService, private val graph:
 
     // The end
 
-    fun stop() {
+    fun stop() = leave(offersToGoOn = false)
+
+    private fun leave(offersToGoOn: Boolean) {
         if (isClosing) return
         isClosing = true
         closePanel()
@@ -474,7 +479,9 @@ internal class Capturing(private val service: CaptureService, private val graph:
         scope.launch {
             // A clip is saved before everything goes away.
             withTimeoutOrNull(8_000) { work?.join() }
+            val target = control.target.value
             service.finish()
+            if (offersToGoOn && target != null) service.offerToGoOn(target)
         }
     }
 

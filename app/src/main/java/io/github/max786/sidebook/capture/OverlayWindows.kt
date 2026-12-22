@@ -5,6 +5,7 @@ import android.graphics.PixelFormat
 import android.hardware.display.DisplayManager
 import android.os.Build
 import android.util.DisplayMetrics
+import android.util.Log
 import android.view.Display
 import android.view.Gravity
 import android.view.SurfaceControl
@@ -95,8 +96,13 @@ class OverlayWindows(service: Context) {
         container.setViewTreeLifecycleOwner(owner)
         container.setViewTreeSavedStateRegistryOwner(owner)
         container.addView(ComposeView(context).apply { setContent { SidebookTheme(OverlayColors, content) } })
-        manager.addView(container, params)
-        views[container] = params
+        try {
+            manager.addView(container, params)
+            views[container] = params
+        } catch (denied: WindowManager.BadTokenException) {
+            // The permission can go at any moment, together with the view of the screen.
+            Log.w("Sidebook", "Not allowed to show a window", denied)
+        }
         return container
     }
 

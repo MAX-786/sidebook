@@ -10,12 +10,13 @@ import androidx.activity.ComponentActivity
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.platform.AndroidUiDispatcher
 import androidx.test.ext.junit.rules.ActivityScenarioRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import io.github.max786.sidebook.ink.InkStroke
 import io.github.max786.sidebook.ink.InkTool
 import io.github.max786.sidebook.ink.brush
-import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.CoroutineScope
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -39,7 +40,7 @@ class WetInkTest {
                 area = Rect(100f, 40f, 900f, 640f)
                 open("page", Size(400f, 300f))
             }
-            result = work(WetInk(it.window.decorView, viewport, MainScope()))
+            result = work(WetInk(it.window.decorView, viewport, CoroutineScope(AndroidUiDispatcher.Main)))
         }
         return result
     }

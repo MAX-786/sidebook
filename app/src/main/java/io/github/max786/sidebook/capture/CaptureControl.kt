@@ -31,6 +31,10 @@ class CaptureControl(private val settings: SettingsStore) {
     /** Set by the service while the tab is on the screen. */
     internal var running: Capturing? = null
 
+    /** The tab is only allowed until the sharing of the screen ends. */
+    var isTabLent = false
+        internal set
+
     /** Where captures go. Null while nothing is being captured. */
     val target: StateFlow<CaptureTarget?> = aim.asStateFlow()
 
