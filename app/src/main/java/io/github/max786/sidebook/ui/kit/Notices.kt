@@ -35,6 +35,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalAccessibilityManager
@@ -124,6 +125,8 @@ fun NoticeHost(notices: Notices, modifier: Modifier = Modifier) {
         if (passing != null) {
             // Nobody reads it while another app is in front. A backup, for example, can end then.
             lifecycle.withStarted { }
+            // The time begins with the first picture of it. A screen that is only just opening can keep that waiting.
+            repeat(2) { withFrameNanos { } }
             // Android knows whether the user needs more time to read it, or to reach a button.
             delay(accessibility?.calculateRecommendedTimeoutMillis(passing.forMs, containsText = true, containsControls = passing.action != null) ?: passing.forMs)
             notices.takeBack(passing)
