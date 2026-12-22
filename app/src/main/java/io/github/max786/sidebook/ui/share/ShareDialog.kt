@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -28,6 +29,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.withResumed
 import io.github.max786.sidebook.data.Clip
 import io.github.max786.sidebook.data.Lesson
 import io.github.max786.sidebook.export.Format
@@ -40,6 +43,7 @@ import io.github.max786.sidebook.ui.kit.Segmented
 import io.github.max786.sidebook.ui.theme.Theme
 import io.github.max786.sidebook.ui.theme.Type
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import java.io.File
@@ -50,6 +54,7 @@ fun ShareDialog(name: String, lessons: List<Lesson>, onDismiss: () -> Unit) {
     val context = LocalContext.current
     val graph = context.graph
     val notices = LocalNotices.current
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
     val scope = rememberCoroutineScope()
     val colors = Theme.colors
     var format by rememberSaveable { mutableStateOf(Format.Sidebook) }
@@ -57,11 +62,13 @@ fun ShareDialog(name: String, lessons: List<Lesson>, onDismiss: () -> Unit) {
     var progress by remember { mutableFloatStateOf(0f) }
     /** Path of the finished file while a place for it is chosen. Android can end the app behind that choice. */
     var ready by rememberSaveable { mutableStateOf<String?>(null) }
+    var isShown by remember { mutableStateOf(true) }
+    DisposableEffect(Unit) { onDispose { isShown = false } }
     val pages = lessons.sumOf { it.pages.size }
     val clips = lessons.sumOf { lesson -> lesson.pages.sumOf { page -> page.elements.count { it is Clip } } }
     val bytes by produceState<Long?>(null, lessons) { value = graph.notebookFile.sizeOf(lessons.map { it.id }) }
 
-    fun start(problem: String, task: suspend () -> Unit) {
+    fun start(problem: String, scope: CoroutineScope, task: suspend () -> Unit) {
         progress = 0f
         work = scope.launch {
             try {
@@ -79,24 +86,29 @@ fun ShareDialog(name: String, lessons: List<Lesson>, onDismiss: () -> Unit) {
 
     suspend fun file(landscape: Boolean? = null): File = graph.outbox.make(format, name, lessons.map { it.id }, landscape) { progress = it }
 
-    /** Makes the file, then does something with it. */
-    fun make(landscape: Boolean? = null, then: suspend (File) -> Unit) =
-        start("The file could not be made. The storage may be full.") { then(file(landscape)) }
+    /** Makes the file, then hands it over. Android lets nothing open while another app is in front, so that waits until this one is back. */
+    fun make(landscape: Boolean? = null, then: (File) -> Unit) =
+        start("The file could not be made. The storage may be full.", scope) {
+            val made = file(landscape)
+            lifecycle.withResumed { then(made) }
+        }
 
     val saveAs = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(format.mime)) { uri ->
         val made = ready?.let(::File)
         ready = null
-        if (uri != null) start("The file could not be saved there") {
+        // It can take minutes, and goes on when a new page takes the place of this dialog.
+        if (uri != null) start("The file could not be saved there", graph.scope) {
             // Android can have emptied the cache in the meantime.
             val file = graph.outbox.save(uri, onProgress = { progress = it }) { made?.takeIf { it.exists() } ?: file() }
             notices.show("${file.name} saved")
-            onDismiss()
+            if (isShown) onDismiss()
         }
     }
 
     SbDialog(
         title = "Share $name",
-        onDismiss = onDismiss,
+        // A hand beside the dialog must not end the work. "Cancel" does.
+        onDismiss = { if (work == null) onDismiss() },
         actions = {
             if (work != null) {
                 SbButton("Cancel", { work?.cancel() }, kind = ButtonKind.Quiet)

@@ -37,8 +37,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
+import androidx.lifecycle.withResumed
 import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberDecoratedNavEntries
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
@@ -131,6 +133,7 @@ fun SidebookRoot(host: AppHost) {
 private fun Screens(host: AppHost) {
     val graph = LocalContext.current.graph
     val notices = LocalNotices.current
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
     val scope = rememberCoroutineScope()
     val stack = rememberSaveable(saver = stackSaver) { mutableStateListOf(LibraryDestination) }
     var document by rememberSaveable { mutableStateOf<Uri?>(null) }
@@ -208,7 +211,9 @@ private fun Screens(host: AppHost) {
     val shareClip: (File, String) -> Unit = { file, title ->
         scope.launch {
             try {
-                if (!graph.outbox.sendCopy(graph.app, file, title, "video/mp4")) notices.show("No app on this device takes files")
+                val copy = graph.outbox.copy(file, title)
+                // Android lets nothing open while another app is in front.
+                lifecycle.withResumed { if (!graph.outbox.send(graph.app, copy, "video/mp4")) notices.show("No app on this device takes files") }
             } catch (failure: IOException) {
                 Log.w("Sidebook", "Could not share a clip", failure)
                 notices.show("The clip could not be shared. The storage may be full.")

@@ -96,7 +96,7 @@ class Outbox(
         return folder.listFiles().orEmpty().filter { it.lastModified() < limit }
     }
 
-    /** Offers a file to messengers, mail and everything else that takes files. */
+    /** Offers a file to messengers, mail and everything else that takes files. False when there is nothing like that. */
     fun send(from: Context, file: File, mime: String): Boolean {
         val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", file)
         val intent = Intent(Intent.ACTION_SEND)
@@ -115,18 +115,15 @@ class Outbox(
         }
     }
 
-    /** Sends a file from the notes under a name that says what it is. False when no app takes it. */
-    suspend fun sendCopy(from: Context, file: File, name: String, mime: String): Boolean {
-        val copy = withContext(Dispatchers.IO) {
-            val copy = newFile("${fileName(name)}.${file.extension}")
-            try {
-                file.copyTo(copy)
-            } catch (failure: IOException) {
-                copy.parentFile?.deleteRecursively()
-                throw failure
-            }
+    /** Copies a file from the notes, under a name that says what it is, so that it can be sent. */
+    suspend fun copy(file: File, name: String): File = withContext(Dispatchers.IO) {
+        val copy = newFile("${fileName(name)}.${file.extension}")
+        try {
+            file.copyTo(copy)
+        } catch (failure: IOException) {
+            copy.parentFile?.deleteRecursively()
+            throw failure
         }
-        return send(from, copy, mime)
     }
 
     /** Writes everything into one file at the place the user picked. False when that fails. One backup after the other. */
