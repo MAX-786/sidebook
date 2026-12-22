@@ -221,6 +221,7 @@ fun LibraryScreen(
         },
         onRemove = {
             val undo = notes.removeSection(notebook.id, it.id)
+            if (choice?.into?.id == it.id) choice = null
             notices.show("${it.name} removed", "Undo", onAction = undo)
         },
         onFold = { section -> notes.updateSection(notebook.id, section.id) { it.copy(folded = !it.folded) } },
