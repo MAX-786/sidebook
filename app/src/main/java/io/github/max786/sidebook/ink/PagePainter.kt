@@ -6,7 +6,6 @@ import android.graphics.Matrix
 import android.graphics.Paint
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Canvas
@@ -247,7 +246,7 @@ class PagePainter(context: Context) {
             return
         }
         val outline = Path().apply {
-            addRoundRect(RoundRect(Rect(frame.x, frame.y, frame.right, frame.bottom), corner))
+            addRoundRect(RoundRect(frame.rect, corner))
         }
         clipPath(outline) {
             // Drawn in the image's own pixels, so the frame can have a fractional size.

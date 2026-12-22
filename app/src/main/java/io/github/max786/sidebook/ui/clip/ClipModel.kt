@@ -8,7 +8,6 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.max786.sidebook.data.Clip
@@ -23,6 +22,7 @@ import io.github.max786.sidebook.ink.InkLayers
 import io.github.max786.sidebook.ink.InkStroke
 import io.github.max786.sidebook.ink.erasePart
 import io.github.max786.sidebook.ink.isTouchedBy
+import io.github.max786.sidebook.ink.rect
 import kotlinx.coroutines.launch
 import kotlin.math.max
 
@@ -198,7 +198,7 @@ class ClipModel(
     fun textAt(point: Offset, atMs: Long): Pair<Mark, TextBox>? {
         val clip = clip() ?: return null
         return shown(clip, atMs).asReversed().firstNotNullOfOrNull { mark ->
-            mark.texts.lastOrNull { Rect(it.frame.x, it.frame.y, it.frame.right, it.frame.bottom).inflate(clip.unit * 8).contains(point) }
+            mark.texts.lastOrNull { it.frame.rect.inflate(clip.unit * 8).contains(point) }
                 ?.let { mark to it }
         }
     }
