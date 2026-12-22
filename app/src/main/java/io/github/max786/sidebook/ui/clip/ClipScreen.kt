@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsIgnoringVisibility
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
@@ -38,6 +39,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isCtrlPressed
@@ -187,11 +189,13 @@ fun ClipScreen(
         val flat = short && width >= 600.dp
         val compact = width < 700.dp && !flat
         val density = LocalDensity.current
+        // With large text, the time and the buttons for speed and loop do not fit beside each other on a phone.
+        val stacked = compact && !short && width < 270.dp * density.fontScale
         val bottom = WindowInsets.navigationBarsIgnoringVisibility.asPaddingValues().calculateBottomPadding()
         val onPen: ((PenSettings) -> PenSettings) -> Unit = graph.settings::updatePen
         Column(Modifier.fillMaxSize()) {
             Row(
-                Modifier.fillMaxWidth().height(if (flat) 56.dp else 64.dp).padding(horizontal = 10.dp),
+                Modifier.fillMaxWidth().heightIn(min = if (flat) 56.dp else 64.dp).padding(horizontal = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 SbIconButton(Icons.Back, "Back", onBack)
@@ -216,8 +220,14 @@ fun ClipScreen(
             }
             Box(
                 Modifier.weight(1f).onSizeChanged {
-                    val margin = with(density) { 14.dp.toPx() }
-                    viewport.area = Rect(margin, margin / 2, it.width - margin, (it.height - margin).coerceAtLeast(margin + 1))
+                    with(density) {
+                        val margin = 14.dp.toPx()
+                        val top = margin / 2
+                        val whole = (it.height - margin).coerceAtLeast(margin + 1)
+                        // The picture ends above the tools, unless hardly anything would be left of it in a low window.
+                        val aboveTools = (whole - 60.dp.toPx()).coerceAtLeast(minOf(whole, top + 120.dp.toPx()))
+                        viewport.area = Rect(margin, top, it.width - margin, if (compact) aboveTools else whole)
+                    }
                 },
             ) {
                 ClipStage(
@@ -236,7 +246,7 @@ fun ClipScreen(
                 if (flat) {
                     FlatControls(model, clip, player, file, poster)
                 } else {
-                    PlayRow(model, clip, player, compact, namesOptions = width >= 900.dp)
+                    PlayRow(model, clip, player, compact, stacked, namesOptions = width >= 900.dp)
                     ClipTimeline(
                         model, clip, player, file, poster,
                         stripHeight = if (short) 38.dp else 58.dp,
@@ -254,7 +264,7 @@ fun ClipScreen(
 }
 
 @Composable
-private fun PlayRow(model: ClipModel, clip: Clip, player: ClipPlayer, compact: Boolean, namesOptions: Boolean) {
+private fun PlayRow(model: ClipModel, clip: Clip, player: ClipPlayer, compact: Boolean, stacked: Boolean, namesOptions: Boolean) {
     val colors = Theme.colors
     fun step(frames: Int) {
         model.finishText()
@@ -264,11 +274,13 @@ private fun PlayRow(model: ClipModel, clip: Clip, player: ClipPlayer, compact: B
         if (!compact) SbIconButton(Icons.StepBack, "One frame back", { step(-1) }, tint = colors.inkSoft)
         PlayButton(player)
         if (!compact) SbIconButton(Icons.StepForward, "One frame forward", { step(1) }, tint = colors.inkSoft)
-        Position(player, clip, Modifier.padding(start = 6.dp, end = 12.dp))
-        SpeedButton(model, clip, player)
-        LoopButton(model, player, Modifier.padding(start = 6.dp))
+        // Where it is narrow, the buttons get their room first.
+        val place = if (compact) Modifier.weight(1f, fill = false).padding(start = 6.dp, end = 8.dp) else Modifier.padding(start = 6.dp, end = 12.dp)
+        Position(player, clip, place)
+        if (!stacked) SpeedAndLoop(model, clip, player)
         if (!compact) Box(Modifier.weight(1f).padding(start = 12.dp), contentAlignment = Alignment.CenterEnd) { NoteOptions(model, clip, namesOptions) }
     }
+    if (stacked) SpeedAndLoop(model, clip, player)
 }
 
 /** Everything in one line. The options of a chosen note take the place of speed and loop, so nothing else moves. */
@@ -284,10 +296,7 @@ private fun FlatControls(model: ClipModel, clip: Clip, player: ClipPlayer, file:
             if (clip.marks.any { it.id == model.selectedId }) {
                 NoteOptions(model, clip, isNamed = false, isShort = true)
             } else {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    SpeedButton(model, clip, player)
-                    LoopButton(model, player)
-                }
+                SpeedAndLoop(model, clip, player)
             }
         }
     }
@@ -300,7 +309,15 @@ private fun PlayButton(player: ClipPlayer) {
 }
 
 @Composable
-private fun LoopButton(model: ClipModel, player: ClipPlayer, modifier: Modifier = Modifier) {
+private fun SpeedAndLoop(model: ClipModel, clip: Clip, player: ClipPlayer) {
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        SpeedButton(model, clip, player)
+        LoopButton(model, player)
+    }
+}
+
+@Composable
+private fun LoopButton(model: ClipModel, player: ClipPlayer) {
     SbChip(
         "Loop",
         {
@@ -308,15 +325,15 @@ private fun LoopButton(model: ClipModel, player: ClipPlayer, modifier: Modifier 
             val loop = player.loop
             model.update { it.copy(loop = loop) }
         },
-        modifier,
         selected = player.loop != null,
         icon = Icons.Loop,
     )
 }
 
+/** Where the clip is, and its length, which is left out where there is no room for all of it. */
 @Composable
 private fun Position(player: ClipPlayer, clip: Clip, modifier: Modifier = Modifier) {
-    Text("${formatTenths(player.positionMs)} / ${formatTime(clip.durationMs + 500)}", style = Type.number, modifier = modifier)
+    Text("${formatTenths(player.positionMs)} /\u00A0${formatTime(clip.durationMs + 500)}", style = Type.number, modifier = modifier, maxLines = 1)
 }
 
 @Composable
@@ -383,7 +400,9 @@ private fun ClipTools(model: ClipModel, pen: PenSettings, onPen: ((PenSettings) 
             Popover(options, onDismiss = { options = false }) {
                 Column(Modifier.width(300.dp).padding(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("Thickness", style = Type.meta, color = Theme.colors.inkSoft)
-                    LinePreview(Color(pen.clipColor), pen.clipPenSize, paper = Color(0xFF17191C))
+                    // Like a dark video. Black needs a bright one.
+                    val color = Color(pen.clipColor)
+                    LinePreview(color, pen.clipPenSize, paper = if (color.luminance() < 0.1f) Color(0xFFDDE1E4) else Color(0xFF17191C))
                     SbSlider(pen.clipPenSize, { size -> onPen { it.copy(clipPenSize = size) } }, 2f..14f, "Thickness")
                 }
             }
