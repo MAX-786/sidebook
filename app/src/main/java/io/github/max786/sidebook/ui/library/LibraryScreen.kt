@@ -67,7 +67,7 @@ class LibraryActions(
     val onImport: () -> Unit,
     val onSettings: () -> Unit,
     /** Opens what was deleted lately. The settings lead there too. */
-    val onDeleted: () -> Unit = onSettings,
+    val onDeleted: () -> Unit,
 )
 
 /** Lessons being chosen, to do something with all of them. They are all in one notebook. */
@@ -85,7 +85,7 @@ fun LibraryScreen(
     capturing: Boolean,
     actions: LibraryActions,
     /** Goes up with every file that was added. What is new is to be seen then, and not an old search. */
-    added: Int = 0,
+    added: Int,
 ) {
     val graph = LocalContext.current.graph
     val notes = graph.notes

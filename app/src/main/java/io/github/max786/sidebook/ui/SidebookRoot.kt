@@ -129,6 +129,8 @@ private fun Screens(host: AppHost) {
     val scope = rememberCoroutineScope()
     val stack = rememberSaveable(saver = stackSaver) { mutableStateListOf(LibraryDestination) }
     var document by rememberSaveable { mutableStateOf<Uri?>(null) }
+    /** Goes up with every file that was added. */
+    var added by rememberSaveable { mutableIntStateOf(0) }
     /** A name, followed by the lessons that are being shared under it. */
     var sharing by rememberSaveable { mutableStateOf<List<String>?>(null) }
     val shareLesson: (String) -> Unit = { id -> sharing = listOf(graph.notes.lesson(id)?.title.orEmpty(), id) }
@@ -218,7 +220,9 @@ private fun Screens(host: AppHost) {
                         onShare = { name, lessonIds -> sharing = listOf(name) + lessonIds },
                         onImport = import,
                         onSettings = { open(SettingsDestination) },
+                        onDeleted = { open(DeletedDestination) },
                     ),
+                    added = added,
                 )
             }
             entry<LessonDestination> { place ->
@@ -286,6 +290,7 @@ private fun Screens(host: AppHost) {
             onDismiss = { document = null },
             onAdded = { notebookId ->
                 document = null
+                added++
                 if (notebookId != null) graph.settings.update { it.copy(lastNotebookId = notebookId) }
                 while (stack.size > 1) stack.removeAt(stack.lastIndex)
             },
