@@ -147,6 +147,9 @@ private fun Screens(host: AppHost) {
     DisposableEffect(graph) {
         graph.arrivals.receive { arrival ->
             wentBack = false
+            // A page that arrives is there to be written on, so no dialog may lie over it.
+            sharing = null
+            document = (arrival as? Arrival.Document)?.uri
             val places = (arrival as? Arrival.Places)?.destinations.orEmpty()
             val isOpen = arrival is Arrival.Places && stack.drop(1) == places
             if (!isOpen) {
@@ -155,10 +158,7 @@ private fun Screens(host: AppHost) {
                 stack += LibraryDestination
                 stack += places
                 arrived++
-                when (arrival) {
-                    is Arrival.Places -> arrival.words?.let { notices.show(it) }
-                    is Arrival.Document -> document = arrival.uri
-                }
+                (arrival as? Arrival.Places)?.words?.let { notices.show(it) }
             }
         }
         onDispose(graph.arrivals::stopReceiving)
