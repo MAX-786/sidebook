@@ -267,15 +267,16 @@ private fun QuickButton() {
     val context = LocalContext.current
     val graph = context.graph
     val settings by graph.settings.state.collectAsStateWithLifecycle()
+    val name = stringResource(R.string.capture_tile)
     ActionRow(
         "Start from the quick settings",
-        "Adds \"${stringResource(R.string.capture_tile)}\" to the buttons at the top of the screen, to start and stop without leaving the video",
+        "Adds \"$name\" to the buttons at the top of the screen, to start and stop without leaving the video",
         if (settings.tileAdded) "Added" else "Add",
         isDone = settings.tileAdded,
     ) {
         context.getSystemService(StatusBarManager::class.java).requestAddTileService(
             ComponentName(context, CaptureTile::class.java),
-            context.getString(R.string.capture_tile),
+            name,
             Icon.createWithResource(context, R.drawable.ic_notification),
             context.mainExecutor,
         ) { result ->
