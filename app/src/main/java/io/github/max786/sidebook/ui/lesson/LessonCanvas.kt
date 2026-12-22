@@ -85,6 +85,7 @@ import io.github.max786.sidebook.ui.canvas.write
 import io.github.max786.sidebook.ui.theme.Theme
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
@@ -310,6 +311,9 @@ internal class TouchState(
     private var lastTapTime = 0L
     private var lastTap = Offset.Zero
 
+    /** The key of the pages that were tapped last. Null behind the last page. */
+    private var lastTapped: String? = null
+
     val spread: Spread? get() = spreads.getOrNull(pager.currentPage)
     fun erases(change: PointerInputChange) = model.tool == Tool.Eraser || penErases(change)
 
@@ -365,7 +369,11 @@ internal class TouchState(
     fun turnTo(index: Int) {
         val target = index.coerceIn(0, (pager.pageCount - 1).coerceAtLeast(0))
         turnedTo(target)
-        move { pager.animateScrollToPage(target, animationSpec = spring(dampingRatio = 1f, stiffness = 420f)) }
+        move {
+            launch { pager.animateScrollToPage(target, animationSpec = spring(dampingRatio = 1f, stiffness = 420f)) }
+            // Two fingers move the page itself too. It goes back to its place, also when there is no other to turn to.
+            viewport.settle()
+        }
     }
 
     private fun turnedTo(index: Int) {
@@ -380,11 +388,12 @@ internal class TouchState(
         lastTapTime = if (doubleTap) 0 else time
         lastTap = position
         if (doubleTap) {
-            // The first of the two may have selected something.
+            // The first of the two may have selected something, or added this page.
             model.clearSelection()
-            if (spread != null) move { viewport.toggleZoom(position) }
+            if (spread != null && spread.key == lastTapped) move { viewport.toggleZoom(position) }
             return
         }
+        lastTapped = spread?.key
         if (spread == null) {
             actions.onEndTapped()
             return
@@ -406,7 +415,7 @@ internal class TouchState(
         when {
             model.writing && model.tool == Tool.Text && clip == null -> {
                 val isNew = model.editing == null && model.textAt(placed, onPage) == null
-                if (isNew) ifNotTwice { model.editTextAt(placed, onPage) } else model.editTextAt(placed, onPage)
+                if (isNew) ifNotTwice { startText(placed, onPage) } else model.editTextAt(placed, onPage)
             }
             model.writing && model.tool == Tool.Select -> model.selectAt(placed, onPage, reach = 8 * dp / viewport.placement.scale)
             model.editing != null -> model.finishText()
@@ -422,6 +431,11 @@ internal class TouchState(
         viewport.settle()
         delay(DOUBLE_TAP_MS)
         act()
+    }
+
+    /** Types on the page that was tapped, unless another tool or page was chosen since. */
+    private fun startText(placed: PlacedPage, point: Offset) {
+        if (model.writing && model.tool == Tool.Text && model.currentPageId == placed.ref.id) model.editTextAt(placed, point)
     }
 
     /** A tap with two fingers undoes, with three it redoes. */
@@ -651,7 +665,8 @@ private suspend fun AwaitPointerEventScope.navigate(touch: TouchState, first: Po
         event.changes.forEach { it.consume() }
         if (pen != null) return pen
         if (event.changes.count { it.pressed } > 1) {
-            if (turning) touch.turnTo(touch.pager.currentPage)
+            // A page lies flat before two fingers zoom it.
+            if (turning) touch.holdStill()
             return pinch(touch)
         }
         val change = event.changes.firstOrNull { it.id == first.id } ?: return null
