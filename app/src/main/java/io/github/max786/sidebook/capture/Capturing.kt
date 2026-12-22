@@ -338,6 +338,7 @@ internal class Capturing(private val service: CaptureService, private val graph:
             AreaSelector(
                 still,
                 settings.area,
+                windows.area(clearOfCameras = true),
                 onCancel = { choice.complete(null) },
                 onChosen = { area, record -> choice.complete(Choice(area, record)) },
             )

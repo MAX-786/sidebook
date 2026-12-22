@@ -5,8 +5,10 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import io.github.max786.sidebook.ui.overlay.Grip
 import io.github.max786.sidebook.ui.overlay.atLeast
+import io.github.max786.sidebook.ui.overlay.gripAt
 import io.github.max786.sidebook.ui.overlay.pulled
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -40,5 +42,17 @@ class AreaTest {
         }
         val moved = Rect(100f, 100f, 300f, 200f).pulled(sides.last(), Offset(5000f, -5000f), screen, 64f)
         assertEquals(Rect(1080f, 0f, 1280f, 100f), moved)
+    }
+
+    @Test
+    fun `a side that lies under a bar of the system is held beside it`() {
+        val frame = Rect(200f, 100f, 900f, 800f)
+        val free = frame.intersect(Rect(0f, 24f, 1280f, 752f))
+        fun at(x: Float, y: Float) = gripAt(frame, free, Offset(x, y), reach = 30f)
+        assertEquals("just above the bar", sides[3], at(550f, 740f))
+        assertEquals("while a player hides the bar", sides[3], at(550f, 795f))
+        assertEquals("a side in sight", sides[0], at(190f, 400f))
+        assertEquals("the middle", sides[4], at(550f, 400f))
+        assertNull("beside the frame", at(100f, 400f))
     }
 }

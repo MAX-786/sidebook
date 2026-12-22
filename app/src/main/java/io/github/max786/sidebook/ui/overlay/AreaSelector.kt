@@ -11,6 +11,7 @@ import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
@@ -23,6 +24,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -38,10 +40,14 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.max
+import androidx.compose.ui.unit.toRect
 import io.github.max786.sidebook.data.Area
 import io.github.max786.sidebook.ui.kit.Icons
 import io.github.max786.sidebook.ui.kit.pressable
@@ -57,14 +63,27 @@ private val REACH = 30.dp
 
 /** Choosing a part of the screen, on a picture of it that holds still. */
 @Composable
-fun AreaSelector(still: ImageBitmap, last: Area?, onCancel: () -> Unit, onChosen: (Area, record: Boolean) -> Unit) {
+fun AreaSelector(
+    still: ImageBitmap,
+    last: Area?,
+    /** The part of the screen that the bars of the system leave free. A touch on them goes to them. */
+    safeArea: IntRect,
+    onCancel: () -> Unit,
+    onChosen: (Area, record: Boolean) -> Unit,
+) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val screen = with(LocalDensity.current) { Size(maxWidth.toPx(), maxHeight.toPx()) }
+        val density = LocalDensity.current
+        val screen = with(density) { Size(maxWidth.toPx(), maxHeight.toPx()) }
+        val fromTop = with(density) { max(34.dp, safeArea.top.toDp() + 12.dp) }
+        val fromBottom = with(density) { max(34.dp, maxHeight - safeArea.bottom.toDp() + 12.dp) }
+        var buttonsHeight by remember { mutableIntStateOf(with(density) { 60.dp.roundToPx() }) }
         // The buttons stay clear of the frame and its corners, on whichever side has room.
-        val room = with(LocalDensity.current) { 108.dp.toPx() }
-        val smallest = with(LocalDensity.current) { 64.dp.toPx() }
+        val gap = with(density) { 14.dp.toPx() }
+        val roomAbove = with(density) { fromTop.toPx() } + buttonsHeight + gap
+        val roomBelow = with(density) { fromBottom.toPx() } + buttonsHeight + gap
+        val smallest = with(density) { 64.dp.toPx() }
         var frame by remember(screen) {
-            val start = last ?: Area(0.2f, 0.16f, 0.8f, min(0.8f, 1f - room / screen.height))
+            val start = last ?: Area(0.2f, 0.16f, 0.8f, min(0.8f, 1f - roomBelow / screen.height))
             val chosen = Rect(start.left * screen.width, start.top * screen.height, start.right * screen.width, start.bottom * screen.height)
             mutableStateOf(chosen.atLeast(smallest, screen))
         }
@@ -76,7 +95,7 @@ fun AreaSelector(still: ImageBitmap, last: Area?, onCancel: () -> Unit, onChosen
                 awaitEachGesture {
                     val down = awaitFirstDown()
                     val before = frame
-                    val grip = gripAt(before, down.position, reach)
+                    val grip = gripAt(before, before.intersect(safeArea.toRect()), down.position, reach)
                     try {
                         drag(down.id) { change ->
                             val by = change.position - down.position
@@ -96,17 +115,20 @@ fun AreaSelector(still: ImageBitmap, last: Area?, onCancel: () -> Unit, onChosen
             around(frame)
         }
         val area = Area(frame.left / screen.width, frame.top / screen.height, frame.right / screen.width, frame.bottom / screen.height)
-        val atTop = frame.bottom > screen.height - room && frame.top > room
+        val atTop = frame.bottom > screen.height - roomBelow && frame.top > roomAbove
         val alpha by animateFloatAsState(if (isMoving) 0f else 1f, tween(if (isMoving) 90 else 160))
-        Row(
+        // On a phone held upright they do not fit beside each other.
+        FlowRow(
             Modifier
                 .align(if (atTop) Alignment.TopCenter else Alignment.BottomCenter)
-                .padding(vertical = 34.dp)
+                .padding(start = 12.dp, top = fromTop, end = 12.dp, bottom = fromBottom)
+                .onSizeChanged { buttonsHeight = it.height }
                 .graphicsLayer { this.alpha = alpha }
                 .background(Theme.colors.sheet, RoundedCornerShape(18.dp))
                 .border(1.dp, Theme.colors.line, RoundedCornerShape(18.dp))
                 .padding(6.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             PillButton("Cancel", onClick = onCancel)
             PillButton("Record clip", Icons.Clip) { onChosen(area, true) }
@@ -155,14 +177,15 @@ private fun PillButton(text: String, icon: ImageVector? = null, isMain: Boolean 
 /** Which sides of the frame follow the finger. All of them when it is moved as a whole. */
 internal data class Grip(val left: Boolean, val top: Boolean, val right: Boolean, val bottom: Boolean)
 
-private fun gripAt(frame: Rect, at: Offset, reach: Float): Grip? {
+/** [free] is the part of the frame beside the bars of the system. There, the sides that lie under a bar can be held. */
+internal fun gripAt(frame: Rect, free: Rect, at: Offset, reach: Float): Grip? {
     if (!frame.inflate(reach).contains(at)) return null
     // Inside a small frame the sides must leave some room in the middle to move it.
-    val inner = min(reach, min(frame.width, frame.height) / 3)
-    val left = at.x < frame.left + inner
-    val right = !left && at.x > frame.right - inner
-    val top = at.y < frame.top + inner
-    val bottom = !top && at.y > frame.bottom - inner
+    val inner = min(reach, min(free.width, free.height) / 3)
+    val left = at.x < free.left + inner
+    val right = !left && at.x > free.right - inner
+    val top = at.y < free.top + inner
+    val bottom = !top && at.y > free.bottom - inner
     return if (left || right || top || bottom) Grip(left, top, right, bottom) else Grip(true, true, true, true)
 }
 
