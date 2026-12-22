@@ -60,6 +60,9 @@ class OverlayWindows(
         context.registerComponentCallbacks(changes)
     }
 
+    /** How the screen is held right now, a moment before the windows get their new measures. For any thread. */
+    val rotation: Int get() = display.rotation
+
     /** The whole screen, turned the way it is held now. */
     fun screen(): ScreenSize {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {

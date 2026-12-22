@@ -31,6 +31,8 @@ class ClipRecorder(
     private val target: File,
     /** The user wants sound, and RECORD_AUDIO is granted. */
     withSound: Boolean,
+    /** Asked for every picture, on the thread of the screen. */
+    private val isHeldTheSame: () -> Boolean,
     /** Called on any thread when recording cannot go on. What there is can still be saved. */
     private val onFailed: () -> Unit,
 ) : ScreenSource.FrameListener {
@@ -82,15 +84,24 @@ class ClipRecorder(
     }
 
     override fun onFrame(timeNs: Long) {
-        if (isClosed) return
+        if (!canGoOn()) return
         // Screens with 60 to 144 pictures a second are thinned out. A picture that was left out is
         // still drawn a moment later if no other follows it.
         if (timeNs - lastDrawnNs >= SHORTEST_GAP_NS) drawOrGiveUp(timeNs) else drawAgainIn(CATCH_UP_MS)
     }
 
+    /** A turned screen would lie on its side in the clip. The picture before it is the last one. */
+    private fun canGoOn(): Boolean {
+        if (isClosed) return false
+        if (isHeldTheSame()) return true
+        isClosed = true
+        onFailed()
+        return false
+    }
+
     /** An encoder can fail at any time. On the thread of the screen, that would end the whole app. */
     private fun drawOrGiveUp(timeNs: Long) {
-        if (isClosed) return
+        if (!canGoOn()) return
         try {
             draw(timeNs)
         } catch (failure: Exception) {
@@ -120,7 +131,7 @@ class ClipRecorder(
     fun end() {
         hasPictures = runCatching {
             screen.call {
-                val couldGoOn = !isClosed
+                val couldGoOn = canGoOn()
                 isClosed = true
                 if (clock.startNs != 0L) {
                     if (couldGoOn) draw(System.nanoTime())
