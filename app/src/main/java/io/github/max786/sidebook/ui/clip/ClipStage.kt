@@ -239,7 +239,7 @@ private suspend fun PointerInputScope.handleTouches(touch: ClipTouch) = awaitEac
     // The hand often stays on the screen from one stroke to the next.
     while (true) {
         val next = pen ?: awaitPen() ?: break
-        // While text is typed, the picture can be lifted above the keyboard. Holding still, it comes down again.
+        // The pen means what lies under it now. Holding still, the picture can jump to its place.
         val start = touch.toPoints(next.position)
         touch.holdStill()
         touch.onPenSeen()
