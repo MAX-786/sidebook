@@ -615,13 +615,13 @@ internal class Capturing(private val service: CaptureService, private val graph:
 
     /** Goes on in the same lesson. */
     private fun aim(made: NewPage) {
-        if (isClosing) {
-            if (control.target.value == null) graph.settings.update { it.copy(captureLessonId = made.lesson.id) }
-            return
-        }
+        val target = if (isClosing) lastTarget else control.target.value
         // Without a video, for example during an advertisement, the choice is still to come true.
-        val isStillChosen = made.page.moment?.video == null && control.target.value == CaptureTarget.Into(made.lesson.id, isChosen = true)
-        onAim(CaptureTarget.Into(made.lesson.id, isStillChosen))
+        val isStillChosen = made.page.moment?.video == null && target == CaptureTarget.Into(made.lesson.id, isChosen = true)
+        val next = CaptureTarget.Into(made.lesson.id, isStillChosen)
+        if (!isClosing) return onAim(next)
+        lastTarget = next
+        if (control.target.value == null) graph.settings.update { it.copy(captureLessonId = made.lesson.id) }
     }
 
     private suspend fun open(made: NewPage, words: String? = null) {
@@ -656,8 +656,7 @@ internal class Capturing(private val service: CaptureService, private val graph:
     private fun leave(offersToGoOn: Boolean) {
         if (isClosing) return
         isClosing = true
-        val target = control.target.value
-        lastTarget = target
+        lastTarget = control.target.value
         // To everybody else, it is over now.
         control.ended()
         closePanel()
@@ -668,6 +667,8 @@ internal class Capturing(private val service: CaptureService, private val graph:
             withTimeoutOrNull(30_000) { recording?.join() }
             withTimeoutOrNull(8_000) { work?.join() }
             service.finish()
+            // In the lesson that the last clip has just got.
+            val target = lastTarget
             if (offersToGoOn && target != null && control.target.value == null) service.offerToGoOn(target)
         }
     }
