@@ -388,9 +388,10 @@ internal class Capturing(private val service: CaptureService, private val graph:
             SoundAnswer.Allowed -> Sound.On
             SoundAnswer.NotAsked -> Sound.NotAllowed
             SoundAnswer.Refused -> {
-                // Asking again before every clip would be a nuisance. The switch in the settings asks again.
+                // Asking again before every clip would be a nuisance. The switch in the settings asks again,
+                // but Android shows no question after the second time. Then only the words with the clip tell why.
                 graph.settings.update { it.copy(clipSound = false) }
-                Sound.Off
+                Sound.NotAllowed
             }
             SoundAnswer.Left -> {
                 beside.show(Beside.Words("Nothing was recorded, because the question about the sound was left open."))
@@ -404,6 +405,9 @@ internal class Capturing(private val service: CaptureService, private val graph:
         val share = share ?: return
         val region = withContext(Dispatchers.Default) { if (seen.isBlack()) null else seen.part(area, goesOn = true) }
             ?: return beside.show(Beside.Words("The screen is black. This app may not allow recording."))
+        if (isStorageFull()) return beside.show(Beside.Words("Nothing was recorded, because the storage is almost full."))
+        // Stopped before the clip has begun. Nobody would wait for it.
+        if (isClosing) return
 
         val limitMs = settings.clipSeconds * 1000L
         val isInClip = region.overlaps(tab.bounds)
@@ -412,6 +416,7 @@ internal class Capturing(private val service: CaptureService, private val graph:
         val end = CompletableDeferred<Unit>()
         endOfClip = end
         var clip: RecordedClip? = null
+        var ranOut = false
         val job = scope.launch {
             try {
                 clips.mkdirs()
@@ -425,7 +430,10 @@ internal class Capturing(private val service: CaptureService, private val graph:
                 val look = TabLook.Recording(SystemClock.elapsedRealtime(), limitMs, isInClip)
                 tab.look = look
                 try {
-                    withTimeoutOrNull(limitMs) { end.await() }
+                    withTimeoutOrNull(limitMs) {
+                        // A file that could not be finished would be lost as a whole. So the clip ends before that.
+                        while (!ranOut && withTimeoutOrNull(1_000) { end.await() } == null) ranOut = isStorageFull()
+                    }
                 } finally {
                     // Shows that the tap was noticed. Not in the clip, which still gets its last picture.
                     if (!isInClip) tab.look = look.copy(endedAtMs = SystemClock.elapsedRealtime())
@@ -444,18 +452,19 @@ internal class Capturing(private val service: CaptureService, private val graph:
         outline?.let(windows::remove)
         tab.look = restingLook()
 
-        val recorded = clip
-            ?: return beside.show(
-                Beside.Words("The clip could not be recorded." + if (clips.usableSpace < LITTLE_SPACE) " The storage is full." else ""),
-            )
+        val recorded = clip ?: return beside.show(Beside.Words("The clip could not be recorded. Please try again."))
         if (opensPage && settings.pauseVideo) playback.pause()
         val words = when {
-            sound == Sound.NotAllowed -> "This clip has no sound. Sidebook needs the permission for the microphone to record it."
+            ranOut -> "The clip ended early, because the storage is almost full."
+            sound == Sound.NotAllowed -> "This clip has no sound, because Sidebook may not use the microphone. You can allow it in Android's settings."
             sound == Sound.On && !recorded.hasSound && playback.wasHeard -> "This clip has no sound. The app may not allow recording it."
             else -> null
         }
         present(pages.addClip(target(), recorded, moment), recorded.poster, words)
     }
+
+    /** Asks about a folder that is always there. For one that is still to be made, the answer would be 0. */
+    private suspend fun isStorageFull() = withContext(Dispatchers.IO) { service.noBackupFilesDir.usableSpace < LITTLE_SPACE }
 
     private fun outline(region: IntRect): View {
         val params = windows.params(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT, LayoutParams.FLAG_NOT_TOUCHABLE)
@@ -583,7 +592,8 @@ internal class Capturing(private val service: CaptureService, private val graph:
         choosing?.complete(null)
         endOfClip?.complete(Unit)
         scope.launch {
-            // A clip is saved before everything goes away.
+            // Everything is saved before it goes away. A slow device needs its time to finish a clip.
+            withTimeoutOrNull(30_000) { recording?.join() }
             withTimeoutOrNull(8_000) { work?.join() }
             val target = control.target.value
             service.finish()
@@ -605,6 +615,8 @@ internal class Capturing(private val service: CaptureService, private val graph:
         const val HINT_MS = 7_000L
         const val BACK_MS = 10_000L
         const val OPEN_MS = 1_500L
+
+        /** Enough to finish a clip and its page. */
         const val LITTLE_SPACE = 20_000_000L
     }
 }

@@ -44,6 +44,9 @@ class ClipTimingTest {
     @Test
     fun `an encoder that refuses everything is not a crash`() {
         assertNull(ClipPlan.of(1600, 1000, 2, 2) { _, _ -> false })
+        // From one side to the other and as flat as can be. Made high enough, it is too wide. Other encoders take it.
+        assertNull(ClipPlan.of(1920, 96, 2, 2, 128, 128) { w, h -> w in 128..1920 && h in 128..1088 })
+        assertEquals(ClipPlan(1920, 96, 1920, 96), ClipPlan.of(1920, 96, 2, 2, 16, 16) { w, h -> w in 16..2048 && h in 16..2048 })
         assertNull(ClipPlan.of(1, 1, 2, 2, isSupported = anything))
     }
 

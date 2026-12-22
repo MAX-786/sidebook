@@ -49,7 +49,7 @@ class ClipRecorder(
 
     init {
         try {
-            pictures = PictureEncoder(region.width, region.height, file)
+            pictures = PictureEncoder(region.width, region.height, file, onFailed)
         } catch (failure: Exception) {
             file.finish(0)
             target.delete()

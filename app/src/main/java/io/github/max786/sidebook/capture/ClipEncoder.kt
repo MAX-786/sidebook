@@ -2,9 +2,11 @@ package io.github.max786.sidebook.capture
 
 import android.media.MediaCodec
 import android.media.MediaCodec.BufferInfo
+import android.media.MediaCodecInfo
 import android.media.MediaCodecInfo.CodecCapabilities
 import android.media.MediaCodecInfo.CodecProfileLevel
 import android.media.MediaCodecInfo.EncoderCapabilities
+import android.media.MediaCodecList
 import android.media.MediaFormat
 import android.media.MediaMuxer
 import android.os.Build
@@ -108,11 +110,14 @@ internal class ClipFile(file: File, private var expectsSound: Boolean, private v
     }
 }
 
-/** H.264 from a surface. The screen is drawn into [input], and a thread of its own carries the result into the file. */
-internal class PictureEncoder(regionWidth: Int, regionHeight: Int, private val file: ClipFile) {
+/**
+ * H.264 from a surface. The screen is drawn into [input], and a thread of its own carries the result into the
+ * file. When the encoder fails on the way, [onFailed] is called.
+ */
+internal class PictureEncoder(regionWidth: Int, regionHeight: Int, private val file: ClipFile, private val onFailed: () -> Unit) {
     val plan: ClipPlan
     val input: Surface
-    private val codec = MediaCodec.createEncoderByType(MIME)
+    private val codec: MediaCodec
     private val output = Thread(::carry, "clip picture")
 
     @Volatile private var isComplete = false
@@ -121,15 +126,11 @@ internal class PictureEncoder(regionWidth: Int, regionHeight: Int, private val f
     private var lastRequestUs = 0L
 
     init {
+        val (encoder, size) = encoderFor(regionWidth, regionHeight)
+        codec = encoder
+        plan = size
         try {
-            val abilities = codec.codecInfo.getCapabilitiesForType(MIME)
-            val video = checkNotNull(abilities.videoCapabilities)
-            plan = ClipPlan.of(
-                regionWidth, regionHeight, video.widthAlignment, video.heightAlignment, video.supportedWidths.lower, video.supportedHeights.lower,
-            ) { w, h ->
-                video.areSizeAndRateSupported(w, h, FRAMES_PER_SECOND.toDouble())
-            } ?: throw IOException("$regionWidth x $regionHeight cannot be recorded on this device")
-            configure(abilities)
+            configure(codec.codecInfo.getCapabilitiesForType(MIME))
             input = codec.createInputSurface()
             codec.start()
             output.start()
@@ -200,6 +201,7 @@ internal class PictureEncoder(regionWidth: Int, regionHeight: Int, private val f
             }
         } catch (_: Exception) {
             // The encoder failed or was stopped early. Then isComplete stays false.
+            onFailed()
         }
     }
 
@@ -226,6 +228,25 @@ internal class PictureEncoder(regionWidth: Int, regionHeight: Int, private val f
         const val FRAMES_PER_SECOND = 30
         private const val PATIENCE_MS = 4_000L
         private const val MIME = MediaFormat.MIMETYPE_VIDEO_AVC
+
+        /** The encoder of the device, or another one when a long and flat strip does not fit into that. */
+        private fun encoderFor(width: Int, height: Int): Pair<MediaCodec, ClipPlan> {
+            val usual = MediaCodec.createEncoderByType(MIME)
+            usual.codecInfo.planFor(width, height)?.let { return usual to it }
+            usual.release()
+            for (info in MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos) {
+                val plan = if (info.isEncoder && MIME in info.supportedTypes) info.planFor(width, height) else null
+                if (plan != null) return MediaCodec.createByCodecName(info.name) to plan
+            }
+            throw IOException("$width x $height cannot be recorded on this device")
+        }
+
+        private fun MediaCodecInfo.planFor(width: Int, height: Int): ClipPlan? {
+            val video = getCapabilitiesForType(MIME).videoCapabilities ?: return null
+            return ClipPlan.of(
+                width, height, video.widthAlignment, video.heightAlignment, video.supportedWidths.lower, video.supportedHeights.lower,
+            ) { w, h -> video.areSizeAndRateSupported(w, h, FRAMES_PER_SECOND.toDouble()) }
+        }
     }
 }
 

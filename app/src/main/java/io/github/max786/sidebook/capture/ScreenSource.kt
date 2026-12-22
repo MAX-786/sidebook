@@ -51,6 +51,7 @@ class ScreenSource(private val projection: MediaProjection, size: ScreenSize) {
     private val matrix = FloatArray(16)
     private var on = false
     private var hasFrame = false
+    private var isReleased = false
     private var recorder: FrameListener? = null
     private val waiting = ArrayDeque<() -> Unit>()
 
@@ -79,6 +80,8 @@ class ScreenSource(private val projection: MediaProjection, size: ScreenSize) {
     )
 
     private fun onFrameAvailable() {
+        // A frame can be on its way when the sharing ends.
+        if (isReleased) return
         // Always taken over, even if nobody wants it, or no further frame would come.
         texture.updateTexImage()
         texture.getTransformMatrix(matrix)
@@ -186,6 +189,7 @@ class ScreenSource(private val projection: MediaProjection, size: ScreenSize) {
     fun release() {
         try {
             call {
+                isReleased = true
                 if (::display.isInitialized) display.release()
                 if (::surface.isInitialized) surface.release()
                 if (::texture.isInitialized) texture.release()
