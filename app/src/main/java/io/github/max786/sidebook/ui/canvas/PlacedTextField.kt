@@ -85,6 +85,7 @@ fun PlacedTextField(
     LaunchedEffect(box.id, keyboard, screen, viewport.base, moves) {
         if (keyboard == 0) return@LaunchedEffect
         val lowest = screen.height + below - keyboard - with(density) { 20.dp.toPx() }
+        viewport.makeRoom(viewport.area.bottom - lowest)
         var zoom = viewport.zoom
         snapshotFlow { layout()?.run { getCursorRect(field.selection.end.coerceAtMost(layoutInput.text.length)) } }.collect { line ->
             // Fingers that zoom decide themselves what is in sight.

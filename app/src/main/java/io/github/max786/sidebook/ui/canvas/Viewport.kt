@@ -78,7 +78,7 @@ class Viewport {
             use.value = value
         }
 
-    /** How far past its limits the content may go up, to keep typed text above the keyboard. */
+    /** How far past its limits the content may go up while something is typed. */
     private var lifted = 0f
 
     /** True until typing ends. */
@@ -171,6 +171,12 @@ class Viewport {
         lifted = max(lifted, limited(to, zoom, beyond = 0f).y - to.y)
         staysLifted = true
         put(zoom, limited(to, zoom))
+    }
+
+    /** The keyboard covers the lower [height] pixels of the area. Fingers can move the foot of the content above it. */
+    fun makeRoom(height: Float) {
+        lifted = max(lifted, height)
+        staysLifted = true
     }
 
     /** Nothing is typed any more. The content comes down with the next [settle]. */

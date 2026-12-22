@@ -70,6 +70,18 @@ class ViewportTest {
     }
 
     @Test
+    fun `two fingers bring the foot of the content above the keyboard`() = runTest(Frames()) {
+        viewport.makeRoom(400f)
+        assertEquals("nothing moves by itself", 100f, top, 0.1f)
+        viewport.transform(center = Offset(400f, 500f), pan = Offset(0f, -900f), change = 1f)
+        viewport.settle()
+        assertEquals(-300f, top, 0.1f)
+        viewport.letDown()
+        viewport.settle()
+        assertEquals(100f, top, 0.1f)
+    }
+
+    @Test
     fun `content does not move while something is written on it`() = runTest(Frames()) {
         viewport.lift(-300f)
         use(true)
