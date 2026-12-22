@@ -110,7 +110,10 @@ class NotesRepository(
         val section = before?.section(sectionId) ?: return {}
         updateNotebook(notebookId) { it.copy(sections = it.sections - section, currentSectionId = it.currentSectionId.takeIf { id -> id != sectionId }) }
         return {
-            updateNotebook(notebookId) { it.copy(sections = it.sections + section, currentSectionId = before.currentSectionId) }
+            updateNotebook(notebookId) {
+                // It can be here again already, for example from a file.
+                if (it.section(sectionId) != null) it else it.copy(sections = it.sections + section, currentSectionId = before.currentSectionId)
+            }
             moveSection(notebookId, sectionId, before.sections.indexOf(section))
         }
     }
@@ -166,13 +169,13 @@ class NotesRepository(
      * [before] or at the end. Call the result to undo this.
      */
     fun fileLessons(ids: List<String>, notebookId: String, sectionId: String?, before: String? = null): () -> Unit {
-        val previous = ids.mapNotNull(::lesson)
         val time = now()
-        val changed = LinkedHashSet<String>()
+        val changed = LinkedHashMap<String, Lesson>()
         state.update { library ->
             changed.clear()
             val positions = library.positionsFor(ids, notebookId, sectionId, before, time)
-            changed += positions.keys
+            // The lessons around them can get a new position, too.
+            library.lessons.filter { it.id in positions }.associateByTo(changed) { it.id }
             library.copy(
                 lessons = library.lessons.map { lesson ->
                     val position = positions[lesson.id]
@@ -184,17 +187,17 @@ class NotesRepository(
                 },
             )
         }
-        changed.forEach(::saveLesson)
+        changed.keys.forEach(::saveLesson)
         return {
             state.update { library ->
                 library.copy(
                     lessons = library.lessons.map { lesson ->
-                        val old = previous.firstOrNull { it.id == lesson.id } ?: return@map lesson
+                        val old = changed[lesson.id] ?: return@map lesson
                         lesson.copy(notebookId = old.notebookId, sectionId = old.sectionId, position = old.position, filedAt = old.filedAt)
                     },
                 )
             }
-            previous.forEach { saveLesson(it.id) }
+            changed.keys.forEach(::saveLesson)
         }
     }
 

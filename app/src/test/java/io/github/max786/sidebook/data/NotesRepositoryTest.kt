@@ -69,6 +69,23 @@ class NotesRepositoryTest {
     }
 
     @Test
+    fun `undo of a move puts back the lessons that made room for it, too`() {
+        val piano = notes.addNotebook("Piano", Cover.Navy)
+        notes.addLesson(piano.id, "first")
+        val last = notes.addLesson(piano.id, "last")
+        // They were made a millisecond apart, so from time to time all of them have to move.
+        repeat(60) { i ->
+            val lesson = notes.addLesson(piano.id, "$i")
+            val before = notes.library.value.lessons
+            fun move() = notes.fileLessons(listOf(lesson.id), piano.id, null, before = last.id)
+            val undo = move()
+            undo()
+            assertEquals(before, notes.library.value.lessons)
+            move()
+        }
+    }
+
+    @Test
     fun `moving is not a new version of a lesson`() {
         val piano = notes.addNotebook("Piano", Cover.Navy)
         val lesson = notes.addLesson(piano.id, "A")
@@ -104,6 +121,17 @@ class NotesRepositoryTest {
         assertEquals(listOf(null to listOf("A"), "Unit 1" to emptyList(), "Unit 3" to emptyList()), titles(piano.id))
         undo()
         assertEquals(before, titles(piano.id))
+    }
+
+    @Test
+    fun `undo does not add a section that is here again already`() {
+        val piano = notes.addNotebook("Piano", Cover.Navy)
+        val sections = (1..3).map { notes.addSection(piano.id, "Unit $it") }
+        val undo = notes.removeSection(piano.id, sections[0].id)
+        // For example with a backup that was opened in the meantime.
+        notes.updateNotebook(piano.id) { it.copy(sections = it.sections + sections[0]) }
+        undo()
+        assertEquals(sections, notes.notebook(piano.id)?.sections)
     }
 
     @Test
