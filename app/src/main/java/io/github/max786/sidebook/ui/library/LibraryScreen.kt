@@ -24,6 +24,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -64,6 +65,8 @@ class LibraryActions(
     val onShare: (name: String, lessonIds: List<String>) -> Unit,
     val onImport: () -> Unit,
     val onSettings: () -> Unit,
+    /** Opens what was deleted lately. The settings lead there too. */
+    val onDeleted: () -> Unit = onSettings,
 )
 
 /** Lessons being chosen, to do something with all of them. They are all in one notebook. */
@@ -93,7 +96,11 @@ fun LibraryScreen(
         return
     }
     if (library.notebooks.isEmpty()) {
-        Welcome(onStart = { name, cover -> graph.settings.update { it.copy(lastNotebookId = notes.addNotebook(name, cover).id) } }, onImport = actions.onImport)
+        val hasDeleted by produceState(false, library) { value = notes.deletedLessons().isNotEmpty() }
+        Welcome(hasDeleted, actions) { name, cover ->
+            val notebook = notes.addNotebook(name, cover)
+            graph.settings.update { it.copy(lastNotebookId = notebook.id) }
+        }
         return
     }
 
