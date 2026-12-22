@@ -2,6 +2,8 @@ package io.github.max786.sidebook.ui.canvas
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
@@ -31,7 +33,11 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerInputScope
+import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
@@ -58,6 +64,8 @@ fun PlacedTextField(
     /** Pixels of the window that lie below [screen]. */
     below: Float,
     onWidth: (change: Float) -> Unit,
+    onMove: (by: Offset) -> Unit,
+    onMoved: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val density = LocalDensity.current
@@ -69,8 +77,9 @@ fun PlacedTextField(
     LaunchedEffect(box.id) { focus.requestFocus() }
 
     // Keeps the line being typed above the keyboard.
+    var moves by remember { mutableIntStateOf(0) }
     val bottom by rememberUpdatedState(corner.y + height)
-    LaunchedEffect(keyboard, height, screen) {
+    LaunchedEffect(keyboard, height, screen, moves) {
         val limit = screen.height + below - keyboard - with(density) { 20.dp.toPx() }
         if (keyboard > 0 && bottom > limit) viewport.lift(limit - bottom)
     }
@@ -81,6 +90,8 @@ fun PlacedTextField(
 
     val scale by rememberUpdatedState(placement.scale)
     val resize by rememberUpdatedState(onWidth)
+    val move by rememberUpdatedState(onMove)
+    val moved by rememberUpdatedState(onMoved)
     Box(modifier.offset { IntOffset(corner.x.roundToInt(), corner.y.roundToInt()) }) {
         CompositionLocalProvider(LocalDensity provides Density(placement.scale, 1f)) {
             BasicTextField(
@@ -91,7 +102,13 @@ fun PlacedTextField(
                 modifier = Modifier
                     .width(box.frame.width.roundToInt().dp)
                     .onSizeChanged { height = it.height }
-                    .focusRequester(focus),
+                    .focusRequester(focus)
+                    .pointerInput(box.id) {
+                        dragWithFinger(onDrag = { move(it / scale) }) {
+                            moved()
+                            moves++
+                        }
+                    },
             )
         }
         Box(Modifier.matchParentSize().border(1.dp, Handle.copy(alpha = 0.35f), RoundedCornerShape(3.dp)))
@@ -112,6 +129,28 @@ fun PlacedTextField(
             Box(Modifier.size(width = 8.dp, height = 26.dp).background(Color.White, CircleShape).border(1.5.dp, Handle, CircleShape))
         }
     }
+}
+
+/** A finger that drags the text moves it. Holding still first selects words, as in any text field. */
+private suspend fun PointerInputScope.dragWithFinger(onDrag: (Offset) -> Unit, onEnd: () -> Unit) = awaitEachGesture {
+    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+    if (down.type != PointerType.Touch) return@awaitEachGesture
+    var way = Offset.Zero
+    var isDrag = false
+    while (true) {
+        val change = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id } ?: break
+        val by = change.positionChange()
+        if (!isDrag) {
+            if (!change.pressed || change.uptimeMillis - down.uptimeMillis > viewConfiguration.longPressTimeoutMillis) return@awaitEachGesture
+            way += by
+            isDrag = way.getDistance() > viewConfiguration.touchSlop
+        } else {
+            onDrag(by)
+        }
+        if (isDrag) change.consume()
+        if (!change.pressed) break
+    }
+    if (isDrag) onEnd()
 }
 
 private val Handle = Color(0xFF17191C)

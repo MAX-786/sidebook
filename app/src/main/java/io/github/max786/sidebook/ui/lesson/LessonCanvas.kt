@@ -75,7 +75,11 @@ import io.github.max786.sidebook.ui.canvas.write
 import io.github.max786.sidebook.ui.theme.Theme
 import kotlinx.coroutines.CoroutineScope
 import kotlin.math.abs
+import kotlin.math.ceil
+import kotlin.math.floor
 import kotlin.math.hypot
+import kotlin.math.max
+import kotlin.math.min
 
 /**
  * The open pages, and every touch on them. A pen writes. Fingers move, zoom and turn pages, or
@@ -203,7 +207,9 @@ private fun SpreadView(model: LessonModel, spread: Spread, viewport: Viewport) {
                     lifted = selection,
                     typing = edit?.box?.id,
                 )
-                if (spread.pages.size == 2 && placed.offset.y == 0f && spread.pages[1].offset.y == 0f) Spine(onRight = i == 0)
+                if (spread.pages.size == 2 && placed.offset.y == 0f && spread.pages[1].offset.y == 0f) {
+                    Spine(onRight = i == 0, Modifier.matchParentSize())
+                }
             }
         }
     }
@@ -211,9 +217,9 @@ private fun SpreadView(model: LessonModel, spread: Spread, viewport: Viewport) {
 
 /** The soft shadow where two pages of a book meet. */
 @Composable
-private fun Spine(onRight: Boolean) {
+private fun Spine(onRight: Boolean, modifier: Modifier) {
     Box(
-        Modifier.fillMaxSize().drawBehind {
+        modifier.drawBehind {
             val width = 26.dp.toPx()
             val dark = Color(0x2614181C)
             val colors = if (onRight) listOf(Color.Transparent, dark) else listOf(dark, Color.Transparent)
@@ -266,36 +272,70 @@ internal class TouchState(
     val spread: Spread? get() = spreads.getOrNull(pager.currentPage)
     fun erases(change: PointerInputChange) = model.tool == Tool.Eraser || penErases(change)
 
+    /** Where a touch at [position] takes hold of what is selected. */
+    fun gripAt(position: Offset): Grip? {
+        val picked = model.selection ?: return null
+        val owner = spread?.pages?.firstOrNull { it.ref.id == picked.pageId } ?: return null
+        val placement = viewport.placement
+        val frame = picked.shown.translate(owner.offset)
+        val corner = placement.toScreen(frame.bottomRight)
+        return when {
+            (position - corner).getDistance() < 28 * dp -> Grip(picked.bounds, byCorner = true)
+            Rect(placement.toScreen(frame.topLeft), corner).inflate(10 * dp).contains(position) -> Grip(picked.bounds, byCorner = false)
+            else -> null
+        }
+    }
+
+    /** True where even a finger that only turns pages moves something: the selection, or text while the text tool is chosen. */
+    fun canMoveAt(position: Offset): Boolean {
+        if (model.tool == Tool.Select) return gripAt(position) != null
+        if (model.tool != Tool.Text) return false
+        val point = toPoints(position)
+        val placed = spread?.pageAt(point) ?: return false
+        return model.textAt(placed, point - placed.offset) != null
+    }
+
     /** A page that is still turning lies flat at once, so that the ink ends up where the pen is. */
     override fun holdStill() {
         val target = pager.targetPage
         super.holdStill()
-        if (pager.currentPage != target || pager.currentPageOffsetFraction != 0f) pager.requestScrollToPage(target)
+        if (pager.currentPage != target || isTurning) pager.requestScrollToPage(target)
+        turnedTo(target)
         spread?.let { viewport.open(it.key, it.size) }
     }
 
+    /** True while the screen shows parts of two pages. */
+    val isTurning: Boolean get() = abs(pager.currentPageOffsetFraction) > 0.001f
+
     fun dragPage(dx: Float) {
-        // Past the first or the last page the pages follow the finger only a little.
         pager.dispatchRawDelta(-dx)
     }
 
-    /** Turns to the next page, or back to the one that was left, depending on how the finger let go. */
-    fun releasePage(velocity: Float) {
+    /**
+     * Turns to the next page, or back to the one that was left, depending on how the finger let go.
+     * It came down when page [from] was open or being turned to, so quick swipes turn a page each.
+     */
+    fun releasePage(from: Int, moved: Float, velocity: Float) {
         val fast = abs(velocity) > 450 * dp
-        val offset = pager.currentPageOffsetFraction
+        val position = pager.currentPage + pager.currentPageOffsetFraction
         val target = when {
-            fast && velocity < 0 -> if (offset > 0) pager.currentPage + 1 else pager.currentPage
-            fast -> if (offset < 0) pager.currentPage - 1 else pager.currentPage
+            fast && velocity < 0 -> max(ceil(position).toInt(), if (moved < 0) from + 1 else 0)
+            fast -> min(floor(position).toInt(), if (moved > 0) from - 1 else pager.pageCount)
             else -> pager.currentPage
         }
         turnTo(target)
     }
 
-    fun turnTo(index: Int) = move {
-        pager.animateScrollToPage(
-            index.coerceIn(0, (pager.pageCount - 1).coerceAtLeast(0)),
-            animationSpec = spring(dampingRatio = 1f, stiffness = 420f),
-        )
+    fun turnTo(index: Int) {
+        val target = index.coerceIn(0, (pager.pageCount - 1).coerceAtLeast(0))
+        turnedTo(target)
+        move { pager.animateScrollToPage(target, animationSpec = spring(dampingRatio = 1f, stiffness = 420f)) }
+    }
+
+    private fun turnedTo(index: Int) {
+        val spread = spreads.getOrNull(index)
+        val stays = spread != null && spread.pages.any { it.ref.id == model.currentPageId }
+        model.turnedTo(if (stays) model.currentPageId else spread?.pages?.first()?.ref?.id)
     }
 
     fun tap(position: Offset, time: Long) {
@@ -347,6 +387,9 @@ internal class TouchState(
     override fun onSwiped(dx: Float) = turnTo(pager.currentPage + if (dx < 0) 1 else -1)
 }
 
+/** How what is selected is held: by its corner to resize it, else to move it. */
+internal class Grip(val bounds: Rect, val byCorner: Boolean)
+
 /** Every touch on the pages, from the first finger or the pen until nothing touches the screen. */
 private suspend fun PointerInputScope.handleTouches(touch: TouchState) = awaitEachGesture {
     val first = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
@@ -357,7 +400,8 @@ private suspend fun PointerInputScope.handleTouches(touch: TouchState) = awaitEa
         touch.spread == null -> pen = navigate(touch, first)
         first.isPen -> pen = first
         touch.isRestingHand(first) -> Unit
-        model.writing && touch.settings.drawWithFinger && first.type == PointerType.Touch -> pen = useTool(touch, first)
+        model.writing && first.type == PointerType.Touch && (touch.settings.drawWithFinger || touch.canMoveAt(first.position)) ->
+            pen = useTool(touch, first)
         // A mouse writes too. Only the first button: the others are for scrolling and menus.
         model.writing && first.type == PointerType.Mouse -> pen = useTool(touch, first)
         else -> pen = navigate(touch, first)
@@ -381,9 +425,12 @@ private suspend fun AwaitPointerEventScope.useTool(touch: TouchState, first: Poi
     val placed = touch.spread?.nearestPage(touch.toPoints(first.position)) ?: return null
     model.touched(placed.ref.id)
     model.notesHidden = false
-    when {
+    return when {
         touch.erases(first) -> erase(touch, first)
-        model.tool == Tool.Select -> select(touch, first)
+        model.tool == Tool.Select -> {
+            val grip = touch.gripAt(first.position)
+            if (grip != null) drag(touch, first, grip) else select(touch, first)
+        }
         model.tool == Tool.Text -> placeText(touch, first)
         else -> {
             model.finishText()
@@ -391,18 +438,17 @@ private suspend fun AwaitPointerEventScope.useTool(touch: TouchState, first: Poi
             val pen = touch.settings.pen
             val tool = if (model.tool == Tool.Highlighter) InkTool.Highlighter else InkTool.Pen
             val brush = if (tool == InkTool.Highlighter) tool.brush(pen.highlighterColor, pen.highlighterSize) else tool.brush(pen.color, pen.penSize)
-            return write(touch, first, placed.bounds, tool, brush) { model.addStrokes(placed.ref.id, listOf(it)) }
+            write(touch, first, placed.bounds, tool, brush) { model.addStrokes(placed.ref.id, listOf(it)) }
         }
     }
-    return null
 }
 
-private suspend fun AwaitPointerEventScope.erase(touch: TouchState, first: PointerInputChange) {
+private suspend fun AwaitPointerEventScope.erase(touch: TouchState, first: PointerInputChange): PointerInputChange? {
     first.consume()
     val model = touch.model
     model.finishText()
     model.clearSelection()
-    val placed = touch.spread?.nearestPage(touch.toPoints(first.position)) ?: return
+    val placed = touch.spread?.nearestPage(touch.toPoints(first.position)) ?: return null
     val radius = touch.eraserRadius / touch.viewport.placement.scale
     val whole = touch.settings.pen.eraseWholeStrokes
     model.beginGesture(placed.ref.id)
@@ -410,7 +456,7 @@ private suspend fun AwaitPointerEventScope.erase(touch: TouchState, first: Point
     model.erase(placed.ref.id, last, last, radius, whole)
     touch.eraser = first.position
     try {
-        follow(touch, first) { change ->
+        return follow(touch, first) { change ->
             for (past in change.historical) {
                 val point = touch.toPoints(past.position) - placed.offset
                 model.erase(placed.ref.id, last, point, radius, whole)
@@ -420,55 +466,61 @@ private suspend fun AwaitPointerEventScope.erase(touch: TouchState, first: Point
             model.erase(placed.ref.id, last, point, radius, whole)
             last = point
             touch.eraser = change.position
-        }
+        }.pen
     } finally {
         touch.eraser = null
         model.endGesture()
     }
 }
 
-/** Moves or resizes what is selected, or draws a loop to select something else. */
-private suspend fun AwaitPointerEventScope.select(touch: TouchState, first: PointerInputChange) {
+/** Moves or resizes what is selected. */
+private suspend fun AwaitPointerEventScope.drag(touch: TouchState, first: PointerInputChange, grip: Grip): PointerInputChange? {
     first.consume()
     val model = touch.model
-    val spread = touch.spread ?: return
-    val placement = touch.viewport.placement
-    val picked = model.selection
-    val owner = picked?.let { spread.pages.firstOrNull { placed -> placed.ref.id == it.pageId } }
-    if (picked != null && owner != null) {
-        val frame = picked.shown.translate(owner.offset)
-        val handle = placement.toScreen(frame.bottomRight)
-        val onHandle = (first.position - handle).getDistance() < 28 * touch.dp
-        val inside = Rect(placement.toScreen(frame.topLeft), handle).inflate(10 * touch.dp).contains(first.position)
-        if (onHandle || inside) {
-            val diagonal = hypot(picked.bounds.width, picked.bounds.height).coerceAtLeast(1f)
-            var moved = Offset.Zero
-            val completed = follow(touch, first) { change ->
-                moved += change.positionChangeIgnoreConsumed() / placement.scale
-                if (onHandle) {
-                    val corner = Offset(picked.bounds.width, picked.bounds.height) + moved
-                    // Resizing follows the finger along the diagonal, so shapes keep their proportions.
-                    val along = (corner.x * picked.bounds.width + corner.y * picked.bounds.height) / (diagonal * diagonal)
-                    model.dragSelection(along.coerceIn(0.15f, 6f), Offset.Zero)
-                } else {
-                    model.dragSelection(1f, moved)
-                }
-            }
-            if (completed) model.dropSelection() else model.dragSelection(1f, Offset.Zero)
-            return
+    val scale = touch.viewport.placement.scale
+    val width = grip.bounds.width
+    val height = grip.bounds.height
+    val diagonal = hypot(width, height).coerceAtLeast(1f)
+    var moved = Offset.Zero
+    var dragging = false
+    val end = follow(touch, first) { change ->
+        moved += change.positionChangeIgnoreConsumed()
+        if (!dragging) {
+            if (moved.getDistance() < viewConfiguration.touchSlop) return@follow
+            // Starts from here, so that it does not jump.
+            dragging = true
+            moved = Offset.Zero
+        }
+        val by = moved / scale
+        if (grip.byCorner) {
+            // Resizing follows the finger along the diagonal, so shapes keep their proportions.
+            val along = ((width + by.x) * width + (height + by.y) * height) / (diagonal * diagonal)
+            model.dragSelection(along.coerceIn(0.15f, 6f), Offset.Zero)
+        } else {
+            model.dragSelection(1f, by)
         }
     }
+    if (end.completed) model.dropSelection() else model.dragSelection(1f, Offset.Zero)
+    return end.pen
+}
+
+/** Selects what a loop is drawn around, or what is tapped. */
+private suspend fun AwaitPointerEventScope.select(touch: TouchState, first: PointerInputChange): PointerInputChange? {
+    first.consume()
+    val model = touch.model
+    val spread = touch.spread ?: return null
+    val placement = touch.viewport.placement
     val points = ArrayList<Offset>()
     points += first.position
     var length = 0f
-    val completed = follow(touch, first) { change ->
+    val end = follow(touch, first) { change ->
         for (past in change.historical) points += past.position
         length += (change.position - points.last()).getDistance()
         points += change.position
         if (length > viewConfiguration.touchSlop) touch.loop = points.toList()
     }
     touch.loop = emptyList()
-    if (!completed) return
+    if (!end.completed) return end.pen
     val placed = spread.nearestPage(placement.toPoints(points.first()))
     if (length <= viewConfiguration.touchSlop) {
         model.selectAt(placed, placement.toPoints(first.position) - placed.offset, reach = 8 * touch.dp / placement.scale)
@@ -476,18 +528,19 @@ private suspend fun AwaitPointerEventScope.select(touch: TouchState, first: Poin
         val loop = points.map { placement.toPoints(it) - placed.offset }
         model.selectInside(placed, loop, loop.bounds())
     }
+    return null
 }
 
 /** A tap starts typing. Dragging text that is already there moves it. */
-private suspend fun AwaitPointerEventScope.placeText(touch: TouchState, first: PointerInputChange) {
+private suspend fun AwaitPointerEventScope.placeText(touch: TouchState, first: PointerInputChange): PointerInputChange? {
     first.consume()
     val model = touch.model
-    val placed = touch.spread?.nearestPage(touch.toPoints(first.position)) ?: return
+    val placed = touch.spread?.nearestPage(touch.toPoints(first.position)) ?: return null
     val start = touch.toPoints(first.position) - placed.offset
     val scale = touch.viewport.placement.scale
     var moved = Offset.Zero
     var dragging = false
-    val completed = follow(touch, first) { change ->
+    val end = follow(touch, first) { change ->
         moved += change.positionChangeIgnoreConsumed()
         if (!dragging && moved.getDistance() > viewConfiguration.touchSlop) {
             model.finishText()
@@ -497,23 +550,26 @@ private suspend fun AwaitPointerEventScope.placeText(touch: TouchState, first: P
         if (dragging) model.dragSelection(1f, moved / scale)
     }
     when {
-        dragging && completed -> {
+        dragging && end.completed -> {
             model.dropSelection()
             model.clearSelection()
         }
         dragging -> model.clearSelection()
-        completed && moved.getDistance() <= viewConfiguration.touchSlop -> model.editTextAt(placed, start)
+        end.completed && moved.getDistance() <= viewConfiguration.touchSlop -> model.editTextAt(placed, start)
     }
+    return end.pen
 }
 
 /** One finger turns pages, or moves the page when it is zoomed in. Returns the pen when it takes over. */
 private suspend fun AwaitPointerEventScope.navigate(touch: TouchState, first: PointerInputChange): PointerInputChange? {
     first.consume()
+    val from = touch.pager.targetPage
     touch.stopMotion()
     val velocity = VelocityTracker()
     velocity.addPointerInputChange(first)
     var moved = Offset.Zero
-    var turning = false
+    // A finger also catches a page that is still turning.
+    var turning = touch.isTurning
     var moving = false
     var ignored = false
     while (true) {
@@ -528,13 +584,12 @@ private suspend fun AwaitPointerEventScope.navigate(touch: TouchState, first: Po
         if (pen != null) return pen
         if (event.changes.count { it.pressed } > 1) {
             if (turning) touch.turnTo(touch.pager.currentPage)
-            pinch(touch)
-            return null
+            return pinch(touch)
         }
         val change = event.changes.firstOrNull { it.id == first.id } ?: return null
         if (!change.pressed) {
             when {
-                turning -> touch.releasePage(velocity.calculateVelocity().x)
+                turning -> touch.releasePage(from, moved.x, velocity.calculateVelocity().x)
                 moving -> touch.settle()
                 !ignored && change.uptimeMillis - first.uptimeMillis < viewConfiguration.longPressTimeoutMillis ->
                     touch.tap(change.position, change.uptimeMillis)

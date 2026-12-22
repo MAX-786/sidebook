@@ -5,6 +5,7 @@ import android.content.Intent
 import android.content.res.Configuration
 import android.net.Uri
 import android.os.Bundle
+import android.view.MotionEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -20,11 +21,13 @@ import io.github.max786.sidebook.ui.Arrival
 import io.github.max786.sidebook.ui.ClipDestination
 import io.github.max786.sidebook.ui.LessonDestination
 import io.github.max786.sidebook.ui.SidebookRoot
+import io.github.max786.sidebook.ui.kit.EdgeBesidePen
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.receiveAsFlow
 
 class MainActivity : ComponentActivity(), AppHost {
     private val arrivals = Channel<Arrival>(Channel.CONFLATED)
+    private val edge by lazy { EdgeBesidePen(window.decorView) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         val splash = installSplashScreen()
@@ -60,6 +63,11 @@ class MainActivity : ComponentActivity(), AppHost {
             }
             file != null -> arrivals.trySend(Arrival.Document(file))
         }
+    }
+
+    override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
+        edge.see(event)
+        return super.dispatchGenericMotionEvent(event)
     }
 
     override fun onStart() {

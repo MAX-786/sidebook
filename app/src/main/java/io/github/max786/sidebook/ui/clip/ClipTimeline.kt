@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -84,7 +85,8 @@ internal fun ClipTimeline(
     modifier: Modifier = Modifier,
 ) {
     val density = LocalDensity.current
-    BoxWithConstraints(modifier.fillMaxWidth()) {
+    // The handles at its ends are close to the sides of the screen, where the Back gesture begins.
+    BoxWithConstraints(modifier.fillMaxWidth().systemGestureExclusion()) {
         val width = constraints.maxWidth.toFloat()
         val cells = (maxWidth / (stripHeight * clip.videoWidth / clip.videoHeight)).roundToInt().coerceIn(4, 16)
         val perMs = width / clip.durationMs.coerceAtLeast(1)

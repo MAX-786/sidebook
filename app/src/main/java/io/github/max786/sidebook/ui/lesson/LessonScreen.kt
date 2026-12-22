@@ -11,34 +11,37 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsIgnoringVisibility
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.wrapContentSize
-import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.pager.PagerState
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -85,6 +88,7 @@ import io.github.max786.sidebook.ui.kit.LocalNotices
 import io.github.max786.sidebook.ui.kit.SbButton
 import io.github.max786.sidebook.ui.kit.SbDialog
 import io.github.max786.sidebook.ui.kit.SbTextField
+import io.github.max786.sidebook.ui.kit.drawnToTheEdge
 import io.github.max786.sidebook.ui.kit.staysOn
 import io.github.max786.sidebook.ui.overlay.AccessSwitch
 import io.github.max786.sidebook.ui.overlay.AskForAccess
@@ -92,11 +96,12 @@ import io.github.max786.sidebook.ui.theme.LocalReducedMotion
 import io.github.max786.sidebook.ui.theme.Theme
 import io.github.max786.sidebook.ui.theme.Type
 import io.github.max786.sidebook.ui.theme.color
+import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlin.math.roundToInt
 
 /** A lesson as a book: read it, or write in it. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun LessonScreen(
     source: PageSource,
@@ -114,12 +119,14 @@ fun LessonScreen(
     val graph = context.graph
     val library by graph.notes.library.collectAsStateWithLifecycle()
     val settings by graph.settings.state.collectAsStateWithLifecycle()
-    val model = viewModel { LessonModel(graph, source, pageId, write) }
     val colors = Theme.colors
     if (!library.loaded) {
         Box(Modifier.fillMaxSize().background(colors.desk))
         return
     }
+    // Android may end the app while it is in the background. Then it opens at the same page again.
+    var openAt by rememberSaveable { mutableStateOf(pageId) }
+    val model = viewModel { LessonModel(graph, source, openAt, write) }
 
     val notices = LocalNotices.current
     val scope = rememberCoroutineScope()
@@ -127,8 +134,11 @@ fun LessonScreen(
     val lesson = model.lessonOf(model.currentPageId)
     val notebook = lesson?.let { library.notebook(it.notebookId) }
     val practising = source is PageSource.Practice
-    if (model.currentPageId == null && pages.isNotEmpty()) {
-        SideEffect { model.show(lesson?.lastPageId?.takeIf { last -> pages.any { it.id == last } } ?: pages.first().id) }
+    LaunchedEffect(model.currentPageId) {
+        openAt = model.currentPageId
+        // Not while the page is still turning.
+        delay(300)
+        model.currentPageId?.let(model::opened)
     }
 
     var overview by rememberSaveable { mutableStateOf(false) }
@@ -184,7 +194,8 @@ fun LessonScreen(
         val wide = maxWidth > maxHeight
         val toolsBelow = model.writing && width < 640.dp
         val density = LocalDensity.current
-        val bottomInset = WindowInsets.systemBars.asPaddingValues().calculateBottomPadding()
+        // The page stays where it is when the bar is hidden for a finger that draws.
+        val bottomInset = WindowInsets.navigationBarsIgnoringVisibility.asPaddingValues().calculateBottomPadding()
         val canvasHeight = maxHeight - BarHeight
 
         // The page stays clear of all controls, and in the same place when they come and go.
@@ -198,38 +209,43 @@ fun LessonScreen(
         val screen = Size(area.width, area.height)
         val pairs = min(maxWidth, maxHeight) >= 560.dp
         val spreads = remember(pages, screen, pairs) { spreadsFor(pages, screen, pairs) }
-        fun spreadOf(id: String?) = spreads.indexOfFirst { spread -> spread.pages.any { it.ref.id == id } }
-        val pager = rememberPagerState(initialPage = spreadOf(model.currentPageId).coerceAtLeast(0)) { spreads.size + 1 }
+        // Where the model is. Pages are turned to and from there, so that they can be turned quickly.
+        val open = if (model.behindLast) spreads.size else spreads.indexOfFirst { spread -> spread.pages.any { it.ref.id == model.currentPageId } }
+        val pagesToTurn by rememberUpdatedState(spreads.size + 1)
+        val pager = remember { PagerState(currentPage = open.coerceAtLeast(0)) { pagesToTurn } }
         val reducedMotion = LocalReducedMotion.current
 
-        // The open page follows the model, for example to a page that was just added...
-        LaunchedEffect(model.currentPageId, spreads) {
-            val target = spreadOf(model.currentPageId)
-            if (target >= 0 && target != pager.currentPage && !pager.isScrollInProgress) {
-                if (reducedMotion) pager.scrollToPage(target) else pager.animateScrollToPage(target, animationSpec = tween(280))
-            }
+        // The screen follows the model, for example to a page that was just added.
+        val arrangement = remember(spreads) { spreads.map { spread -> spread.pages.map { it.ref.id } } }
+        var followed by remember { mutableIntStateOf(model.jumps) }
+        LaunchedEffect(model.jumps, arrangement) {
+            if (followed == model.jumps) return@LaunchedEffect
+            // Where pages were added or removed, the pager first follows the page it was on.
+            withFrameNanos { }
+            if (open < 0) return@LaunchedEffect
+            if (reducedMotion) pager.scrollToPage(open) else pager.animateScrollToPage(open, animationSpec = tween(280))
+            followed = model.jumps
         }
-        // ...and the model follows the finger.
-        val currentSpreads by rememberUpdatedState(spreads)
-        LaunchedEffect(pager) {
-            snapshotFlow { pager.settledPage }.collect { index ->
-                val spread = currentSpreads.getOrNull(index) ?: return@collect
-                val id = model.currentPageId
-                model.opened(if (spread.pages.any { it.ref.id == id }) id!! else spread.pages.first().ref.id)
-            }
+        // The same page stays open when pages are put together in another way: on a turned tablet, or
+        // after a page was made upright. Left alone, the pager looks for the first page of the old pair.
+        DisposableEffect(arrangement) {
+            if (followed == model.jumps && open >= 0) pager.requestScrollToPage(open)
+            onDispose { }
+        }
+        if (open < 0 && spreads.isNotEmpty()) {
+            val closest = spreads[pager.currentPage.coerceAtMost(spreads.lastIndex)]
+            SideEffect { model.show(closest.pages.first().ref.id) }
         }
 
         fun turn(by: Int) {
-            val target = (pager.currentPage + by).coerceIn(0, spreads.lastIndex.coerceAtLeast(0))
-            model.finishText()
-            spreads.getOrNull(target)?.let { model.show(it.pages.first().ref.id) }
+            spreads.getOrNull((open + by).coerceIn(0, spreads.lastIndex.coerceAtLeast(0)))?.let { model.show(it.pages.first().ref.id) }
         }
 
         fun addPage() {
             model.addPage(after = pages.lastOrNull()?.id ?: (source as? PageSource.OfLesson)?.lessonId)
         }
 
-        val current = pages.firstOrNull { it.id == model.currentPageId }
+        val current = if (model.behindLast) null else pages.firstOrNull { it.id == model.currentPageId }
         val openMoment: (PageRef) -> Unit = { ref ->
             val from = library.lesson(ref.lessonId)?.source
             if (!VideoLinks.open(context, from, ref.page.moment)) {
@@ -319,7 +335,7 @@ fun LessonScreen(
                 } else {
                     Fade(chrome) {
                         ReadBar(
-                            title, subtitle, width, current?.page, model.notesHidden,
+                            title, subtitle, width, current?.page, pages.isNotEmpty(), model.notesHidden,
                             onBack = onBack,
                             onTitle = if (practising) null else ({ renaming = true }),
                             onOpenMoment = { current?.let(openMoment) },
@@ -332,13 +348,16 @@ fun LessonScreen(
                 }
             }
             Box(Modifier.weight(1f)) {
-                LessonCanvas(model, spreads, pager, viewport, settings, actions) {
+                LessonCanvas(
+                    model, spreads, pager, viewport, settings, actions,
+                    Modifier.drawnToTheEdge(model.writing && settings.drawWithFinger),
+                ) {
                     AfterLastPage(viewport, spreads.lastOrNull()?.size ?: Size(842f, 595f), practising, empty = spreads.isEmpty())
                 }
 
-                val base = spreads.getOrNull(pager.currentPage)?.let { fit(it.size, area) }
-                val spreadSize = spreads.getOrNull(pager.currentPage)?.size
                 val atEnd = pager.currentPage >= spreads.size
+                val spreadSize = (spreads.getOrNull(pager.currentPage) ?: spreads.lastOrNull())?.size
+                val base = spreadSize?.let { fit(it, area) }
                 val number = pages.indexOfFirst { it.id == model.currentPageId } + 1
                 val showsTabs = wide && !model.writing && width >= 700.dp
                 if (!showsTabs && pages.isNotEmpty()) {
@@ -365,14 +384,14 @@ fun LessonScreen(
                             onPrevious = if (pager.currentPage > 0) ({ turn(-1) }) else null,
                             onNext = if (pager.currentPage < spreads.lastIndex) ({ turn(1) }) else null,
                             onOverview = { overview = true },
-                            paper = current?.page?.paper,
+                            paper = (current ?: pages.lastOrNull())?.page?.paper,
                             onAdd = if (model.writing && !practising) { before, paper ->
-                                model.addPage(after = model.currentPageId, before = before, paper = paper)
+                                model.addPage(after = model.currentPageId, before = before && !model.behindLast, paper = paper)
                             } else null,
                         )
                     }
                 }
-                if (showsTabs && !atEnd && base != null && spreadSize != null) {
+                if (showsTabs && !atEnd && base != null) {
                     Fade(
                         chrome && !viewport.isZoomed,
                         modifier = Modifier.offset {
@@ -466,6 +485,8 @@ private fun AfterLastPage(viewport: Viewport, size: Size, practising: Boolean, e
     val placement = fit(size, viewport.area)
     Box(
         Modifier
+            .fillMaxSize()
+            .wrapContentSize(Alignment.TopStart)
             .offset { IntOffset(placement.origin.x.roundToInt(), placement.origin.y.roundToInt()) }
             .size(with(density) { (size * placement.scale).toDpSize() })
             .drawBehind {

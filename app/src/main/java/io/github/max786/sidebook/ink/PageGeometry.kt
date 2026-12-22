@@ -1,5 +1,7 @@
 package io.github.max786.sidebook.ink
 
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import io.github.max786.sidebook.data.CaptureLayout
 import io.github.max786.sidebook.data.Clip
 import io.github.max786.sidebook.data.Frame
@@ -28,6 +30,9 @@ object PageGeometry {
 
     /** From a rule to the bottom of the line of text on it, so letters stand on the rule. */
     private const val BASELINE_GAP = 7f
+
+    /** At least this much of a thing that is moved stays on the page. */
+    private const val GRIP = 32f
 
     /** Horizontal lines at height [y] that leave room for the pictures on the page. */
     fun ruleSpans(page: Page, y: Float, reach: Float = 0f): List<ClosedFloatingPointRange<Float>> {
@@ -86,6 +91,15 @@ object PageGeometry {
 
     /** The time of the video at the foot of the page. */
     fun momentFrame(page: Page): Frame = Frame(MARGIN, page.height - MARGIN + 2f, 64f, 20f)
+
+    /** How far something has to go back so that enough of it stays on the page to take hold of it again. */
+    fun backOnPage(bounds: Rect, page: Page): Offset {
+        fun back(from: Float, to: Float, end: Float): Float {
+            val rest = minOf(GRIP, to - from)
+            return if (to < rest) rest - to else if (from > end - rest) end - rest - from else 0f
+        }
+        return Offset(back(bounds.left, bounds.right, page.width), back(bounds.top, bounds.bottom, page.height))
+    }
 
     /** The top of a line of typed text whose letters stand on the rule nearest to [y]. */
     fun snapToRules(y: Float, lineHeight: Float): Float {

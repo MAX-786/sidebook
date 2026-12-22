@@ -179,19 +179,47 @@ class ClipModel(
 
     // Text
 
-    /** Starts typing at [point], or in the text that is already there. */
-    fun editTextAt(point: Offset, atMs: Long) {
-        val clip = clip() ?: return
-        val visible = shown(clip, atMs)
-        val present = visible.firstNotNullOfOrNull { mark ->
+    /** The text at [point] and the note it belongs to. */
+    fun textAt(point: Offset, atMs: Long): Pair<Mark, TextBox>? {
+        val clip = clip() ?: return null
+        return shown(clip, atMs).firstNotNullOfOrNull { mark ->
             mark.texts.lastOrNull { Rect(it.frame.x, it.frame.y, it.frame.right, it.frame.bottom).inflate(clip.unit * 8).contains(point) }
                 ?.let { mark to it }
         }
-        if (editing != null) {
-            finishText()
-            // The first tap outside only ends typing.
-            if (present == null) return
-        }
+    }
+
+    /** Puts a text somewhere else on the picture. Part of a gesture: call [beginGesture] first. */
+    fun dragText(box: TextBox, by: Offset) {
+        val clip = clip() ?: return
+        val content = content() ?: return
+        val moved = moved(clip, box, by)
+        apply(content.copy(marks = content.marks.map { mark ->
+            if (mark.texts.none { it.id == box.id }) mark else mark.copy(texts = mark.texts.map { if (it.id == box.id) moved else it })
+        }))
+    }
+
+    /** Enough of it stays on the picture to take hold of it again. */
+    private fun moved(clip: Clip, box: TextBox, by: Offset): TextBox {
+        val rest = clip.unit * 32
+        val x = (box.frame.x + by.x).coerceIn(minOf(0f, rest - box.frame.width), clip.videoWidth - rest)
+        val y = (box.frame.y + by.y).coerceIn(minOf(0f, rest - box.frame.height), clip.videoHeight - rest)
+        return box.copy(frame = box.frame.copy(x = x, y = y))
+    }
+
+    /** Moves the text being typed. */
+    fun moveText(by: Offset) {
+        val clip = clip() ?: return
+        editing = editing?.let { it.copy(box = moved(clip, it.box, by)) }
+    }
+
+    /** Starts typing at [point], or in the text that is already there. */
+    fun editTextAt(point: Offset, atMs: Long) {
+        val typed = editing?.box?.id
+        if (typed != null) finishText()
+        val clip = clip() ?: return
+        val present = textAt(point, atMs)
+        // The first tap outside only ends typing.
+        if (typed != null && (present == null || present.second.id == typed)) return
         if (present != null) {
             selectedId = present.first.id
             editing = ClipText(present.first.id, atMs, present.second, TextFieldState(present.second.text))
@@ -208,7 +236,7 @@ class ClipModel(
             color = pen.clipColor,
             hand = pen.textHand,
         )
-        editing = ClipText(selectedId?.takeIf { id -> visible.any { it.id == id } }, atMs, box, TextFieldState())
+        editing = ClipText(selectedId?.takeIf { id -> shown(clip, atMs).any { it.id == id } }, atMs, box, TextFieldState())
     }
 
     fun colorText(color: Int) {

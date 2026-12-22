@@ -4,6 +4,7 @@ import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -98,8 +99,22 @@ class LessonModel(
     var editing by mutableStateOf<TextEdit?>(null)
         private set
 
-    /** The page to show. The screen follows it, for example after adding a page. */
-    var currentPageId by mutableStateOf(openAt)
+    /** What to practise. A page whose mark is removed stays until this is closed, so that it can be marked again. */
+    private val marked: Set<String> = when (source) {
+        is PageSource.OfLesson -> emptySet()
+        is PageSource.Practice -> toPractise(notes.library.value, source).filter { it.page.flagged }.mapTo(HashSet()) { it.id }
+    }
+
+    /** The open page, or the one that is being turned to. This and [behindLast] decide what the screen shows. */
+    var currentPageId by mutableStateOf(startAt(openAt))
+        private set
+
+    /** True when the finger went on past the last page, to where a page can be added. */
+    var behindLast by mutableStateOf(false)
+        private set
+
+    /** Goes up when the screen has to go to [currentPageId] by itself, because it was not a finger that turned the page. */
+    var jumps by mutableIntStateOf(0)
         private set
 
     val canUndo: Boolean get() = done.isNotEmpty()
@@ -111,9 +126,18 @@ class LessonModel(
         is PageSource.OfLesson -> library.lesson(source.lessonId)?.let { lesson ->
             lesson.pages.map { PageRef(lesson.id, it) }
         }.orEmpty()
-        is PageSource.Practice -> library.lessonsIn(source.notebookId)
-            .filter { source.sectionId == null || it.sectionId == source.sectionId }
-            .flatMap { lesson -> lesson.pages.filter { it.flagged || it.id == currentPageId }.map { PageRef(lesson.id, it) } }
+        is PageSource.Practice -> toPractise(library, source).filter { it.page.flagged || it.id in marked }
+    }
+
+    private fun toPractise(library: Library, source: PageSource.Practice): List<PageRef> = library.lessonsIn(source.notebookId)
+        .filter { source.sectionId == null || it.sectionId == source.sectionId }
+        .flatMap { lesson -> lesson.pages.map { PageRef(lesson.id, it) } }
+
+    /** The page asked for, else the one that was open last, else the first. */
+    private fun startAt(pageId: String?): String? {
+        val pages = pages(notes.library.value)
+        return listOf(pageId, lessonOf(null)?.lastPageId).firstOrNull { id -> id != null && pages.any { it.id == id } }
+            ?: pages.firstOrNull()?.id
     }
 
     fun lessonOf(pageId: String?): Lesson? {
@@ -137,12 +161,8 @@ class LessonModel(
         if (ref.id !in ink) ink[ref.id] = loaded
     }
 
+    /** Remembers the page, to go on there next time. */
     fun opened(pageId: String) {
-        if (currentPageId != pageId) {
-            finishText()
-            selection = null
-        }
-        currentPageId = pageId
         val lesson = lessonOf(pageId) ?: return
         notes.updateLesson(lesson.id, Touch.Nothing) {
             it.copy(lastPageId = pageId, openedAt = System.currentTimeMillis())
@@ -156,7 +176,17 @@ class LessonModel(
 
     /** Goes to a page. The screen follows. */
     fun show(pageId: String) {
-        currentPageId = pageId
+        turnedTo(pageId)
+        jumps++
+    }
+
+    /** A finger turns to this page, or past the last one. */
+    fun turnedTo(pageId: String?) {
+        behindLast = pageId == null
+        if (pageId == currentPageId) return
+        finishText()
+        selection = null
+        if (pageId != null) currentPageId = pageId
     }
 
     // Tools
@@ -236,9 +266,15 @@ class LessonModel(
     }
 
     /** Selects what lies under a tap: typed text, ink, then pictures. */
+    /** The text at [point] on a page. Small text also answers to a touch that lands a little beside it. */
+    fun textAt(placed: PlacedPage, point: Offset): TextBox? =
+        find(placed.ref.id)?.page?.elements.orEmpty().filterIsInstance<TextBox>().lastOrNull {
+            Rect(it.frame.x, it.frame.y, it.frame.right, it.frame.bottom).inflate(6f).contains(point)
+        }
+
     fun selectAt(placed: PlacedPage, point: Offset, reach: Float): Boolean {
         val page = placed.ref.page
-        val text = page.elements.lastOrNull { it is TextBox && it.frame.contains(point.x, point.y) }
+        val text = textAt(placed, point)
         if (text != null) return select(page.id, emptyList(), listOf(text))
         val stroke = ink[page.id].orEmpty().lastOrNull { it.isTouchedBy(point, point, reach) }
         if (stroke != null) return select(page.id, listOf(stroke), emptyList())
@@ -276,13 +312,15 @@ class LessonModel(
     fun dropSelection() {
         val picked = selection ?: return
         if (picked.scale == 1f && picked.shift == Offset.Zero) return
+        val page = find(picked.pageId)?.page ?: return
         val scale = picked.scale
+        val back = PageGeometry.backOnPage(Rect(picked.bounds.topLeft + picked.shift, picked.bounds.size * scale), page)
         // Resizing keeps the top left corner in place.
-        val dx = picked.bounds.left * (1 - scale) + picked.shift.x
-        val dy = picked.bounds.top * (1 - scale) + picked.shift.y
+        val dx = picked.bounds.left * (1 - scale) + picked.shift.x + back.x
+        val dy = picked.bounds.top * (1 - scale) + picked.shift.y + back.y
         val moved = HashMap<InkStroke, InkStroke>()
         picked.strokes.forEach { moved[it] = it.transformed(scale, dx, dy) }
-        val ruled = find(picked.pageId)?.page?.paper == Paper.Ruled
+        val ruled = page.paper == Paper.Ruled
         val snaps = ruled && picked.strokes.isEmpty() && picked.elementIds.size == 1
         edit(picked.pageId) { content ->
             Content(
@@ -295,10 +333,8 @@ class LessonModel(
                         element.frame.height * scale,
                     )
                     if (element !is TextBox) return@map element.withFrame(frame)
-                    val size = element.size * scale
-                    val lineHeight = PageGeometry.lineHeight(ruled, size)
-                    val y = if (snaps) PageGeometry.snapToRules(frame.y + lineHeight * 0.6f, lineHeight) else frame.y
-                    fitText(element.copy(frame = frame.copy(y = y), size = size), ruled)
+                    val box = element.copy(frame = frame, size = element.size * scale)
+                    fitText(if (snaps) onRule(box) else box, ruled)
                 },
                 ink = content.ink.map { moved[it] ?: it },
             )
@@ -357,14 +393,11 @@ class LessonModel(
     /** Starts typing at [point], or in the text that is already there. */
     fun editTextAt(placed: PlacedPage, point: Offset) {
         val page = placed.ref.page
-        val present = page.elements.filterIsInstance<TextBox>().lastOrNull {
-            Rect(it.frame.x, it.frame.y, it.frame.right, it.frame.bottom).inflate(6f).contains(point)
-        }
-        if (editing != null) {
-            finishText()
-            // The first tap outside only ends typing.
-            if (present == null) return
-        }
+        val typed = editing?.box?.id
+        if (typed != null) finishText()
+        val present = textAt(placed, point)
+        // The first tap outside only ends typing.
+        if (typed != null && (present == null || present.id == typed)) return
         selection = null
         if (present != null) {
             editing = TextEdit(page.id, present, TextFieldState(present.text))
@@ -404,6 +437,26 @@ class LessonModel(
             })
         }
         selectAgain(picked)
+    }
+
+    /** Moves the text being typed. */
+    fun moveText(by: Offset) {
+        val typed = editing ?: return
+        val page = find(typed.pageId)?.page ?: return
+        val frame = typed.box.frame.offset(by.x, by.y)
+        val back = PageGeometry.backOnPage(Rect(frame.x, frame.y, frame.right, frame.bottom), page)
+        editing = typed.copy(box = typed.box.copy(frame = frame.offset(back.x, back.y)))
+    }
+
+    /** Lets go of the text being typed. On ruled paper it settles on a line. */
+    fun dropText() {
+        val typed = editing ?: return
+        if (find(typed.pageId)?.page?.paper == Paper.Ruled) editing = typed.copy(box = onRule(typed.box))
+    }
+
+    private fun onRule(box: TextBox): TextBox {
+        val lineHeight = PageGeometry.lineHeight(true, box.size)
+        return box.copy(frame = box.frame.copy(y = PageGeometry.snapToRules(box.frame.y + lineHeight * 0.6f, lineHeight)))
     }
 
     fun editSelectedText() {
@@ -454,7 +507,7 @@ class LessonModel(
         } else {
             notes.addPage(lesson.id, page, if (before) lesson.pages.getOrNull(index - 1)?.id else after)
         }
-        currentPageId = page.id
+        show(page.id)
         return page.id
     }
 
@@ -478,7 +531,7 @@ class LessonModel(
             ink[copy.id] = strokes
             notes.addPage(ref.lessonId, copy, pageId)
             notes.saveInk(ref.lessonId, copy.id, mapOf(PAGE_LAYER to strokes))
-            currentPageId = copy.id
+            show(copy.id)
         }
     }
 
@@ -488,16 +541,17 @@ class LessonModel(
         val index = lesson.pages.indexOfFirst { it.id == pageId }
         if (index < 0) return null
         val page = lesson.pages[index]
+        val next = lesson.pages.getOrNull(index + 1) ?: lesson.pages.getOrNull(index - 1)
         finishText()
         selection = null
-        currentPageId = (lesson.pages.getOrNull(index + 1) ?: lesson.pages.getOrNull(index - 1))?.id
+        if (next != null) show(next.id) else currentPageId = null
         notes.updateLesson(lesson.id) { it.copy(pages = it.pages.filterNot { p -> p.id == pageId }) }
         return {
             notes.updateLesson(lesson.id) {
                 if (it.pages.any { p -> p.id == pageId }) it
                 else it.copy(pages = it.pages.take(index) + page + it.pages.drop(index))
             }
-            currentPageId = pageId
+            show(pageId)
         }
     }
 

@@ -1,5 +1,7 @@
 package io.github.max786.sidebook.ink
 
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import io.github.max786.sidebook.data.CaptureLayout
 import io.github.max786.sidebook.data.Frame
 import io.github.max786.sidebook.data.Page
@@ -66,5 +68,17 @@ class PageGeometryTest {
             val foot = top + height - 7f
             assertEquals("text of size $size", 0f, (foot - PageGeometry.FIRST_RULE) % PageGeometry.RULE, 0.001f)
         }
+    }
+
+    @Test
+    fun `nothing can be moved off the page`() {
+        val page = page()
+        fun back(left: Float, top: Float, width: Float, height: Float) =
+            PageGeometry.backOnPage(Rect(left, top, left + width, top + height), page)
+        assertEquals("inside", Offset.Zero, back(100f, 100f, 200f, 40f))
+        assertEquals("partly outside", Offset.Zero, back(-150f, page.height - 35f, 200f, 40f))
+        assertEquals("left and above", Offset(132f, 92f), back(-300f, -100f, 200f, 40f))
+        assertEquals("right and below", Offset(-132f, -52f), back(page.width + 100f, page.height + 20f, 200f, 40f))
+        assertEquals("a thin line", Offset(0f, -6f), back(100f, page.height + 4f, 200f, 2f))
     }
 }

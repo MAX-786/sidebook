@@ -54,6 +54,7 @@ import androidx.compose.ui.unit.toSize
 import io.github.max786.sidebook.data.Clip
 import io.github.max786.sidebook.data.Mark
 import io.github.max786.sidebook.data.Settings
+import io.github.max786.sidebook.data.TextBox
 import io.github.max786.sidebook.graph
 import io.github.max786.sidebook.ink.InkStroke
 import io.github.max786.sidebook.ink.InkTool
@@ -135,7 +136,9 @@ internal fun ClipStage(
                 viewport = viewport,
                 screen = touch.size,
                 below = touch.below,
-                onWidth = { model.widenText(it) },
+                onWidth = model::widenText,
+                onMove = model::moveText,
+                onMoved = {},
             )
         }
     }
@@ -211,6 +214,10 @@ private class ClipTouch(
     override fun onFingersTapped(count: Int) {
         if (count == 2) model.undo() else if (count == 3) model.redo()
     }
+
+    /** True where even a finger that does not draw moves something: on text, while the text tool is chosen. */
+    fun canMoveAt(position: Offset): Boolean =
+        model.tool == ClipTool.Text && !model.notesHidden && model.textAt(toPoints(position), player.positionMs) != null
 }
 
 private suspend fun PointerInputScope.handleTouches(touch: ClipTouch) = awaitEachGesture {
@@ -219,8 +226,8 @@ private suspend fun PointerInputScope.handleTouches(touch: ClipTouch) = awaitEac
     when {
         first.isPen -> pen = first
         touch.isRestingHand(first) -> Unit
-        touch.settings.drawWithFinger || first.type == PointerType.Mouse -> pen = useTool(touch, first)
-        else -> moveOrPlay(touch, first)
+        touch.settings.drawWithFinger || first.type == PointerType.Mouse || touch.canMoveAt(first.position) -> pen = useTool(touch, first)
+        else -> pen = moveOrPlay(touch, first)
     }
     // The hand often stays on the screen from one stroke to the next.
     while (true) {
@@ -237,25 +244,51 @@ private suspend fun AwaitPointerEventScope.useTool(touch: ClipTouch, first: Poin
     // The picture holds still for as long as something is written on it.
     touch.player.pause()
     model.notesHidden = false
-    when {
+    return when {
         model.tool == ClipTool.Eraser || touch.penErases(first) -> erase(touch, first)
-        model.tool == ClipTool.Text -> {
-            first.consume()
-            var moved = 0f
-            val completed = follow(touch, first) { moved += it.positionChangeIgnoreConsumed().getDistance() }
-            if (completed && moved < viewConfiguration.touchSlop) model.editTextAt(touch.toPoints(first.position), touch.player.positionMs)
-        }
+        model.tool == ClipTool.Text -> placeText(touch, first)
         else -> {
             model.finishText()
             val pen = touch.settings.pen
             val brush = InkTool.Pen.brush(pen.clipColor, pen.clipPenSize * touch.unit)
-            return write(touch, first, touch.sheet, InkTool.Pen, brush) { model.write(listOf(it), touch.player.positionMs) }
+            write(touch, first, touch.sheet, InkTool.Pen, brush) { model.write(listOf(it), touch.player.positionMs) }
         }
     }
-    return null
 }
 
-private suspend fun AwaitPointerEventScope.erase(touch: ClipTouch, first: PointerInputChange) {
+/** A tap starts typing. Dragging text that is already there moves it. */
+private suspend fun AwaitPointerEventScope.placeText(touch: ClipTouch, first: PointerInputChange): PointerInputChange? {
+    first.consume()
+    val model = touch.model
+    val start = touch.toPoints(first.position)
+    val at = touch.player.positionMs
+    val scale = touch.viewport.placement.scale
+    var moved = Offset.Zero
+    var isDrag = false
+    var held: TextBox? = null
+    val end = follow(touch, first) { change ->
+        moved += change.positionChangeIgnoreConsumed()
+        if (!isDrag && moved.getDistance() > viewConfiguration.touchSlop) {
+            isDrag = true
+            moved = Offset.Zero
+            model.finishText()
+            model.textAt(start, at)?.let { (mark, box) ->
+                held = box
+                model.select(mark.id)
+                model.beginGesture()
+            }
+        }
+        held?.let { model.dragText(it, moved / scale) }
+    }
+    held?.let {
+        if (!end.completed) model.dragText(it, Offset.Zero)
+        model.endGesture()
+    }
+    if (end.completed && !isDrag) model.editTextAt(start, at)
+    return end.pen
+}
+
+private suspend fun AwaitPointerEventScope.erase(touch: ClipTouch, first: PointerInputChange): PointerInputChange? {
     first.consume()
     val model = touch.model
     val radius = touch.eraserRadius / touch.viewport.placement.scale
@@ -267,14 +300,14 @@ private suspend fun AwaitPointerEventScope.erase(touch: ClipTouch, first: Pointe
     model.erase(at, last, last, radius, whole)
     touch.eraser = first.position
     try {
-        follow(touch, first) { change ->
+        return follow(touch, first) { change ->
             for (position in change.historical.map { it.position } + change.position) {
                 val point = touch.toPoints(position)
                 model.erase(at, last, point, radius, whole)
                 last = point
             }
             touch.eraser = change.position
-        }
+        }.pen
     } finally {
         touch.eraser = null
         model.endGesture()
@@ -282,16 +315,16 @@ private suspend fun AwaitPointerEventScope.erase(touch: ClipTouch, first: Pointe
 }
 
 /** A finger plays and stops the clip with a tap, or says where to type. It moves the clip when it is zoomed in. */
-private suspend fun AwaitPointerEventScope.moveOrPlay(touch: ClipTouch, first: PointerInputChange) {
+private suspend fun AwaitPointerEventScope.moveOrPlay(touch: ClipTouch, first: PointerInputChange): PointerInputChange? {
     first.consume()
     touch.stopMotion()
     var moved = 0f
-    val completed = follow(touch, first) { change ->
+    val end = follow(touch, first) { change ->
         val by = change.positionChangeIgnoreConsumed()
         moved += by.getDistance()
         if (touch.viewport.isZoomed) touch.viewport.pan(by)
     }
-    if (!completed) return
+    if (!end.completed) return end.pen
     if (moved < viewConfiguration.touchSlop) {
         val model = touch.model
         when {
@@ -305,4 +338,5 @@ private suspend fun AwaitPointerEventScope.moveOrPlay(touch: ClipTouch, first: P
     } else {
         touch.settle()
     }
+    return null
 }

@@ -341,7 +341,10 @@ private fun Header(
                     modifier = Modifier.semantics { heading() },
                 )
                 Text(
-                    if (lessons.isEmpty()) "No lessons yet" else "${countOf(lessons.size, "lesson")}, ${countOf(lessons.sumOf { it.pages.size }, "page")}",
+                    if (lessons.isEmpty()) "No lessons yet" else {
+                        val pages = lessons.sumOf { it.pages.size }
+                        countOf(lessons.size, "lesson") + if (pages > 0) ", ${countOf(pages, "page")}" else ""
+                    },
                     style = Type.bodySoft,
                     color = Theme.colors.inkSoft,
                 )

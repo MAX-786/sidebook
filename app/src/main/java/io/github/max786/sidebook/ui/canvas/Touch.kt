@@ -131,8 +131,7 @@ suspend fun AwaitPointerEventScope.write(
                 if (pen != null) return pen
                 if (event.changes.count { it.pressed } > 1) {
                     wet.cancel()
-                    pinch(touch)
-                    return null
+                    return pinch(touch)
                 }
             }
             if (!wet.follow(touch.event)) {
@@ -156,35 +155,42 @@ suspend fun AwaitPointerEventScope.awaitPen(): PointerInputChange? {
     return null
 }
 
-/**
- * Hands every movement of one pointer to [onMove] until it is lifted. Returns false when that is
- * not how it ended: a second finger made it a pinch, or the system took the touch back.
- */
+/** How it ended when a pointer was followed. */
+class Followed(
+    /** False when it was not lifted: a second finger made it a pinch, the pen took over, or the system took the touch back. */
+    val completed: Boolean,
+    /** The pen, when it came down while a finger was at work. */
+    val pen: PointerInputChange? = null,
+)
+
+/** Hands every movement of one pointer to [onMove] until it is lifted. */
 suspend fun AwaitPointerEventScope.follow(
     touch: SurfaceTouch,
     first: PointerInputChange,
     onMove: (PointerInputChange) -> Unit,
-): Boolean {
+): Followed {
     val device = touch.event.deviceId
     while (true) {
         val event = awaitPointerEvent(PointerEventPass.Initial)
-        if (event.isCancelled) return false
+        if (event.isCancelled) return Followed(completed = false)
+        val pen = event.landingPen()
         event.consume()
-        // The hand that holds the pen, on tablets that report it as another device.
-        if (first.isPen && touch.event.deviceId != device) continue
-        if (!first.isPen && event.changes.count { it.pressed } > 1) {
-            pinch(touch)
-            return false
+        if (first.isPen) {
+            // The hand that holds the pen, on tablets that report it as another device.
+            if (touch.event.deviceId != device) continue
+        } else {
+            if (pen != null) return Followed(completed = false, pen)
+            if (event.changes.count { it.pressed } > 1) return Followed(completed = false, pinch(touch))
         }
         // Compose gives the pen a new number when another device was heard in between.
         val change = event.changes.firstOrNull { if (first.isPen) it.isPen else it.id == first.id }
-        if (change == null || !change.pressed) return true
+        if (change == null || !change.pressed) return Followed(completed = true)
         onMove(change)
     }
 }
 
-/** Two fingers zoom and move. */
-suspend fun AwaitPointerEventScope.pinch(touch: SurfaceTouch) {
+/** Two fingers zoom and move. Returns the pen when it takes over. */
+suspend fun AwaitPointerEventScope.pinch(touch: SurfaceTouch): PointerInputChange? {
     touch.stopMotion()
     var swipe = 0f
     var zoomed = 1f
@@ -194,9 +200,12 @@ suspend fun AwaitPointerEventScope.pinch(touch: SurfaceTouch) {
     val fits = !touch.viewport.isZoomed
     while (true) {
         val event = awaitPointerEvent(PointerEventPass.Initial)
-        if (event.isCancelled) {
+        // Two spots of the hand that holds the pen look like two fingers.
+        val pen = event.landingPen()
+        if (event.isCancelled || pen != null) {
+            event.consume()
             touch.settle()
-            return
+            return pen
         }
         fingers = maxOf(fingers, event.changes.count { it.pressed })
         travelled += event.changes.maxOf { it.positionChangeIgnoreConsumed().getDistance() }
@@ -219,4 +228,5 @@ suspend fun AwaitPointerEventScope.pinch(touch: SurfaceTouch) {
         travelled < viewConfiguration.touchSlop * 1.5f && lasted < 260 -> touch.onFingersTapped(fingers)
         fits && zoomed in 0.9f..1.12f && abs(swipe) > 70 * touch.dp -> touch.onSwiped(swipe)
     }
+    return null
 }

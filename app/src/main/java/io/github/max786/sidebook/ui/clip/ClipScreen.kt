@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -15,7 +16,7 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsIgnoringVisibility
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -76,6 +77,7 @@ import io.github.max786.sidebook.ui.kit.SbChip
 import io.github.max786.sidebook.ui.kit.SbIconButton
 import io.github.max786.sidebook.ui.kit.SbSlider
 import io.github.max786.sidebook.ui.kit.Segmented
+import io.github.max786.sidebook.ui.kit.drawnToTheEdge
 import io.github.max786.sidebook.ui.kit.staysOn
 import io.github.max786.sidebook.ui.lesson.LinePreview
 import io.github.max786.sidebook.ui.lesson.Palette
@@ -87,6 +89,7 @@ import io.github.max786.sidebook.ui.theme.Type
 import java.io.File
 
 /** One clip: play it slowly, repeat a part of it, and write notes on its moments. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ClipScreen(
     lessonId: String,
@@ -172,7 +175,7 @@ fun ClipScreen(
         val compact = width < 700.dp
         val short = maxHeight < 480.dp
         val density = LocalDensity.current
-        val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+        val bottom = WindowInsets.navigationBarsIgnoringVisibility.asPaddingValues().calculateBottomPadding()
         val onPen: ((PenSettings) -> PenSettings) -> Unit = graph.settings::updatePen
         Column(Modifier.fillMaxSize()) {
             Row(
@@ -204,6 +207,7 @@ fun ClipScreen(
             ) {
                 ClipStage(
                     model, clip, player, poster, settings, viewport,
+                    modifier = Modifier.drawnToTheEdge(settings.drawWithFinger),
                     onPenSeen = { if (!settings.penSeen) graph.settings.update { it.copy(penSeen = true) } },
                 )
                 if (compact) ClipTools(model, settings.pen, onPen, Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp))

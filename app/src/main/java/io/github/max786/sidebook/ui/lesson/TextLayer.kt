@@ -30,5 +30,7 @@ internal fun TextLayer(model: LessonModel, spread: Spread?, viewport: Viewport, 
                 it.copy(frame = it.frame.copy(width = (it.frame.width + change).coerceIn(minOf(60f, most), most)))
             }
         },
+        onMove = model::moveText,
+        onMoved = model::dropText,
     )
 }

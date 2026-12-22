@@ -84,7 +84,9 @@ internal fun ReadBar(
     title: String,
     subtitle: String,
     width: Dp,
+    /** Null behind the last page. */
     page: Page?,
+    hasPages: Boolean,
     notesHidden: Boolean,
     onBack: () -> Unit,
     onTitle: (() -> Unit)?,
@@ -116,10 +118,10 @@ internal fun ReadBar(
                 if (notesHidden) "Show my notes" else "Hide my notes to test yourself",
                 onHideNotes,
             )
-            MoreButton(menu)
-            if (onCapture != null) SbIconButton(Icons.Capture, "Capture more from the video", onCapture, tint = Theme.colors.signal)
-            SbButton("Write", onWrite, Modifier.padding(start = 6.dp), icon = if (width >= 480.dp) Icons.Write else null)
         }
+        if (hasPages) MoreButton(menu)
+        if (onCapture != null) SbIconButton(Icons.Capture, "Capture more from the video", onCapture, tint = Theme.colors.signal)
+        if (page != null) SbButton("Write", onWrite, Modifier.padding(start = 6.dp), icon = if (width >= 480.dp) Icons.Write else null)
     }
 }
 
