@@ -208,7 +208,7 @@ internal class Capturing(private val service: CaptureService, private val graph:
         }
         beside.close()
         if (share == null) return askForScreen()
-        inMyArea(::takePicture)
+        inMyArea(capture = ::takePicture)
     }
 
     /** With the part of the screen that was chosen, if one is wanted. Asks for it where none was chosen yet. */
@@ -287,11 +287,11 @@ internal class Capturing(private val service: CaptureService, private val graph:
 
     override fun onAim(target: CaptureTarget) = control.aimAt(target)
 
-    override fun onScreenshot() = onceShared { inMyArea(::takePicture) }
+    override fun onScreenshot() = onceShared { inMyArea(capture = ::takePicture) }
 
-    override fun onChooseArea() = onceShared(::chooseArea)
+    override fun onChooseArea() = onceShared { chooseArea() }
 
-    override fun onRecord(fromBefore: Boolean) = onceShared { inMyArea { recordClip(it, fromBefore) } }
+    override fun onRecord(fromBefore: Boolean) = onceShared { inMyArea(fromBefore) { recordClip(it, fromBefore) } }
 
     override fun onWrite() {
         closePanel()
@@ -361,7 +361,7 @@ internal class Capturing(private val service: CaptureService, private val graph:
         }
     }
 
-    private fun chooseArea() = alone {
+    private fun chooseArea(fromBefore: Boolean = false) = alone {
         val moment = playback.video()?.moment()
         val seen = look() ?: return@alone
         playback.pause()
@@ -398,7 +398,7 @@ internal class Capturing(private val service: CaptureService, private val graph:
         graph.settings.update { it.withArea(chosen.area, place.width, place.height, isBelow = place.top > 0) }
         if (chosen.record) {
             val sound = askForSound() ?: return@alone
-            val from = playback.resume()
+            val from = playback.resume().let { if (fromBefore) goBack(moment) ?: it else it }
             record(chosen.area, if (from != null) moment?.copy(positionMs = from) else moment, sound)
         } else {
             // It was only paused to choose.
@@ -410,20 +410,19 @@ internal class Capturing(private val service: CaptureService, private val graph:
     private fun recordClip(area: Area?, fromBefore: Boolean) = alone {
         closePanel()
         val sound = askForSound() ?: return@alone
-        val video = playback.video()
-        val moment = video?.moment()
-        val position = moment?.positionMs
-        if (fromBefore && video != null && position != null) {
-            val from = (position - BACK_MS).coerceAtLeast(0)
-            if (video.seekTo(from)) {
-                video.play()
-                // Players need a moment to show the new place.
-                delay(500)
-                record(area, moment.copy(positionMs = from), sound)
-                return@alone
-            }
-        }
-        record(area, moment, sound)
+        val moment = playback.video()?.moment()
+        val from = if (fromBefore) goBack(moment) else null
+        record(area, if (from != null) moment?.copy(positionMs = from) else moment, sound)
+    }
+
+    /** Lets the video play from ten seconds before [moment] and returns that place. Null when that is not possible. */
+    private suspend fun goBack(moment: Moment?): Long? {
+        val from = ((moment?.positionMs ?: return null) - BACK_MS).coerceAtLeast(0)
+        val video = playback.video()?.takeIf { it.seekTo(from) } ?: return null
+        video.play()
+        // Players need a moment to show the new place.
+        delay(500)
+        return from
     }
 
     /** Comes before the place in the video is read, because the video can run on behind the question. Null when nothing is to be recorded. */
