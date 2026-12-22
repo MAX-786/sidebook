@@ -132,6 +132,7 @@ class CaptureService : Service() {
                 .setContentText("Tap to write on it")
                 .setContentIntent(open)
                 .setAutoCancel(true)
+                .setTimeoutAfter(NOTICE_MS)
                 .build(),
         )
     }
@@ -148,7 +149,7 @@ class CaptureService : Service() {
                 .setContentIntent(PendingIntent.getActivity(this, 3, again, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
                 .setAutoCancel(true)
                 .setSilent(true)
-                .setTimeoutAfter(PAUSED_MS)
+                .setTimeoutAfter(NOTICE_MS)
                 .build(),
         )
     }
@@ -188,7 +189,7 @@ class CaptureService : Service() {
         private const val RUNNING = 1
         private const val READY = 2
         private const val PAUSED = 3
-        private const val PAUSED_MS = 3 * 60 * 60_000L
+        private const val NOTICE_MS = 3 * 60 * 60_000L
         private const val RUNNING_CHANNEL = "capture"
         private const val READY_CHANNEL = "ready"
         private const val BEGIN = "begin"
