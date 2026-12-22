@@ -3,6 +3,7 @@ package io.github.max786.sidebook.capture
 import android.graphics.Bitmap
 import android.view.View
 import android.view.WindowManager.LayoutParams
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -21,6 +22,7 @@ import io.github.max786.sidebook.ui.theme.DarkColors
 import io.github.max786.sidebook.ui.theme.LightColors
 import io.github.max786.sidebook.ui.theme.isDark
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.resume
@@ -57,6 +59,10 @@ internal class LandingWindow(
                 onArrived = { control.awaitPicture(null) },
                 onLanded = { landed.complete(Unit) },
             )
+            LaunchedEffect(Unit) {
+                delay(LONGEST_MS)
+                if (landing == null) end()
+            }
         }
     }
 
@@ -108,6 +114,9 @@ internal class LandingWindow(
 
     private companion object {
         const val UP_MS = 150L
+
+        /** Whatever takes longer than this goes on without the picture, so that it does not stand in the way. */
+        const val LONGEST_MS = 4_000L
 
         /** Slow devices need their time to show the app, but nobody should wait in front of a picture for long. */
         const val SHOWN_MS = 1_500L
