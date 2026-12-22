@@ -12,11 +12,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -29,30 +29,38 @@ import io.github.max786.sidebook.export.NotebookFile.Change
 import io.github.max786.sidebook.export.NotebookFile.Incoming
 import io.github.max786.sidebook.graph
 import io.github.max786.sidebook.ui.kit.ButtonKind
+import io.github.max786.sidebook.ui.kit.LocalNotices
 import io.github.max786.sidebook.ui.kit.SbButton
 import io.github.max786.sidebook.ui.kit.SbDialog
 import io.github.max786.sidebook.ui.kit.countOf
 import io.github.max786.sidebook.ui.theme.Theme
 import io.github.max786.sidebook.ui.theme.Type
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.IOException
 
 /** Shows what is in a file that was opened, and adds it. */
 @Composable
 fun ImportDialog(uri: Uri, onDismiss: () -> Unit, onAdded: (notebookId: String?) -> Unit) {
     val context = LocalContext.current
-    val file = context.graph.notebookFile
-    val scope = rememberCoroutineScope()
+    val graph = context.graph
+    val file = graph.notebookFile
+    val notices = LocalNotices.current
     val colors = Theme.colors
     var incoming by remember(uri) { mutableStateOf<Incoming?>(null) }
     var problem by remember(uri) { mutableStateOf<String?>(null) }
     var adding by remember(uri) { mutableStateOf(false) }
+    var isShown by remember(uri) { mutableStateOf(true) }
 
     LaunchedEffect(uri) {
         try {
-            val input = context.contentResolver.openInputStream(uri) ?: throw IOException("No content at $uri")
-            incoming = file.open(input)
+            incoming = withContext(Dispatchers.IO) {
+                // A file from the internet is fetched first, and that can take a while.
+                val input = context.contentResolver.openInputStream(uri) ?: throw IOException("No content at $uri")
+                input.use { file.open(it) }
+            }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (unreadable: NotebookFile.UnreadableFile) {
@@ -63,13 +71,15 @@ fun ImportDialog(uri: Uri, onDismiss: () -> Unit, onAdded: (notebookId: String?)
         }
     }
 
-    val found = incoming
-    val close = {
-        if (!adding) {
-            file.discard()
-            onDismiss()
+    DisposableEffect(uri) {
+        onDispose {
+            isShown = false
+            incoming?.let { if (!adding) graph.scope.launch(Dispatchers.IO) { file.discard(it) } }
         }
     }
+
+    val found = incoming
+    val close = { if (!adding) onDismiss() }
     SbDialog(
         title = when {
             problem != null -> "Cannot open this file"
@@ -87,13 +97,18 @@ fun ImportDialog(uri: Uri, onDismiss: () -> Unit, onAdded: (notebookId: String?)
                         if (found.hasNews) "Add" else "Show",
                         {
                             adding = true
-                            scope.launch {
+                            // It is brought to an end even when something else takes the place of this dialog.
+                            graph.scope.launch {
                                 try {
-                                    onAdded(file.add(found))
-                                } catch (failure: IOException) {
+                                    val notebookId = file.add(found)
+                                    if (isShown) onAdded(notebookId) else notices.show("The lessons were added")
+                                } catch (cancelled: CancellationException) {
+                                    throw cancelled
+                                } catch (failure: Exception) {
                                     Log.e("Sidebook", "Could not add the lessons", failure)
                                     adding = false
                                     problem = "The lessons could not be added. The storage may be full."
+                                    if (!isShown) notices.show(problem.orEmpty())
                                 }
                             }
                         },
@@ -128,6 +143,11 @@ fun ImportDialog(uri: Uri, onDismiss: () -> Unit, onAdded: (notebookId: String?)
                 }
                 if (found.items.any { it.change == Change.Both }) {
                     Text("A lesson that was changed on both devices is kept in both versions.", style = Type.bodySoft, color = colors.inkSoft)
+                }
+                if (found.damaged > 0) {
+                    val words = if (found.damaged == 1) "One lesson in this file is damaged and is left out."
+                    else "${found.damaged} lessons in this file are damaged and are left out."
+                    Text(words, style = Type.bodySoft, color = colors.inkSoft)
                 }
             }
         }

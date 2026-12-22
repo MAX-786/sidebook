@@ -15,6 +15,7 @@ import io.github.max786.sidebook.ui.Arrivals
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import java.io.File
 
 class SidebookApp : Application() {
@@ -42,10 +43,27 @@ class AppGraph(val app: Application) {
     /** Only for the main thread. It keeps the outlines of the ink, and two threads must not change them at the same time. */
     val painter by lazy { PagePainter(app) }
     val previews = Previews(File(app.cacheDir, "previews"), notes, images) { PagePainter(app) }
-    val notebookFile = NotebookFile(notes, File(app.cacheDir, "incoming"))
+
+    // Not the cache folder: Android empties that when storage gets low, also before the lessons have been added.
+    private val incoming = File(app.noBackupFilesDir, "incoming")
+    val notebookFile = NotebookFile(notes, incoming)
     val capture = CaptureControl(settings)
     val arrivals = Arrivals()
     val outbox = Outbox(app, notes, notebookFile, PdfFile(notes, images, app.cacheDir) { PagePainter(app) })
+
+    init {
+        // Listed right now, because the app may have been started by a file, which is unpacked into the same place.
+        val leftovers = leftovers()
+        scope.launch(Dispatchers.IO) { leftovers.forEach { it.deleteRecursively() } }
+    }
+
+    /** What nobody needs any more, for example because the app was ended while it opened or made a file. */
+    private fun leftovers(): List<File> = buildList {
+        addAll(incoming.listFiles().orEmpty())
+        // Where files were opened and clips recorded before.
+        add(File(app.cacheDir, "incoming"))
+        addAll(File(app.cacheDir, "clips").listFiles().orEmpty())
+    }
 }
 
 val Context.graph: AppGraph get() = (applicationContext as SidebookApp).graph
