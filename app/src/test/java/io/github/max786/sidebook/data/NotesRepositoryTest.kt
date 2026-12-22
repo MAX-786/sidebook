@@ -137,15 +137,29 @@ class NotesRepositoryTest {
     @Test
     fun `new lessons go to the section used last`() {
         val piano = notes.addNotebook("Piano", Cover.Navy)
-        assertNull(notes.notebook(piano.id)!!.sectionForNew())
+        fun next() = notes.notebook(piano.id)!!.sectionForNew()?.name
+        assertNull(next())
         val one = notes.addSection(piano.id, "Unit 1")
         val two = notes.addSection(piano.id, "Unit 2")
-        assertEquals("Unit 2", notes.notebook(piano.id)!!.sectionForNew()?.name)
-        notes.addLesson(piano.id, "A", sectionId = one.id)
-        assertEquals("Unit 1", notes.notebook(piano.id)!!.sectionForNew()?.name)
+        notes.addLesson(piano.id, "A", sectionId = two.id)
+        assertEquals("Unit 2", next())
+        notes.addLesson(piano.id, "B", sectionId = one.id)
+        assertEquals("Unit 1", next())
         notes.removeSection(piano.id, one.id)
-        assertNull(notes.notebook(piano.id)!!.sectionForNew())
+        assertNull(next())
         assertEquals(two.id, notes.notebook(piano.id)!!.sections.single().id)
+    }
+
+    @Test
+    fun `units prepared in advance are filled from the first one`() {
+        val piano = notes.addNotebook("Piano", Cover.Navy)
+        fun next() = notes.notebook(piano.id)!!.sectionForNew()?.name
+        val units = (1..3).map { notes.addSection(piano.id, "Unit $it") }
+        assertEquals("Unit 1", next())
+        notes.addLesson(piano.id, "A", sectionId = units[0].id)
+        // One that is added while the course goes on is the next one.
+        notes.addSection(piano.id, "Exam")
+        assertEquals("Exam", next())
     }
 
     @Test

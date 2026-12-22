@@ -103,10 +103,17 @@ class NotesRepository(
         saveNotebooks()
     }
 
-    /** Adds a section at the end. New lessons go there from now on. */
+    /**
+     * Adds a section at the end. New lessons go there from now on. But while the section that they go to is still
+     * empty, it stays that one, because whoever prepares all units of a course begins with the first.
+     */
     fun addSection(notebookId: String, name: String): Section {
         val section = Section(id = newId(), name = name.trim())
-        updateNotebook(notebookId) { it.copy(sections = it.sections + section, currentSectionId = section.id) }
+        updateNotebook(notebookId) { notebook ->
+            val current = notebook.sectionForNew()
+            val waits = current != null && library.value.lessons.none { it.sectionId == current.id }
+            notebook.copy(sections = notebook.sections + section, currentSectionId = if (waits) current.id else section.id)
+        }
         return section
     }
 

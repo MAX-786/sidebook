@@ -138,7 +138,6 @@ internal fun OpenNotebook(
     val entries = remember(groups) {
         buildList {
             add(Entry.Top)
-            if (lessons.isEmpty() && notebook.sections.isEmpty()) add(Entry.HowTo)
             add(Entry.Shortcuts)
             for (group in groups) {
                 val section = group.section
@@ -149,6 +148,7 @@ internal fun OpenNotebook(
                 }
                 group.lessons.forEach { add(Entry.OfLesson(it)) }
             }
+            if (lessons.isEmpty()) add(Entry.HowTo)
         }
     }
     BoxWithConstraints(Modifier.fillMaxSize().onGloballyPositioned { drag.area = it.boundsInRoot() }) {
@@ -206,7 +206,7 @@ internal fun OpenNotebook(
                                 library, notebook, lessons, roomy, tabsAbove, capturing,
                                 onSearch = { onQuery("") }, onDelete, actions, onChoice, onDialog,
                             )
-                            Entry.HowTo -> HowItWorks()
+                            Entry.HowTo -> HowItWorks(Modifier.animateItem())
                             Entry.Shortcuts -> Shortcuts(notebook, lessons, side.takeIf { tabsAbove }, actions, onDialog, Modifier.animateItem())
                             is Entry.Heading -> SectionHeading(
                                 entry.section,
@@ -220,6 +220,7 @@ internal fun OpenNotebook(
                             is Entry.NothingIn -> EmptySection(
                                 entry.section,
                                 canChoose = lessons.isNotEmpty(),
+                                isNext = entry.section == notebook.sectionForNew(),
                                 isTarget = drag.target == Drop.Into(notebook.id, entry.section.id),
                                 sectionActions,
                                 Modifier.animateItem().dropPlace(drag, Drop.Into(notebook.id, entry.section.id)),

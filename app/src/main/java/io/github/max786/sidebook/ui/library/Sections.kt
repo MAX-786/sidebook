@@ -134,7 +134,15 @@ internal fun SectionHeading(
 
 /** Takes the place of the lessons in a section that has none. */
 @Composable
-internal fun EmptySection(section: Section, canChoose: Boolean, isTarget: Boolean, actions: SectionActions, modifier: Modifier = Modifier) {
+internal fun EmptySection(
+    section: Section,
+    canChoose: Boolean,
+    /** New lessons go here when nothing else is said. */
+    isNext: Boolean,
+    isTarget: Boolean,
+    actions: SectionActions,
+    modifier: Modifier = Modifier,
+) {
     val colors = Theme.colors
     FlowRow(
         modifier
@@ -147,7 +155,11 @@ internal fun EmptySection(section: Section, canChoose: Boolean, isTarget: Boolea
         itemVerticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            if (canChoose) "Hold a lesson and drag it here, or choose several at once." else "New lessons go here.",
+            when {
+                canChoose -> "Hold a lesson and drag it here, or choose several at once."
+                isNext -> "New lessons go here."
+                else -> "No lessons yet."
+            },
             style = Type.bodySoft,
             color = colors.inkSoft,
             // With less room for its words than this, the button goes below them.
