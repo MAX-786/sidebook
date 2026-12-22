@@ -1,5 +1,6 @@
 package io.github.max786.sidebook.ui.lesson
 
+import android.view.MotionEvent
 import android.view.View
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
@@ -58,6 +59,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.toSize
 import io.github.max786.sidebook.data.Clip
+import io.github.max786.sidebook.data.Page
 import io.github.max786.sidebook.data.Picture
 import io.github.max786.sidebook.data.Settings
 import io.github.max786.sidebook.data.TextBox
@@ -66,6 +68,7 @@ import io.github.max786.sidebook.ink.InkTool
 import io.github.max786.sidebook.ink.PageGeometry
 import io.github.max786.sidebook.ink.bounds
 import io.github.max786.sidebook.ink.brush
+import io.github.max786.sidebook.ink.rect
 import io.github.max786.sidebook.ui.canvas.SurfaceTouch
 import io.github.max786.sidebook.ui.canvas.Viewport
 import io.github.max786.sidebook.ui.canvas.WetInkLayer
@@ -81,6 +84,7 @@ import io.github.max786.sidebook.ui.canvas.pinch
 import io.github.max786.sidebook.ui.canvas.write
 import io.github.max786.sidebook.ui.theme.Theme
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
@@ -121,7 +125,7 @@ fun LessonCanvas(
     // never reach it.
     Box(modifier.fillMaxSize().clipToBounds().onSizeChanged { touch.size = it.toSize() }) {
         InkArea(touch, spreads, afterLastPage)
-        val free = Rect(0f, viewport.area.top, touch.size.width, touch.size.height)
+        val free = viewport.area.copy(left = 0f, right = touch.size.width)
         SelectionBar(model, current, viewport.placement, free, onOpenClip = actions::onOpenClip)
         TextLayer(model, current, viewport, touch.size)
     }
@@ -154,6 +158,8 @@ private fun InkArea(touch: TouchState, spreads: List<Spread>, afterLastPage: @Co
             .motionEventSpy { touch.see(it) }
             .pointerInput(touch) { handleTouches(touch) },
     ) {
+        // The number of the first page of each spread. The last one is that of a page that could still be added.
+        val numbers = remember(spreads) { spreads.runningFold(1) { number, spread -> number + spread.pages.size } }
         HorizontalPager(
             state = pager,
             userScrollEnabled = false,
@@ -162,7 +168,7 @@ private fun InkArea(touch: TouchState, spreads: List<Spread>, afterLastPage: @Co
             modifier = Modifier.fillMaxSize(),
         ) { index ->
             val spread = spreads.getOrNull(index)
-            if (spread == null) afterLastPage() else SpreadView(model, spread, viewport)
+            if (spread == null) afterLastPage() else SpreadView(model, spread, viewport, numbers[index], count = numbers.last() - 1)
         }
 
         val current = spreads.getOrNull(pager.currentPage)
@@ -173,9 +179,9 @@ private fun InkArea(touch: TouchState, spreads: List<Spread>, afterLastPage: @Co
     }
 }
 
-/** Pages of one spread at their place on the screen. */
+/** Pages of one spread at their place on the screen. The first of them is page [number] of [count]. */
 @Composable
-private fun SpreadView(model: LessonModel, spread: Spread, viewport: Viewport) {
+private fun SpreadView(model: LessonModel, spread: Spread, viewport: Viewport, number: Int, count: Int) {
     val density = LocalDensity.current
     val isOpen = viewport.openKey == spread.key
     val awaiting by LocalContext.current.graph.capture.awaitingPicture.collectAsState()
@@ -205,7 +211,7 @@ private fun SpreadView(model: LessonModel, spread: Spread, viewport: Viewport) {
                 Modifier
                     .offset { IntOffset((placed.offset.x * drawScale).toInt(), (placed.offset.y * drawScale).toInt()) }
                     .shadow(if (dark) 0.dp else 5.dp, clip = false)
-                    .semantics { contentDescription = "Page" },
+                    .semantics { contentDescription = inWords(ref.page, number + i, count, model.notesHidden) },
             ) {
                 PageView(
                     ref = ref,
@@ -224,6 +230,12 @@ private fun SpreadView(model: LessonModel, spread: Spread, viewport: Viewport) {
             }
         }
     }
+}
+
+/** What is read out for a page: its number, and what was typed on it from top to bottom, unless that is hidden. */
+internal fun inWords(page: Page, number: Int, count: Int, notesHidden: Boolean): String {
+    val texts = if (notesHidden) emptyList() else page.elements.filterIsInstance<TextBox>().sortedBy { it.frame.y }.map { it.text }
+    return (listOf("Page $number of $count") + texts).joinToString(". ")
 }
 
 /** Once the page is there, this tells where on it the picture belongs that is on its way. */
@@ -303,14 +315,8 @@ internal class TouchState(
     fun gripAt(position: Offset): Grip? {
         val picked = model.selection ?: return null
         val owner = spread?.pages?.firstOrNull { it.ref.id == picked.pageId } ?: return null
-        val placement = viewport.placement
         val frame = picked.shown.translate(owner.offset)
-        val corner = placement.toScreen(frame.bottomRight)
-        return when {
-            (position - corner).getDistance() < 28 * dp -> Grip(picked.bounds, byCorner = true)
-            Rect(placement.toScreen(frame.topLeft), corner).inflate(10 * dp).contains(position) -> Grip(picked.bounds, byCorner = false)
-            else -> null
-        }
+        return gripOn(Rect(viewport.placement.toScreen(frame.topLeft), viewport.placement.toScreen(frame.bottomRight)), position, dp)
     }
 
     /** True where even a finger that only turns pages moves something: the selection, or text while the text tool is chosen. */
@@ -366,14 +372,16 @@ internal class TouchState(
     }
 
     fun tap(position: Offset, time: Long) {
-        val doubleTap = time - lastTapTime < 320 && (position - lastTap).getDistance() < 48 * dp
+        val spread = spread
+        val doubleTap = time - lastTapTime < DOUBLE_TAP_MS && (position - lastTap).getDistance() < 48 * dp
         lastTapTime = if (doubleTap) 0 else time
         lastTap = position
         if (doubleTap) {
-            move { viewport.toggleZoom(position) }
+            // The first of the two may have selected something.
+            model.clearSelection()
+            if (spread != null) move { viewport.toggleZoom(position) }
             return
         }
-        val spread = spread
         if (spread == null) {
             actions.onEndTapped()
             return
@@ -381,7 +389,7 @@ internal class TouchState(
         val point = toPoints(position)
         val placed = spread.pageAt(point)
         if (placed == null) {
-            if (model.editing == null && model.selection == null) actions.onPageTapped()
+            if (model.editing == null && model.selection == null) ifNotTwice { actions.onPageTapped() }
             model.finishText()
             model.clearSelection()
             return
@@ -391,17 +399,26 @@ internal class TouchState(
         val page = placed.ref.page
         val clip = page.elements.lastOrNull { it is Clip && it.frame.contains(onPage.x, onPage.y) }
         // Small on the page, so it answers to a finger that lands a little beside it.
-        val onMoment = page.moment?.positionMs != null &&
-            PageGeometry.momentFrame(page).let { Rect(it.x, it.y, it.right, it.bottom) }.inflate(10f).contains(onPage)
+        val onMoment = page.moment?.positionMs != null && PageGeometry.momentFrame(page).rect.inflate(10f).contains(onPage)
         when {
-            model.writing && model.tool == Tool.Text && clip == null -> model.editTextAt(placed, onPage)
+            model.writing && model.tool == Tool.Text && clip == null -> {
+                val isNew = model.editing == null && model.textAt(placed, onPage) == null
+                if (isNew) ifNotTwice { model.editTextAt(placed, onPage) } else model.editTextAt(placed, onPage)
+            }
             model.writing && model.tool == Tool.Select -> model.selectAt(placed, onPage, reach = 8 * dp / viewport.placement.scale)
             model.editing != null -> model.finishText()
             clip is Clip -> actions.onOpenClip(placed.ref, clip)
             onMoment -> actions.onOpenMoment(placed.ref)
             model.selection != null -> model.clearSelection()
-            else -> actions.onPageTapped()
+            else -> ifNotTwice { actions.onPageTapped() }
         }
+    }
+
+    /** Waits until it is certain that no second tap follows. That one would zoom, and nothing else. */
+    private fun ifNotTwice(act: () -> Unit) = move {
+        viewport.settle()
+        delay(DOUBLE_TAP_MS)
+        act()
     }
 
     /** A tap with two fingers undoes, with three it redoes. */
@@ -412,10 +429,25 @@ internal class TouchState(
 
     /** Two fingers turn the page too, also while one finger draws. */
     override fun onSwiped(dx: Float) = turnTo(pager.currentPage + if (dx < 0) 1 else -1)
+
+    private companion object {
+        const val DOUBLE_TAP_MS = 320L
+    }
 }
 
-/** How what is selected is held: by its corner to resize it, else to move it. */
-internal class Grip(val bounds: Rect, val byCorner: Boolean)
+/** How what is selected is held: by its corner to resize it, or anywhere else to move it. */
+internal enum class Grip { Corner, Inside }
+
+/** What a touch at [position] holds of a selection that lies in [frame] on the screen. */
+internal fun gripOn(frame: Rect, position: Offset, dp: Float): Grip? {
+    // The handle is drawn beside the frame. Inside, the corner leaves room to move even something small.
+    val reach = if (frame.contains(position)) min(28 * dp, frame.minDimension / 3) else 28 * dp
+    return when {
+        (position - frame.bottomRight).getDistance() < reach -> Grip.Corner
+        frame.inflate(10 * dp).contains(position) -> Grip.Inside
+        else -> null
+    }
+}
 
 /** Every touch on the pages, from the first finger or the pen until nothing touches the screen. */
 private suspend fun PointerInputScope.handleTouches(touch: TouchState) = awaitEachGesture {
@@ -423,14 +455,15 @@ private suspend fun PointerInputScope.handleTouches(touch: TouchState) = awaitEa
     val model = touch.model
     var pen: PointerInputChange? = null
     when {
+        first.isPen -> pen = first
         // There is nothing to write on after the last page.
         touch.spread == null -> pen = navigate(touch, first)
-        first.isPen -> pen = first
         touch.isRestingHand(first) -> Unit
         model.writing && first.type == PointerType.Touch && (touch.settings.drawWithFinger || touch.canMoveAt(first.position)) ->
             pen = useTool(touch, first)
         // A mouse writes too. Only the first button: the others are for scrolling and menus.
-        model.writing && first.type == PointerType.Mouse -> pen = useTool(touch, first)
+        model.writing && first.type == PointerType.Mouse && touch.event.buttonState and MotionEvent.BUTTON_PRIMARY.inv() == 0 ->
+            pen = useTool(touch, first)
         else -> pen = navigate(touch, first)
     }
     // The hand often stays on the screen from one stroke to the next.
@@ -462,6 +495,8 @@ private suspend fun AwaitPointerEventScope.useTool(touch: TouchState, first: Poi
         else -> {
             model.finishText()
             model.clearSelection()
+            // A finger may be the first of two that only zoom.
+            if (first.type != PointerType.Touch) model.use(placed.ref.id)
             val pen = touch.settings.pen
             val tool = if (model.tool == Tool.Highlighter) InkTool.Highlighter else InkTool.Pen
             val brush = if (tool == InkTool.Highlighter) tool.brush(pen.highlighterColor, pen.highlighterSize) else tool.brush(pen.color, pen.penSize)
@@ -505,9 +540,10 @@ private suspend fun AwaitPointerEventScope.drag(touch: TouchState, first: Pointe
     first.consume()
     val model = touch.model
     val scale = touch.viewport.placement.scale
-    val width = grip.bounds.width
-    val height = grip.bounds.height
+    val (width, height) = model.selection?.bounds?.size ?: return null
     val diagonal = hypot(width, height).coerceAtLeast(1f)
+    // Large enough to take hold of it again.
+    val smallest = (24f / max(width, height)).coerceIn(0.15f, 1f)
     var moved = Offset.Zero
     var dragging = false
     val end = follow(touch, first) { change ->
@@ -519,10 +555,10 @@ private suspend fun AwaitPointerEventScope.drag(touch: TouchState, first: Pointe
             moved = Offset.Zero
         }
         val by = moved / scale
-        if (grip.byCorner) {
+        if (grip == Grip.Corner) {
             // Resizing follows the finger along the diagonal, so shapes keep their proportions.
             val along = ((width + by.x) * width + (height + by.y) * height) / (diagonal * diagonal)
-            model.dragSelection(along.coerceIn(0.15f, 6f), Offset.Zero)
+            model.dragSelection(along.coerceIn(smallest, 6f), Offset.Zero)
         } else {
             model.dragSelection(1f, by)
         }
@@ -555,7 +591,7 @@ private suspend fun AwaitPointerEventScope.select(touch: TouchState, first: Poin
         val loop = points.map { placement.toPoints(it) - placed.offset }
         model.selectInside(placed, loop, loop.bounds())
     }
-    return null
+    return end.pen
 }
 
 /** A tap starts typing. Dragging text that is already there moves it. */
@@ -615,12 +651,14 @@ private suspend fun AwaitPointerEventScope.navigate(touch: TouchState, first: Po
         }
         val change = event.changes.firstOrNull { it.id == first.id } ?: return null
         if (!change.pressed) {
-            when {
-                turning -> touch.releasePage(from, moved.x, velocity.calculateVelocity().x)
-                moving -> touch.settle()
-                !ignored && change.uptimeMillis - first.uptimeMillis < viewConfiguration.longPressTimeoutMillis ->
-                    touch.tap(change.position, change.uptimeMillis)
+            if (turning) {
+                touch.releasePage(from, moved.x, velocity.calculateVelocity().x)
+                return null
             }
+            // Also when the finger only stopped what was still moving.
+            touch.settle()
+            val isTap = !moving && !ignored && change.uptimeMillis - first.uptimeMillis < viewConfiguration.longPressTimeoutMillis
+            if (isTap) touch.tap(change.position, change.uptimeMillis)
             return null
         }
         velocity.addPointerInputChange(change)

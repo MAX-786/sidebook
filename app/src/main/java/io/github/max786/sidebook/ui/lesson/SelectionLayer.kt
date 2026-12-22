@@ -87,7 +87,7 @@ internal fun SelectionBar(
     model: LessonModel,
     spread: Spread?,
     placement: Placement,
-    /** Where buttons can be, below the bar at the top. */
+    /** Where buttons can be, between the bar at the top and what lies below the page. */
     free: Rect,
     onOpenClip: (PageRef, Clip) -> Unit,
 ) {
@@ -147,5 +147,6 @@ private fun Modifier.beside(frame: Rect, free: Rect) = layout { measurable, _ ->
         below + bar.height <= free.bottom - edge -> below
         else -> frame.top + gap
     }
-    layout(bar.width, bar.height) { bar.place(x.roundToInt(), y.coerceAtLeast(free.top).roundToInt()) }
+    val lowest = (free.bottom - bar.height).coerceAtLeast(free.top)
+    layout(bar.width, bar.height) { bar.place(x.roundToInt(), y.coerceIn(free.top, lowest).roundToInt()) }
 }

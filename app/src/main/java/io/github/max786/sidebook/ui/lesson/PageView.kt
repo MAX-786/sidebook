@@ -32,9 +32,9 @@ import io.github.max786.sidebook.ui.theme.Theme
 import java.io.File
 
 /**
- * One page with everything on it. [scale] is in pixels for each point. Paper and pictures, typed
- * text, and ink are separate layers, so adding a stroke does not draw the pictures again. The ink
- * is asked for while drawing: a finished stroke shows in the very frame its wet copy goes away.
+ * One page with everything on it. [scale] is in pixels for each point. Typed text and ink are
+ * layers of their own, because they fade away when the notes are hidden. The ink is asked for
+ * while drawing: a finished stroke shows in the very frame its wet copy goes away.
  */
 @Composable
 fun PageView(

@@ -1,17 +1,24 @@
 package io.github.max786.sidebook.ui
 
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import io.github.max786.sidebook.data.Frame
 import io.github.max786.sidebook.data.Mark
 import io.github.max786.sidebook.data.Page
+import io.github.max786.sidebook.data.TextBox
 import io.github.max786.sidebook.data.formatTenths
 import io.github.max786.sidebook.data.formatTime
 import io.github.max786.sidebook.ui.clip.lanesOf
+import io.github.max786.sidebook.ui.lesson.Grip
 import io.github.max786.sidebook.ui.lesson.PageRef
+import io.github.max786.sidebook.ui.lesson.gripOn
+import io.github.max786.sidebook.ui.lesson.inWords
 import io.github.max786.sidebook.ui.lesson.indexTabs
 import io.github.max786.sidebook.ui.lesson.spreadsFor
 import io.github.max786.sidebook.ui.library.dayOf
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.LocalDate
@@ -51,6 +58,28 @@ class LayoutTest {
         assertEquals("0", spread.nearestPage(Offset(100f, Page.A4_SHORT + gap * 0.3f)).ref.id)
         assertEquals("1", spread.nearestPage(Offset(100f, Page.A4_SHORT + gap * 0.7f)).ref.id)
         assertEquals("1", spread.nearestPage(Offset(-50f, spread.size.height + 80f)).ref.id)
+    }
+
+    @Test
+    fun `what is selected is resized at its corner and moved by the rest of it`() {
+        val large = Rect(100f, 100f, 500f, 400f)
+        assertEquals(Grip.Corner, gripOn(large, Offset(480f, 390f), dp = 1f))
+        assertEquals("beside the corner", Grip.Corner, gripOn(large, Offset(520f, 415f), dp = 1f))
+        assertEquals(Grip.Inside, gripOn(large, large.center, dp = 1f))
+        assertEquals("a little beside the frame", Grip.Inside, gripOn(large, Offset(95f, 200f), dp = 1f))
+        assertNull(gripOn(large, Offset(80f, 200f), dp = 1f))
+        val small = Rect(100f, 100f, 130f, 124f)
+        assertEquals(Grip.Inside, gripOn(small, small.center, dp = 1f))
+        assertEquals(Grip.Corner, gripOn(small, Offset(128f, 122f), dp = 1f))
+        assertEquals(Grip.Corner, gripOn(small, Offset(145f, 140f), dp = 1f))
+    }
+
+    @Test
+    fun `a page is read out with its number and what was typed on it`() {
+        fun text(y: Float, text: String) = TextBox("$y", Frame(0f, y, 100f, 20f), text, color = 0)
+        val page = Page("page", elements = listOf(text(200f, "Second"), text(40f, "First")))
+        assertEquals("Page 2 of 5. First. Second", inWords(page, 2, 5, notesHidden = false))
+        assertEquals("Page 2 of 5", inWords(page, 2, 5, notesHidden = true))
     }
 
     @Test

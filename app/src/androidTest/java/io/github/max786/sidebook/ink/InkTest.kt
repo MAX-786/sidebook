@@ -17,6 +17,7 @@ import java.io.ByteArrayOutputStream
 import java.io.IOException
 import kotlin.math.PI
 import kotlin.math.cos
+import kotlin.math.pow
 import kotlin.math.sin
 
 /** Ink is computed by native code, so this needs a device. */
@@ -119,5 +120,12 @@ class InkTest {
         assertEquals(expected.right, after.bounds.right, 1f)
         assertEquals(expected.bottom, after.bounds.bottom, 1f)
         assertEquals(Color.RED, after.recolored(Color.RED).color)
+    }
+
+    @Test
+    fun a_line_can_be_made_smaller_again_and_again() {
+        var line = line(Offset(100f, 100f), Offset(500f, 100f))
+        repeat(4) { line = line.transformed(scale = 0.15f, dx = 0f, dy = 0f) }
+        assertEquals(3f * 0.15f.pow(4), line.size, 0.0001f)
     }
 }
