@@ -80,6 +80,10 @@ internal class LessonDrag {
         private set
     var finger by mutableStateOf(Offset.Zero)
         private set
+
+    /** The finger has moved. Until then the lesson may only have been held for its menu. */
+    var isUnderway by mutableStateOf(false)
+        private set
     var target by mutableStateOf<Drop?>(null)
         private set
 
@@ -99,8 +103,6 @@ internal class LessonDrag {
     private val cards = HashMap<Any, Pair<String, Rect>>()
     private val places = HashMap<Any, Pair<Drop.Into, Rect>>()
 
-    val isActive: Boolean get() = lessonIds.isNotEmpty()
-
     fun isMoving(lessonId: String): Boolean = lessonId in lessonIds
 
     fun cardAt(position: Offset): String? = cards.values.firstOrNull { position in it.second && position in area }?.first
@@ -113,6 +115,7 @@ internal class LessonDrag {
 
     fun moveTo(position: Offset) {
         finger = position
+        isUnderway = true
         look()
     }
 
@@ -140,6 +143,7 @@ internal class LessonDrag {
 
     fun end() {
         lessonIds = emptyList()
+        isUnderway = false
         target = null
         gap = null
     }
@@ -206,20 +210,21 @@ internal fun Modifier.movesLessons(
             if (!staysPut(down)) return@awaitEachGesture
             haptics.performHapticFeedback(HapticFeedbackType.LongPress)
             drag.lift(currentTogether(held), held, down.position)
-            var moved = false
             try {
                 while (true) {
                     val event = awaitPointerEvent(PointerEventPass.Initial)
                     val change = event.changes.firstOrNull { it.id == down.id }
+                    // A touch that Android takes back, for a pen or a call, arrives lifted and consumed already.
+                    val isLost = change == null || !change.pressed && change.isConsumed
                     // Taken here first, so the lesson is not opened and the list does not scroll.
                     event.changes.forEach { it.consume() }
-                    if (change == null) return@awaitEachGesture
+                    if (isLost) return@awaitEachGesture
                     if (!change.pressed) break
-                    if ((change.position - down.position).getDistance() > viewConfiguration.touchSlop) moved = true
-                    if (moved) drag.moveTo(change.position)
+                    val hasMoved = (change.position - down.position).getDistance() > viewConfiguration.touchSlop
+                    if (hasMoved || drag.isUnderway) drag.moveTo(change.position)
                 }
                 val target = drag.target
-                if (!moved) currentOnHeld(held) else if (target != null) currentOnDrop(drag.lessonIds, target)
+                if (!drag.isUnderway) currentOnHeld(held) else if (target != null) currentOnDrop(drag.lessonIds, target)
             } finally {
                 drag.end()
             }
@@ -238,12 +243,12 @@ private suspend fun AwaitPointerEventScope.staysPut(down: PointerInputChange): B
         }
     } == null
 
-/** Scrolls the lessons while one is held near the top or the bottom edge. */
+/** Scrolls the lessons while one is moved near the top or the bottom edge. */
 @Composable
 internal fun ScrollAtEdges(drag: LessonDrag, grid: LazyGridState) {
     val edge = with(LocalDensity.current) { 84.dp.toPx() }
-    LaunchedEffect(drag.isActive, grid) {
-        while (drag.isActive) {
+    LaunchedEffect(drag.isUnderway, grid) {
+        while (drag.isUnderway) {
             withFrameNanos { }
             val y = drag.finger.y
             if (drag.finger !in drag.area) continue
