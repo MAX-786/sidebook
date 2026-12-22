@@ -62,7 +62,7 @@ internal fun Welcome(onStart: (String, Cover) -> Unit, onImport: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(22.dp),
         ) {
             // With the keyboard open the button must still be in sight.
-            if (!WindowInsets.isImeVisible) BookMark(Modifier.size(52.dp))
+            if (!WindowInsets.isImeVisible) Logo(Modifier.size(84.dp, 77.dp))
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Write on any video lesson", style = Type.display, modifier = Modifier.semantics { heading() })
                 Text(

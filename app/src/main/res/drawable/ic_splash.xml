@@ -1,13 +1,54 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- The logo with colours for light and dark. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
     <path
-        android:fillColor="#DE3426"
-        android:pathData="M68,41h7a4,4 0 0 1 4,4v13a4,4 0 0 1 -4,4H68z" />
+        android:fillColor="#9083EE"
+        android:pathData="M74.51,43.05L77.68,43.05A2.86,2.86 0 0 1 80.54,45.9L80.54,55.08A2.86,2.86 0 0 1 77.68,57.93L74.51,57.93Z" />
     <path
-        android:fillColor="@color/splash_book"
-        android:pathData="M35,27h31a5,5 0 0 1 5,5v44a5,5 0 0 1 -5,5H35a4,4 0 0 1 -4,-4V31a4,4 0 0 1 4,-4z" />
+        android:fillColor="#B9D6F3"
+        android:pathData="M59.84,40.42L70.58,40.24A5.39,5.39 0 0 1 76.06,45.63L76.06,68.53A4.47,4.47 0 0 1 71.27,72.99L57.38,71.97Z" />
+    <path
+        android:fillColor="#EDF5FB"
+        android:pathData="M59.84,40.49L70.74,41.28A4.59,4.59 0 0 1 75,45.86L75,68.16A3.81,3.81 0 0 1 70.98,71.96L66.06,71.69L62.22,71.58L57.38,71.82C56.46,71.85 55.77,71.71 55.77,70.82L55.77,68.98L55.5,68.98L55.5,41.79C55.5,40.94 56.38,40.68 57.53,40.63Z" />
+    <path
+        android:fillColor="#B9D6F3"
+        android:pathData="M62.45,49.11A0.99,0.99 0 0 1 62.45,47.13L70.2,47.11A0.99,0.99 0 0 1 70.2,49.09Z" />
+    <path
+        android:fillColor="#B9D6F3"
+        android:pathData="M62.46,54.86A0.99,0.99 0 0 1 62.42,52.88L70.19,52.74A0.99,0.99 0 0 1 70.23,54.72Z" />
+    <path
+        android:fillColor="#B9D6F3"
+        android:pathData="M62.48,60.53A0.99,0.99 0 0 1 62.42,58.55L67.77,58.39A0.99,0.99 0 0 1 67.82,60.38Z" />
+    <path android:pathData="M27.28,46.77A5.82,5.82 0 0 1 33.39,40.95L54.64,42A3.21,3.21 0 0 1 57.69,45.21L57.69,67.32A3.29,3.29 0 0 1 54.65,70.6L33.17,72.2A5.49,5.49 0 0 1 27.28,66.72Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endColor="#75B9FD"
+                android:endX="57.69"
+                android:endY="0"
+                android:startColor="#4F93E1"
+                android:startX="27.28"
+                android:startY="0"
+                android:type="linear" />
+        </aapt:attr>
+    </path>
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M39.47,51.5A1.06,1.06 0 0 1 41.08,50.59L48.83,55.23A1.06,1.06 0 0 1 48.85,57.03L41.1,61.94A1.06,1.06 0 0 1 39.47,61.05Z" />
+    <path
+        android:fillColor="@color/logo_pen"
+        android:pathData="M74.84,57.6A1.71,1.71 0 0 1 77.29,57.55L78.87,59.09A1.71,1.71 0 0 1 78.92,61.49L64.54,76.72A3.51,3.51 0 0 1 63.35,77.55L59.29,79.25A0.75,0.75 0 0 1 58.28,78.32L59.78,73.91A2.57,2.57 0 0 1 60.34,72.97Z" />
+    <path
+        android:fillColor="@color/logo_pen_band"
+        android:pathData="M73.57,58.95L77.66,62.83L76.99,63.53L72.9,59.66Z" />
+    <path
+        android:fillColor="#9083EE"
+        android:pathData="M72.92,36.35A1.1,1.1 0 0 1 70.73,36.31L70.79,32.31A1.1,1.1 0 0 1 72.99,32.35Z" />
+    <path
+        android:fillColor="#9083EE"
+        android:pathData="M77.49,38.47A1.1,1.1 0 0 1 75.7,37.2L78.02,33.92A1.1,1.1 0 0 1 79.81,35.19Z" />
 </vector>

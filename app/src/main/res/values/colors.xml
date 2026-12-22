@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="icon_background">#F2F2F0</color>
+    <color name="icon_background">#FAFCFE</color>
     <!-- Behind the first frame. The same as "desk" in Theme.kt. -->
     <color name="desk">#EBECEC</color>
-    <color name="splash_book">#17191C</color>
+    <color name="logo_pen">#2E4D7C</color>
+    <color name="logo_pen_band">#99C8FA</color>
 </resources>

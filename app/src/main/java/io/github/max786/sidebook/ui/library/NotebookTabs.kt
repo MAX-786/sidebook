@@ -51,15 +51,15 @@ import io.github.max786.sidebook.ui.theme.color
 
 @Composable
 fun Brand(modifier: Modifier = Modifier) {
-    Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-        BookMark(Modifier.size(27.dp))
+    Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Logo()
         Text("Sidebook", style = Type.title.copy(fontSize = Type.title.fontSize * 0.9f))
     }
 }
 
-/** The app's mark: a closed book with one red tab. */
+/** 36 x 33 dp unless told otherwise. */
 @Composable
-fun BookMark(modifier: Modifier = Modifier) {
+fun Logo(modifier: Modifier = Modifier) {
     Icon(
         painterResource(if (Theme.colors.isDark) R.drawable.ic_mark_dark else R.drawable.ic_mark),
         contentDescription = null,

@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="desk">#121416</color>
-    <color name="splash_book">#ECEDEE</color>
+    <!-- Lighter, to be seen on a dark ground. -->
+    <color name="logo_pen">#6C97D6</color>
+    <color name="logo_pen_band">#D5E7FF</color>
 </resources>
