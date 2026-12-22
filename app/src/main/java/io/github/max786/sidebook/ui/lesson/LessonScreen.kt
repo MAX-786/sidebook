@@ -196,14 +196,15 @@ fun LessonScreen(
     ) {
         val width = maxWidth
         val wide = maxWidth > maxHeight
-        val toolsBelow = model.writing && width < 640.dp
+        val toolsBelow = model.writing && width < ToolsInBar
         val density = LocalDensity.current
         // The page stays where it is when the bar is hidden for a finger that draws.
         val bottomInset = WindowInsets.navigationBarsIgnoringVisibility.asPaddingValues().calculateBottomPadding()
 
         // The page stays clear of all controls, and in the same place when they come and go.
         val side = if (wide) 68.dp else 14.dp
-        val below = bottomInset + if (wide) 18.dp else if (toolsBelow) 128.dp else 72.dp
+        val forTools = if (width < ToolsInBar) 56.dp else 0.dp
+        val below = bottomInset + forTools + if (wide) 18.dp else 72.dp
         val area = with(density) {
             val top = (BarHeight + 6.dp).toPx()
             Rect(side.toPx(), top, (width - side).toPx(), (maxHeight - below).toPx().coerceAtLeast(top + 60f))
@@ -290,7 +291,8 @@ fun LessonScreen(
             onPaper = { paper -> model.currentPageId?.let { model.setPaper(it, paper) } },
             onAddPicture = { pickPicture.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
             onTurn = { model.currentPageId?.let(model::turnPage) },
-            onDuplicate = { model.currentPageId?.let(model::duplicatePage) },
+            // While practising, the copy would not be seen: it is not marked.
+            onDuplicate = if (practising) null else ({ model.currentPageId?.let(model::duplicatePage) }),
             onDelete = {
                 val undo = model.currentPageId?.let(model::deletePage)
                 if (undo != null) notices.show("Page deleted", "Undo", onAction = undo)
@@ -313,12 +315,17 @@ fun LessonScreen(
                 .focusable()
                 .onKeyEvent { event ->
                     if (event.type != KeyEventType.KeyDown || model.editing != null) return@onKeyEvent false
+                    // Bluetooth pedals for sheet music send these keys.
+                    val turns = when (event.key) {
+                        Key.PageDown, Key.DirectionRight, Key.DirectionDown, Key.Spacebar -> 1
+                        Key.PageUp, Key.DirectionLeft, Key.DirectionUp -> -1
+                        else -> 0
+                    }
                     when {
                         event.isCtrlPressed && event.key == Key.Z -> if (event.isShiftPressed) model.redo() else model.undo()
                         event.isCtrlPressed && event.key == Key.Y -> model.redo()
-                        // Bluetooth pedals for sheet music send these keys.
-                        event.key == Key.PageDown || event.key == Key.DirectionRight || event.key == Key.DirectionDown || event.key == Key.Spacebar -> turn(1)
-                        event.key == Key.PageUp || event.key == Key.DirectionLeft || event.key == Key.DirectionUp -> turn(-1)
+                        // Held down, it still turns only one page.
+                        turns != 0 -> if (event.nativeKeyEvent.repeatCount == 0) turn(turns)
                         event.key == Key.Delete && model.selection != null -> model.deleteSelection()
                         else -> return@onKeyEvent false
                     }
@@ -360,10 +367,14 @@ fun LessonScreen(
                         vertical = wide,
                         onPrevious = if (pager.currentPage > 0) ({ turn(-1) }) else null,
                         onNext = if (pager.currentPage < spreads.lastIndex) ({ turn(1) }) else null,
-                        onOverview = { overview = true },
+                        onOverview = {
+                            model.finishText()
+                            overview = true
+                        },
                         paper = (current ?: pages.lastOrNull())?.page?.paper,
                         onAdd = if (model.writing && !practising) { before, paper ->
-                            model.addPage(after = model.currentPageId, before = before && !model.behindLast, paper = paper)
+                            val beside = if (model.behindLast) pages.lastOrNull()?.id else model.currentPageId
+                            model.addPage(after = beside, before = before && !model.behindLast, paper = paper)
                         } else null,
                     )
                 }

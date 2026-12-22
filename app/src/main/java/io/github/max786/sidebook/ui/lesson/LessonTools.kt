@@ -237,7 +237,7 @@ private fun ToolOptions(
                     onSelect = { whole -> onPen { it.copy(eraseWholeStrokes = whole) } },
                     label = { if (it) "Whole strokes" else "Only what it touches" },
                 )
-                val pageId = model.currentPageId
+                val pageId = if (model.behindLast) null else model.currentPageId
                 MenuItem(
                     "Clear all ink on this page",
                     icon = Icons.Trash,

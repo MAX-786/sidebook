@@ -2,8 +2,10 @@ package io.github.max786.sidebook.ui.lesson
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -22,6 +24,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.min
 import io.github.max786.sidebook.data.Page
 import io.github.max786.sidebook.data.Paper
 import io.github.max786.sidebook.data.PenSettings
@@ -39,6 +42,9 @@ import io.github.max786.sidebook.ui.theme.Type
 
 internal val BarHeight = 64.dp
 
+/** In a window that is less wide, the tools lie below the page instead of in the bar. */
+internal val ToolsInBar = 640.dp
+
 /** Above the page while writing. */
 @Composable
 internal fun WriteBar(
@@ -53,26 +59,24 @@ internal fun WriteBar(
     onDone: () -> Unit,
     menu: @Composable (close: () -> Unit) -> Unit,
 ) {
+    // With little room, the tools move to the left to keep clear of the buttons on the right.
+    val center = width >= 1000.dp
     Box(Modifier.fillMaxWidth().height(BarHeight).padding(horizontal = 10.dp)) {
-        Row(Modifier.align(Alignment.CenterStart), verticalAlignment = Alignment.CenterVertically) {
+        if (center) ToolGroup(model, pen, onPen, compact = false, modifier = Modifier.align(Alignment.Center))
+        Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
             SbIconButton(Icons.Back, "Back", onBack)
-            if (width >= 1040.dp || width < 640.dp) Title(title, subtitle, onTitle, Modifier.widthIn(max = if (width < 640.dp) width - 290.dp else 250.dp))
-        }
-        if (width >= 640.dp) {
-            // With little room, the tools move to the left to keep clear of the buttons on the right.
-            val center = width >= 1000.dp
-            ToolGroup(
-                model, pen, onPen,
-                compact = false,
-                modifier = Modifier
-                    .align(if (center) Alignment.Center else Alignment.CenterStart)
-                    .padding(start = if (center) 0.dp else 52.dp),
-            )
-        }
-        Row(Modifier.align(Alignment.CenterEnd), verticalAlignment = Alignment.CenterVertically) {
+            BoxWithConstraints(Modifier.weight(1f)) {
+                when {
+                    width < ToolsInBar -> if (maxWidth >= 56.dp) Title(title, subtitle, onTitle)
+                    // All tools with all colours need this much.
+                    !center -> ToolGroup(model, pen, onPen, compact = maxWidth < 460.dp, modifier = Modifier.padding(start = 4.dp))
+                    width >= 1040.dp -> Title(title, subtitle, onTitle, Modifier.widthIn(max = min(250.dp, width / 2 - 290.dp)))
+                }
+            }
             SbIconButton(Icons.Undo, "Undo", model::undo, enabled = model.canUndo || model.editing != null)
             SbIconButton(Icons.Redo, "Redo", model::redo, enabled = model.canRedo)
-            MoreButton(menu)
+            // Everything in the menu is about pages with all their text.
+            MoreButton(onOpen = model::finishText, menu)
             SbButton("Done", onDone, Modifier.padding(start = 6.dp))
         }
     }
@@ -119,7 +123,7 @@ internal fun ReadBar(
                 onHideNotes,
             )
         }
-        if (hasPages) MoreButton(menu)
+        if (hasPages) MoreButton(menu = menu)
         if (onCapture != null) SbIconButton(Icons.Capture, "Capture more from the video", onCapture, tint = Theme.colors.signal)
         if (page != null) SbButton("Write", onWrite, Modifier.padding(start = 6.dp), icon = if (width >= 480.dp) Icons.Write else null)
     }
@@ -141,10 +145,16 @@ private fun Title(title: String, subtitle: String, onClick: (() -> Unit)?, modif
 }
 
 @Composable
-private fun MoreButton(menu: @Composable (close: () -> Unit) -> Unit) {
+private fun MoreButton(onOpen: () -> Unit = {}, menu: @Composable (close: () -> Unit) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
-        SbIconButton(Icons.More, "More", { open = true })
+        SbIconButton(
+            Icons.More, "More",
+            onClick = {
+                onOpen()
+                open = true
+            },
+        )
         Popover(open, onDismiss = { open = false }) { menu { open = false } }
     }
 }
@@ -153,7 +163,7 @@ internal class PageMenuActions(
     val onPaper: (Paper) -> Unit,
     val onAddPicture: () -> Unit,
     val onTurn: () -> Unit,
-    val onDuplicate: () -> Unit,
+    val onDuplicate: (() -> Unit)?,
     val onDelete: () -> Unit,
     val onOverview: () -> Unit,
     val onOpenVideo: (() -> Unit)?,
@@ -175,7 +185,7 @@ internal fun PageMenu(page: Page?, fingerDraws: Boolean, writing: Boolean, actio
             MenuDivider()
             MenuItem("Add a picture", then(actions.onAddPicture), icon = Icons.Image)
             MenuItem(if (page.isLandscape) "Make this page upright" else "Make this page wide", then(actions.onTurn), icon = Icons.Page)
-            MenuItem("Duplicate page", then(actions.onDuplicate), icon = Icons.Copy)
+            if (actions.onDuplicate != null) MenuItem("Duplicate page", then(actions.onDuplicate), icon = Icons.Copy)
             MenuItem("Delete page", then(actions.onDelete), icon = Icons.Trash)
             MenuDivider()
         }
