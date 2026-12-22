@@ -118,7 +118,7 @@ fun SettingsScreen(onBack: () -> Unit, onLicences: () -> Unit, onDeleted: () -> 
                         { if (it == AfterCapture.OpenPage) "Open the page to write" else "Keep watching" },
                     )
                 }
-                Choice("Where the picture goes", "With room below it, pages are upright, and on a tablet two of them lie side by side.") {
+                Choice("Where the picture goes", "With room below it, pages are upright, and on a tablet held sideways two of them lie side by side.") {
                     LayoutPicker(settings.layout) { layout -> set { it.copy(layout = layout) } }
                 }
                 Choice("Paper") { PaperPicker(settings.paper, { paper -> set { it.copy(paper = paper) } }) }
@@ -329,7 +329,9 @@ private fun onResume(vararg keys: Any?, look: () -> Boolean): Boolean {
 private fun AccessSection() {
     val context = LocalContext.current
     val capture = context.graph.capture
-    val canShowTab = isOn(AccessSwitch.Tab)
+    val isSharing by capture.isSharing.collectAsStateWithLifecycle()
+    // While Android lends the tab, it looks as if it were allowed for good.
+    val canShowTab = onResume(isSharing) { AccessSwitch.Tab.isOn(context) }
     val canFindVideo = isOn(AccessSwitch.Video)
     var asksFor by rememberSaveable { mutableStateOf<AccessSwitch?>(null) }
     asksFor?.let { switch -> AskForAccess(switch) { asksFor = null } }
@@ -338,20 +340,20 @@ private fun AccessSection() {
         if (switch.isOn(context)) context.tryToOpen(switch.page(context)) else asksFor = switch
     }
     Section("Permissions") {
-        val isSharing by capture.isSharing.collectAsStateWithLifecycle()
         if (isSharing && capture.isTabLent) {
             ActionRow(
                 "Keep the tab after a break",
-                "Android lets the tab appear only for as long as it shares the screen, and locking the device ends that. To allow it for good, stop capturing first.",
+                "Android lets the tab appear only for as long as it shares the screen. To allow it for good, stop capturing first.",
                 "Stop",
                 isDone = true,
             ) { capture.stop() }
         } else {
-            val isNeeded = Access.mustAskForTab(context)
+            // Android 10 has no other way to allow it.
+            val isNeeded = Access.mustAskForTab(context) || Build.VERSION.SDK_INT < Build.VERSION_CODES.R
             ActionRow(
                 if (isNeeded) "Show the tab over other apps" else "Keep the tab after a break",
                 if (isNeeded) "Needed to capture while a video plays"
-                else "Locking the device ends the sharing of the screen, and the tab goes with it. When this is allowed the tab stays, and one tap goes on.",
+                else "On newer versions of Android, locking the device ends the sharing of the screen, and the tab goes with it. When this is allowed the tab stays, and one tap goes on.",
                 if (canShowTab) "Allowed" else "Allow",
                 canShowTab,
             ) { change(AccessSwitch.Tab) }

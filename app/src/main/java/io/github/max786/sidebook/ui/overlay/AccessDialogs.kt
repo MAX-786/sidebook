@@ -74,8 +74,8 @@ fun AccessDialog(switch: AccessSwitch, cameBackWithout: Boolean, onOpenSettings:
                 )
             }
             else -> text(
-                "Every page then shows the time in the video, and one tap brings you back to that second. All notes on a video go to one lesson " +
-                    "with its name, and a clip can start 10 seconds back.\n\n" +
+                "Every page then shows the time in the video, and one tap brings you back to the video. To get to the very second later on, too, " +
+                    "share a YouTube video with Sidebook once. All notes on a video go to one lesson with its name, and a clip can start 10 seconds back.\n\n" +
                     "Android calls this notification access and warns that Sidebook could read your notifications. It does not. " +
                     "It only asks the player for the name and the time of the video.",
             )
