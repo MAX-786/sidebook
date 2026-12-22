@@ -142,6 +142,18 @@ class ClipModelTest {
     }
 
     @Test
+    fun `what is just being typed is hidden with the other notes, and not lost`() {
+        model.editTextAt(elsewhere, 4_000)
+        model.editing!!.field.edit { append("left hand") }
+        model.toggleNotes()
+        assertTrue(model.notesHidden)
+        assertNull(model.editing)
+        model.toggleNotes()
+        assertFalse(model.notesHidden)
+        assertEquals(listOf("slower here", "left hand"), words())
+    }
+
+    @Test
     fun `text finds a place on a picture of any shape`() {
         val far = 100_000f
         for ((width, height) in listOf(1280 to 720, 2560 to 128, 2560 to 64, 128 to 2560, 64 to 2560)) {

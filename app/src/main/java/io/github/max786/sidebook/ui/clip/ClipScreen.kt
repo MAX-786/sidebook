@@ -455,7 +455,7 @@ private fun ClipMenu(model: ClipModel, clip: Clip, onShare: () -> Unit) {
             if (clip.marks.isNotEmpty()) {
                 MenuItem(
                     if (model.notesHidden) "Show notes" else "Hide notes",
-                    then { model.notesHidden = !model.notesHidden },
+                    then(model::toggleNotes),
                     icon = if (model.notesHidden) Icons.Eye else Icons.EyeOff,
                 )
             }

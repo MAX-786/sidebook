@@ -93,6 +93,12 @@ class ClipModel(
         selectedId = markId
     }
 
+    /** Hides all notes, also the one that is just being typed, or shows them again. */
+    fun toggleNotes() {
+        finishText()
+        notesHidden = !notesHidden
+    }
+
     /** Notes that belong to this place in the clip. */
     fun shown(clip: Clip, positionMs: Long): List<Mark> = clip.marks.filter { it.isShownAt(positionMs) }
 
