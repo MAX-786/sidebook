@@ -82,7 +82,7 @@ fun PlacedTextField(
     // Keeps the line with the cursor in sight above the keyboard, however long the text is.
     var layout by remember(box.id) { mutableStateOf<() -> TextLayoutResult?>({ null }) }
     var moves by remember { mutableIntStateOf(0) }
-    LaunchedEffect(box.id, keyboard, screen, moves) {
+    LaunchedEffect(box.id, keyboard, screen, viewport.base, moves) {
         if (keyboard == 0) return@LaunchedEffect
         val lowest = screen.height + below - keyboard - with(density) { 20.dp.toPx() }
         var zoom = viewport.zoom

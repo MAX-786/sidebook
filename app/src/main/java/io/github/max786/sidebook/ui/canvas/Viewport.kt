@@ -17,6 +17,9 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.mapLatest
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeMark
+import kotlin.time.TimeSource
 
 /** Where something is on the screen: [scale] pixels for each point, its corner at [origin]. */
 data class Placement(val scale: Float, val origin: Offset) {
@@ -64,8 +67,16 @@ class Viewport {
     var sharpZoom by mutableFloatStateOf(1f)
         private set
 
+    private val use = mutableStateOf(false)
+    private var lastUse: TimeMark? = null
+
     /** True while something on the content is written, erased or moved. Then the content itself stays where it is. */
-    var isInUse by mutableStateOf(false)
+    var isInUse: Boolean
+        get() = use.value
+        set(value) {
+            if (use.value && !value) lastUse = TimeSource.Monotonic.markNow()
+            use.value = value
+        }
 
     /** How far past its limits the content may go up, to keep typed text above the keyboard. */
     private var lifted = 0f
@@ -95,6 +106,21 @@ class Viewport {
         content = size
     }
 
+    /** Like [open], but what is written on keeps its place until a pause. A capture can put a page beside it at any time. */
+    suspend fun openAfterWriting(key: String, size: Size) {
+        val wasJustInUse = lastUse?.let { it.elapsedNow() < PAUSE } ?: false
+        if (key == openKey && (isInUse || wasJustInUse)) awaitPause()
+        open(key, size)
+    }
+
+    /** Waits until nobody writes: not under the pen, and not between two strokes that belong together. */
+    private suspend fun awaitPause() {
+        snapshotFlow { isInUse }.mapLatest { inUse ->
+            if (!inUse) delay(PAUSE)
+            inUse
+        }.first { !it }
+    }
+
     /** Applies a pinch: [change] around [center], and a move by [pan]. */
     fun transform(center: Offset, pan: Offset, change: Float) {
         val next = (zoom * change).coerceIn(MIN_ZOOM, MAX_ZOOM)
@@ -108,13 +134,7 @@ class Viewport {
 
     /** Draws sharply at the present zoom, and springs back when zoomed out too far. */
     suspend fun settle() {
-        if (isInUse) {
-            // Not under the pen, and not between two strokes that belong together.
-            snapshotFlow { isInUse }.mapLatest { inUse ->
-                if (!inUse) delay(PAUSE_MS)
-                inUse
-            }.first { !it }
-        }
+        if (isInUse) awaitPause()
         if (!staysLifted) lifted = 0f
         val next = restingZoom
         if (animate(next, limited(shift, next))) sharpZoom = zoom
@@ -200,6 +220,6 @@ class Viewport {
     private companion object {
         const val MIN_ZOOM = 0.7f
         const val MAX_ZOOM = 8f
-        const val PAUSE_MS = 1_000L
+        val PAUSE = 1.seconds
     }
 }

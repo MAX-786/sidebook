@@ -119,7 +119,7 @@ fun LessonCanvas(
     touch.dp = density.density
     touch.actions = actions
 
-    LaunchedEffect(current?.key, current?.size) { if (current != null) viewport.open(current.key, current.size) }
+    LaunchedEffect(current?.key, current?.size) { if (current != null) viewport.openAfterWriting(current.key, current.size) }
 
     // Buttons and text fields lie on top of the area that watches for ink, so touches on them
     // never reach it.
@@ -185,7 +185,8 @@ private fun SpreadView(model: LessonModel, spread: Spread, viewport: Viewport, n
     val density = LocalDensity.current
     val isOpen = viewport.openKey == spread.key
     val awaiting by LocalContext.current.graph.capture.awaitingPicture.collectAsState()
-    val base = fit(spread.size, viewport.area)
+    // A page that was just put beside the open one gets its room later, when nothing is written.
+    val base = if (isOpen) viewport.base else fit(spread.size, viewport.area)
     val drawScale = base.scale * if (isOpen) viewport.sharpZoom else 1f
     val dark = Theme.colors.isDark
     Box(
@@ -220,7 +221,7 @@ private fun SpreadView(model: LessonModel, spread: Spread, viewport: Viewport, n
                     asPicture = isOpen,
                     notesHidden = model.notesHidden,
                     lifted = selection,
-                    modifier = if (awaiting == ref.id) Modifier.awaitsPicture(ref, drawScale) else Modifier,
+                    modifier = if (awaiting == ref.id) Modifier.awaitsPicture(ref) else Modifier,
                     awaitsPicture = awaiting == ref.id,
                     typing = edit?.box?.id,
                 )
@@ -240,7 +241,7 @@ internal fun inWords(page: Page, number: Int, count: Int, notesHidden: Boolean):
 
 /** Once the page is there, this tells where on it the picture belongs that is on its way. */
 @Composable
-private fun Modifier.awaitsPicture(ref: PageRef, scale: Float): Modifier {
+private fun Modifier.awaitsPicture(ref: PageRef): Modifier {
     val capture = LocalContext.current.graph.capture
     val frame = (ref.page.elements.firstOrNull() as? Picture)?.frame ?: return this
     val page = remember { arrayOfNulls<LayoutCoordinates>(1) }
@@ -248,6 +249,7 @@ private fun Modifier.awaitsPicture(ref: PageRef, scale: Float): Modifier {
         // The page is measured in the first frame, and drawn where it belongs in the second.
         repeat(3) { withFrameNanos { } }
         val shown = page[0]?.takeIf { it.isAttached } ?: return@LaunchedEffect
+        val scale = shown.size.width / ref.page.width
         val from = shown.localToScreen(Offset(frame.x, frame.y) * scale)
         capture.pictureGoesTo(ref.id, Rect(from, shown.localToScreen(Offset(frame.right, frame.bottom) * scale)))
     }
@@ -334,7 +336,8 @@ internal class TouchState(
         super.holdStill()
         if (pager.currentPage != target || isTurning) pager.requestScrollToPage(target)
         turnedTo(target)
-        spread?.let { viewport.open(it.key, it.size) }
+        // A new size of the open pages waits for a pause.
+        spread?.let { if (it.key != viewport.openKey) viewport.open(it.key, it.size) }
     }
 
     /** True while the screen shows parts of two pages. */

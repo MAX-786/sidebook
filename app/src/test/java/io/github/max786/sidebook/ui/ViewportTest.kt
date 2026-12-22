@@ -91,6 +91,43 @@ class ViewportTest {
     }
 
     @Test
+    fun `a page that is put beside the open one waits for a pause in the writing`() = runTest(Frames()) {
+        val both = Size(800f, 500f)
+        use(true)
+        val underThePen = launch { viewport.openAfterWriting("page", both) }
+        advanceTimeBy(5_000)
+        assertEquals(2f, viewport.placement.scale, 0f)
+        // The next stroke follows soon.
+        use(false)
+        advanceTimeBy(400)
+        use(true)
+        advanceTimeBy(5_000)
+        assertEquals(2f, viewport.placement.scale, 0f)
+        use(false)
+        underThePen.join()
+        assertEquals(1f, viewport.placement.scale, 0f)
+
+        use(true)
+        use(false)
+        val betweenStrokes = launch { viewport.openAfterWriting("page", size) }
+        advanceTimeBy(400)
+        assertEquals(1f, viewport.placement.scale, 0f)
+        betweenStrokes.join()
+        assertEquals(2f, viewport.placement.scale, 0f)
+    }
+
+    @Test
+    fun `another page is there at once, and so is one beside a page that is only read`() = runTest(Frames()) {
+        viewport.openAfterWriting("page", Size(800f, 500f))
+        assertEquals(1f, viewport.placement.scale, 0f)
+        use(true)
+        viewport.openAfterWriting("next", size)
+        assertEquals("next", viewport.openKey)
+        assertEquals(2f, viewport.placement.scale, 0f)
+        assertEquals("nothing waited", 0L, testScheduler.currentTime)
+    }
+
+    @Test
     fun `a movement on its way ends when fingers take over`() = runTest(Frames()) {
         val zoomingIn = launch { viewport.toggleZoom(Offset(400f, 600f)) }
         advanceTimeBy(60)
