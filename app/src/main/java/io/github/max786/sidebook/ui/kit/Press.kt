@@ -45,9 +45,9 @@ fun Modifier.pressable(
     pressedScale: Float = 0.97f,
     onLongClickLabel: String? = null,
     onLongClick: (() -> Unit)? = null,
+    interactions: MutableInteractionSource = remember { MutableInteractionSource() },
     onClick: () -> Unit,
 ): Modifier {
-    val interactions = remember { MutableInteractionSource() }
     val reducedMotion = LocalReducedMotion.current
     val tint = Theme.colors.ink
     val feedback = remember(reducedMotion, tint, pressedScale) {

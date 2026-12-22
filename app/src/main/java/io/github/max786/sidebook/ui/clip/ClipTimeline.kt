@@ -35,7 +35,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
@@ -56,6 +58,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import io.github.max786.sidebook.data.Clip
 import io.github.max786.sidebook.data.Loop
 import io.github.max786.sidebook.data.Mark
@@ -230,9 +233,15 @@ private fun MarkPill(model: ClipModel, clip: Clip, player: ClipPlayer, mark: Mar
     }
     Box(
         Modifier
+            .zIndex(if (isSelected) 1f else 0f)
             .offset { IntOffset(left.roundToInt(), ((PillHeight + LaneGap) * lane).roundToPx()) }
             .width(with(density) { width.toDp() })
-            .height(PillHeight),
+            .height(PillHeight)
+            // Notes at the same time may lie on top of each other until the rows are arranged anew.
+            .drawBehind {
+                val gap = 2.dp.toPx()
+                drawRoundRect(colors.sheet, Offset(-gap, -gap), Size(size.width + 2 * gap, size.height + 2 * gap), CornerRadius(11.dp.toPx()))
+            },
     ) {
         Box(
             Modifier

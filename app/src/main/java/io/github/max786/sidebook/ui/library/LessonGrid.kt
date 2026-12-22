@@ -2,6 +2,8 @@ package io.github.max786.sidebook.ui.library
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
@@ -15,10 +17,16 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.max786.sidebook.data.Hit
@@ -68,13 +76,20 @@ internal fun LessonCard(
     detail: String = "${countOf(lesson.pages.size, "page")}, ${relativeDay(lesson.editedAt)}",
 ) {
     val colors = Theme.colors
+    val touches = remember { MutableInteractionSource() }
     Column(modifier) {
         Box {
-            PageCard(lesson.id, lesson.pages.firstOrNull(), onOpen)
+            PageCard(lesson.id, lesson.pages.firstOrNull(), touches, onOpen)
             if (chosen != null) ChosenMark(chosen)
         }
-        Row(Modifier.padding(top = 10.dp)) {
-            Column(Modifier.weight(1f).padding(start = 1.dp)) {
+        Row {
+            Column(
+                Modifier
+                    .weight(1f)
+                    .semantics { if (chosen != null) selected = chosen }
+                    .nameOf(touches, onOpen)
+                    .padding(start = 1.dp, top = 10.dp),
+            ) {
                 Text(lesson.title, style = Type.name, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Text(
                     detail,
@@ -85,7 +100,7 @@ internal fun LessonCard(
                     modifier = Modifier.padding(top = 1.dp),
                 )
             }
-            Box {
+            Box(Modifier.padding(top = 10.dp)) {
                 SbIconButton(Icons.More, "More for ${lesson.title}", { onMenu(true) }, size = 40.dp, iconSize = 20.dp, tint = colors.inkSoft)
                 Popover(menu, onDismiss = { onMenu(false) }) {
                     fun then(action: (Lesson) -> Unit): () -> Unit = {
@@ -118,20 +133,25 @@ private fun BoxScope.ChosenMark(chosen: Boolean) {
             .border(1.5.dp, if (chosen) colors.ink else colors.inkFaint, CircleShape),
         contentAlignment = Alignment.Center,
     ) {
-        if (chosen) Icon(Icons.Check, "Chosen", tint = colors.sheet, modifier = Modifier.size(18.dp))
+        if (chosen) Icon(Icons.Check, contentDescription = null, tint = colors.sheet, modifier = Modifier.size(18.dp))
     }
 }
 
+/** The name below a card. Touching it is the same as touching the card, and screen readers read it instead. */
+private fun Modifier.nameOf(card: MutableInteractionSource, onOpen: () -> Unit): Modifier =
+    focusProperties { canFocus = false }.clickable(card, indication = null, role = Role.Button, onClick = onOpen)
+
 /** A page lying on the desk. Upright pages show their upper half. */
 @Composable
-internal fun PageCard(lessonId: String, page: Page?, onClick: () -> Unit, modifier: Modifier = Modifier) {
+private fun PageCard(lessonId: String, page: Page?, touches: MutableInteractionSource, onOpen: () -> Unit) {
     val colors = Theme.colors
     Box(
-        modifier
+        Modifier
             .fillMaxWidth()
             .aspectRatio(PAGE_SHAPE)
             .shadow(if (colors.isDark) 0.dp else 2.dp, CardShape)
-            .pressable(CardShape, onClick = onClick)
+            .clearAndSetSemantics { }
+            .pressable(CardShape, interactions = touches, onClick = onOpen)
             .background(colors.paper)
             .clipToBounds(),
     ) {
@@ -143,16 +163,19 @@ internal fun PageCard(lessonId: String, page: Page?, onClick: () -> Unit, modifi
 /** A page that contains what was searched for. */
 @Composable
 internal fun PageHit(hit: Hit.OnPage, onOpen: () -> Unit, modifier: Modifier = Modifier) {
+    val touches = remember { MutableInteractionSource() }
     Column(modifier) {
-        PageCard(hit.lesson.id, hit.page, onOpen)
-        Text(hit.snippet, style = Type.name, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 10.dp))
-        Text(
-            "Page ${hit.number} of ${hit.lesson.title}",
-            style = Type.meta,
-            color = Theme.colors.inkSoft,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+        PageCard(hit.lesson.id, hit.page, touches, onOpen)
+        Column(Modifier.fillMaxWidth().nameOf(touches, onOpen).padding(start = 1.dp, top = 10.dp)) {
+            Text(hit.snippet, style = Type.name, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(
+                "Page ${hit.number} of ${hit.lesson.title}",
+                style = Type.meta,
+                color = Theme.colors.inkSoft,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }
 
