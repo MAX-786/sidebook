@@ -100,11 +100,16 @@ fun CapturePanel(
         )
         Column(
             Modifier
-                .layout { measurable, _ ->
+                .layout { measurable, window ->
                     val margin = 12.dp.roundToPx()
-                    val panel = measurable.measure(Constraints(maxWidth = safeArea.width - 2 * margin, maxHeight = safeArea.height - 2 * margin))
-                    val x = if (onRight) safeArea.right - margin - panel.width else safeArea.left + margin
-                    val lowest = safeArea.bottom - margin - panel.height
+                    // On Android 10, the window ends at the bar with the buttons.
+                    val right = minOf(safeArea.right, window.maxWidth)
+                    val bottom = minOf(safeArea.bottom, window.maxHeight)
+                    val panel = measurable.measure(
+                        Constraints(maxWidth = right - safeArea.left - 2 * margin, maxHeight = bottom - safeArea.top - 2 * margin),
+                    )
+                    val x = if (onRight) right - margin - panel.width else safeArea.left + margin
+                    val lowest = bottom - margin - panel.height
                     val y = (tab.center.y - panel.height / 2).coerceIn(safeArea.top + margin, maxOf(lowest, safeArea.top + margin))
                     layout(panel.width, panel.height) { panel.place(x, y) }
                 }
