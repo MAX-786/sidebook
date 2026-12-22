@@ -94,14 +94,15 @@ internal fun SectionHeading(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(Icons.Forward, null, tint = colors.inkSoft, modifier = Modifier.size(20.dp).rotate(turn))
-            Text(
-                section.name,
-                style = Type.title,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false).padding(start = 8.dp),
-            )
-            Text(countOf(lessons.size, "lesson"), style = Type.bodySoft, color = colors.inkSoft, maxLines = 1, modifier = Modifier.padding(start = 12.dp))
+            // The number goes below a name that needs the whole line.
+            FlowRow(
+                Modifier.weight(1f).padding(start = 8.dp, top = 5.dp, bottom = 5.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                itemVerticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(section.name, style = Type.title, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(countOf(lessons.size, "lesson"), style = Type.bodySoft, color = colors.inkSoft, maxLines = 1)
+            }
         }
         Box {
             SbIconButton(Icons.More, "More for ${section.name}", { menu = true }, tint = colors.inkSoft)

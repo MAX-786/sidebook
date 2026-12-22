@@ -5,7 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -39,14 +39,14 @@ val Paper.label: String
 @Composable
 fun PaperPicker(selected: Paper?, onPick: (Paper) -> Unit, modifier: Modifier = Modifier) {
     val colors = Theme.colors
-    Row(modifier, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+    // With large text they need a second row.
+    FlowRow(modifier, horizontalArrangement = Arrangement.spacedBy(2.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
         for (paper in Paper.entries) {
             Column(
                 Modifier
                     .semantics { this.selected = paper == selected }
                     .pressable(RoundedCornerShape(10.dp), role = Role.RadioButton) { onPick(paper) }
-                    .weight(1f, fill = false)
-                    .padding(horizontal = 6.dp, vertical = 7.dp),
+                    .padding(horizontal = 5.dp, vertical = 7.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(5.dp),
             ) {
