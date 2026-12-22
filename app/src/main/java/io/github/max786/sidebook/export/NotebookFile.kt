@@ -62,7 +62,9 @@ class NotebookFile(private val notes: NotesRepository, private val workFolder: F
         val index = Index(
             notebooks = library.notebooks.filter { it.id in used }.map { notebook ->
                 val sections = notebook.sections.filter { section -> notebook.id in notebookIds || lessons.any { it.sectionId == section.id } }
-                notebook.copy(sections = sections.map { it.copy(folded = false) }, currentSectionId = null)
+                // A backup goes on where it was. Whoever gets lessons from somebody else begins anew.
+                val current = notebook.currentSectionId.takeIf { notebook.id in notebookIds }
+                notebook.copy(sections = sections.map { it.copy(folded = false) }, currentSectionId = current)
             },
             lessons = lessons.map { it.id },
         )

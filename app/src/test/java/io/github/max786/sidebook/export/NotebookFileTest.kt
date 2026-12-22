@@ -5,6 +5,7 @@ import io.github.max786.sidebook.block
 import io.github.max786.sidebook.data.Cover
 import io.github.max786.sidebook.data.Lesson
 import io.github.max786.sidebook.data.NotesRepository.Touch
+import io.github.max786.sidebook.data.sectionForNew
 import io.github.max786.sidebook.export.NotebookFile.Change
 import io.github.max786.sidebook.inkCalled
 import kotlinx.coroutines.delay
@@ -309,6 +310,11 @@ class NotebookFileTest {
         phone.receive(tablet.send(lesson, notebooks = setOf(piano.id, math.id)))
         assertEquals(tablet.contents(piano.id), phone.contents(piano.id))
         assertEquals(tablet.contents(math.id), phone.contents(math.id))
+        // New lessons go on in the same unit.
+        for (id in listOf(piano.id, math.id)) {
+            val next = tablet.notes.notebook(id)!!.sectionForNew()!!.name
+            assertEquals(next, phone.notes.notebook(id)!!.sectionForNew()?.name)
+        }
     }
 
     @Test
