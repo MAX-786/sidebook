@@ -75,6 +75,7 @@ import io.github.max786.sidebook.ui.kit.SbIconButton
 import io.github.max786.sidebook.ui.kit.SbSlider
 import io.github.max786.sidebook.ui.kit.Segmented
 import io.github.max786.sidebook.ui.kit.drawnToTheEdge
+import io.github.max786.sidebook.ui.kit.ignoreHandWhilePenWrites
 import io.github.max786.sidebook.ui.kit.staysOn
 import io.github.max786.sidebook.ui.kit.steadyInsets
 import io.github.max786.sidebook.ui.lesson.LinePreview
@@ -160,6 +161,7 @@ fun ClipScreen(
             .fillMaxSize()
             .background(colors.desk)
             .staysOn()
+            .ignoreHandWhilePenWrites()
             .windowInsetsPadding(steadyInsets().only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top))
             .focusRequester(focus)
             .focusable()

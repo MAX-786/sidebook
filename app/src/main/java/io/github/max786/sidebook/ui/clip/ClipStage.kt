@@ -1,5 +1,6 @@
 package io.github.max786.sidebook.ui.clip
 
+import android.view.MotionEvent
 import android.view.View
 import androidx.compose.foundation.AndroidEmbeddedExternalSurface
 import androidx.compose.foundation.Canvas
@@ -216,8 +217,13 @@ private class ClipTouch(
         if (count == 2) model.undo() else if (count == 3) model.redo()
     }
 
+    /** A mouse writes too. Only the first button: the others play, stop and move the clip. */
+    fun isForTool(first: PointerInputChange): Boolean =
+        if (first.type == PointerType.Mouse) event.buttonState and MotionEvent.BUTTON_PRIMARY.inv() == 0
+        else settings.drawWithFinger || canMoveAt(first.position)
+
     /** True where even a finger that does not draw moves something: on text, while the text tool is chosen. */
-    fun canMoveAt(position: Offset): Boolean =
+    private fun canMoveAt(position: Offset): Boolean =
         model.tool == ClipTool.Text && !model.notesHidden && model.textAt(toPoints(position), player.positionMs) != null
 }
 
@@ -227,42 +233,43 @@ private suspend fun PointerInputScope.handleTouches(touch: ClipTouch) = awaitEac
     when {
         first.isPen -> pen = first
         touch.isRestingHand(first) -> Unit
-        touch.settings.drawWithFinger || first.type == PointerType.Mouse || touch.canMoveAt(first.position) -> pen = useTool(touch, first)
+        touch.isForTool(first) -> pen = useTool(touch, first, touch.toPoints(first.position))
         else -> pen = moveOrPlay(touch, first)
     }
     // The hand often stays on the screen from one stroke to the next.
     while (true) {
         val next = pen ?: awaitPen() ?: break
+        // While text is typed, the picture can be lifted above the keyboard. Holding still, it comes down again.
+        val start = touch.toPoints(next.position)
         touch.holdStill()
         touch.onPenSeen()
-        pen = useTool(touch, next)
+        pen = useTool(touch, next, start)
     }
 }
 
-/** Returns the pen when it came down while a finger was at work. */
-private suspend fun AwaitPointerEventScope.useTool(touch: ClipTouch, first: PointerInputChange): PointerInputChange? {
+/** Uses the tool from [start] on, a point of the clip. Returns the pen when it came down while a finger was at work. */
+private suspend fun AwaitPointerEventScope.useTool(touch: ClipTouch, first: PointerInputChange, start: Offset): PointerInputChange? {
     val model = touch.model
-    // The picture holds still for as long as something is written on it.
+    // The picture holds still for as long as something is written on it. What is written belongs to this moment.
     touch.player.pause()
+    val at = touch.player.positionMs
     model.notesHidden = false
     return when {
-        model.tool == ClipTool.Eraser || touch.penErases(first) -> erase(touch, first)
-        model.tool == ClipTool.Text -> placeText(touch, first)
+        model.tool == ClipTool.Eraser || touch.penErases(first) -> erase(touch, first, start, at)
+        model.tool == ClipTool.Text -> placeText(touch, first, start, at)
         else -> {
             model.finishText()
             val pen = touch.settings.pen
             val brush = InkTool.Pen.brush(pen.clipColor, pen.clipPenSize * touch.unit)
-            write(touch, first, touch.sheet, InkTool.Pen, brush) { model.write(listOf(it), touch.player.positionMs) }
+            write(touch, first, touch.sheet, InkTool.Pen, brush) { model.write(listOf(it), at) }
         }
     }
 }
 
 /** A tap starts typing. Dragging text that is already there moves it. */
-private suspend fun AwaitPointerEventScope.placeText(touch: ClipTouch, first: PointerInputChange): PointerInputChange? {
+private suspend fun AwaitPointerEventScope.placeText(touch: ClipTouch, first: PointerInputChange, start: Offset, at: Long): PointerInputChange? {
     first.consume()
     val model = touch.model
-    val start = touch.toPoints(first.position)
-    val at = touch.player.positionMs
     val scale = touch.viewport.placement.scale
     var moved = Offset.Zero
     var isDrag = false
@@ -289,16 +296,15 @@ private suspend fun AwaitPointerEventScope.placeText(touch: ClipTouch, first: Po
     return end.pen
 }
 
-private suspend fun AwaitPointerEventScope.erase(touch: ClipTouch, first: PointerInputChange): PointerInputChange? {
+private suspend fun AwaitPointerEventScope.erase(touch: ClipTouch, first: PointerInputChange, start: Offset, at: Long): PointerInputChange? {
     first.consume()
     val model = touch.model
     val radius = touch.eraserRadius / touch.viewport.placement.scale
     val whole = touch.settings.pen.eraseWholeStrokes
-    val at = touch.player.positionMs
     var last = touch.toPoints(first.position)
     model.finishText()
     model.beginGesture()
-    model.erase(at, last, last, radius, whole)
+    model.erase(at, start, start, radius, whole)
     touch.eraser = first.position
     try {
         return follow(touch, first) { change ->
