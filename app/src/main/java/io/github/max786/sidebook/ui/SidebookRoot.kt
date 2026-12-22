@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.provider.DocumentsContract
+import android.util.Log
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.EnterTransition
@@ -50,7 +51,6 @@ import io.github.max786.sidebook.graph
 import io.github.max786.sidebook.ui.clip.ClipScreen
 import io.github.max786.sidebook.ui.kit.LocalNotices
 import io.github.max786.sidebook.ui.kit.NoticeHost
-import io.github.max786.sidebook.ui.kit.Notices
 import io.github.max786.sidebook.ui.lesson.LessonScreen
 import io.github.max786.sidebook.ui.lesson.PageSource
 import io.github.max786.sidebook.ui.library.LibraryActions
@@ -68,6 +68,7 @@ import io.github.max786.sidebook.ui.theme.colors
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import java.io.File
+import java.io.IOException
 import java.time.LocalDate
 
 private val stackSaver = listSaver<SnapshotStateList<Destination>, String>(
@@ -100,15 +101,22 @@ fun SidebookRoot(host: AppHost) {
     val colors = settings.theme.colors()
     WindowLook(settings.theme, colors)
     SidebookTheme(colors) {
-        val notices = remember { Notices() }
+        val notices = graph.notices
+        // What can be undone belongs to the screens of this window.
+        DisposableEffect(notices) { onDispose { notices.current = null } }
         CompositionLocalProvider(LocalNotices provides notices) {
             Box(Modifier.fillMaxSize().background(Theme.colors.desk)) {
                 Screens(host)
                 NoticeHost(notices, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().imePadding())
             }
             val saveFailed by graph.notes.saveFailed.collectAsStateWithLifecycle()
-            LaunchedEffect(saveFailed) {
-                if (saveFailed) notices.show("Your notes cannot be saved. The storage may be full.")
+            val isBackingUp by graph.outbox.isBackingUp.collectAsStateWithLifecycle()
+            LaunchedEffect(saveFailed, isBackingUp) {
+                notices.standing = when {
+                    saveFailed -> "Your notes cannot be saved. The storage may be full."
+                    isBackingUp -> "Saving the backup"
+                    else -> null
+                }
             }
         }
     }
@@ -175,14 +183,23 @@ private fun Screens(host: AppHost) {
     val capture: (String) -> Unit = { lessonId -> host.startCapture(CaptureTarget.Into(lessonId)) }
     val pickDocument = rememberLauncherForActivityResult(OpenFromDownloads) { if (it != null) document = it }
     val saveBackup = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(Format.Sidebook.mime)) { uri ->
-        if (uri != null) scope.launch {
-            notices.show("Saving the backup")
+        // It can take minutes, and goes on when this window is closed or made anew.
+        if (uri != null) graph.scope.launch {
             notices.show(if (graph.outbox.backUp(uri)) "Backup saved" else "The backup could not be saved there")
         }
     }
     // Messengers and file managers do not know this kind of file, so nothing can be filtered out.
     val import = { pickDocument.launch(arrayOf("*/*")) }
-    val shareClip: (File, String) -> Unit = { file, title -> scope.launch { graph.outbox.sendCopy(graph.app, file, title, "video/mp4") } }
+    val shareClip: (File, String) -> Unit = { file, title ->
+        scope.launch {
+            try {
+                if (!graph.outbox.sendCopy(graph.app, file, title, "video/mp4")) notices.show("No app on this device takes files")
+            } catch (failure: IOException) {
+                Log.w("Sidebook", "Could not share a clip", failure)
+                notices.show("The clip could not be shared. The storage may be full.")
+            }
+        }
+    }
     val enter = if (reducedMotion) EnterTransition.None else fadeIn(tween(180))
     val exit = if (reducedMotion) ExitTransition.None else fadeOut(tween(120))
     val entries = rememberDecoratedNavEntries(

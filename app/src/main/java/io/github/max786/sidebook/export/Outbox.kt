@@ -15,16 +15,27 @@ import android.print.PrintAttributes
 import android.print.PrintDocumentAdapter
 import android.print.PrintDocumentInfo
 import android.print.PrintManager
+import android.provider.DocumentsContract
+import android.provider.OpenableColumns
 import android.util.Log
 import androidx.core.content.FileProvider
 import io.github.max786.sidebook.MainActivity
 import io.github.max786.sidebook.data.NotesRepository
+import io.github.max786.sidebook.data.newId
 import io.github.max786.sidebook.data.shortened
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
+import java.io.OutputStream
+import kotlin.coroutines.coroutineContext
 
 enum class Format(val extension: String, val mime: String) {
     /** A type no other app claims, so messengers send the file as it is instead of converting it. */
@@ -40,8 +51,13 @@ class Outbox(
     private val pdfFile: PdfFile,
 ) {
     private val folder = File(context.cacheDir, "shared")
+    private val backup = Mutex()
+    private val backingUp = MutableStateFlow(false)
 
-    /** Makes a file in the cache. Files sent earlier are removed first. For [landscape], see [PdfFile.write]. */
+    /** Set while [backUp] writes. */
+    val isBackingUp: StateFlow<Boolean> = backingUp.asStateFlow()
+
+    /** Makes a file in the cache. For [landscape], see [PdfFile.write]. */
     suspend fun make(
         format: Format,
         name: String,
@@ -49,9 +65,7 @@ class Outbox(
         landscape: Boolean? = null,
         onProgress: (Float) -> Unit,
     ): File = withContext(Dispatchers.IO) {
-        folder.deleteRecursively()
-        folder.mkdirs()
-        val file = File(folder, "${fileName(name)}.${format.extension}")
+        val file = newFile("${fileName(name)}.${format.extension}")
         try {
             file.outputStream().use { output ->
                 when (format) {
@@ -60,10 +74,26 @@ class Outbox(
                 }
             }
         } catch (failure: Throwable) {
-            file.delete()
+            file.parentFile?.deleteRecursively()
             throw failure
         }
         file
+    }
+
+    /**
+     * A place for a file that another app will read. Some read it only later, so each file has a folder of
+     * its own, where it stays for a day, or until the storage is needed for the next one.
+     */
+    private fun newFile(name: String): File {
+        val old = if (context.cacheDir.usableSpace < PLENTY) folder.listFiles().orEmpty().toList() else expired()
+        old.forEach { it.deleteRecursively() }
+        return File(folder, "${newId()}/$name").apply { parentFile?.mkdirs() }
+    }
+
+    /** What was handed to other apps long ago. */
+    fun expired(): List<File> {
+        val limit = System.currentTimeMillis() - KEEP_MS
+        return folder.listFiles().orEmpty().filter { it.lastModified() < limit }
     }
 
     /** Offers a file to messengers, mail and everything else that takes files. */
@@ -85,34 +115,87 @@ class Outbox(
         }
     }
 
-    /** Sends a file from the notes under a name that says what it is. */
+    /** Sends a file from the notes under a name that says what it is. False when no app takes it. */
     suspend fun sendCopy(from: Context, file: File, name: String, mime: String): Boolean {
         val copy = withContext(Dispatchers.IO) {
-            folder.deleteRecursively()
-            folder.mkdirs()
-            file.copyTo(File(folder, "${fileName(name)}.${file.extension}"), overwrite = true)
+            val copy = newFile("${fileName(name)}.${file.extension}")
+            try {
+                file.copyTo(copy)
+            } catch (failure: IOException) {
+                copy.parentFile?.deleteRecursively()
+                throw failure
+            }
         }
         return send(from, copy, mime)
     }
 
-    /** Writes everything into one file at the place the user picked. */
-    suspend fun backUp(to: Uri): Boolean = withContext(Dispatchers.IO) {
+    /** Writes everything into one file at the place the user picked. False when that fails. One backup after the other. */
+    suspend fun backUp(to: Uri): Boolean = backup.withLock {
+        backingUp.value = true
         try {
             val library = notes.ready()
-            val output = context.contentResolver.openOutputStream(to, "wt") ?: throw IOException("Cannot write to $to")
-            notebookFile.write(library.lessons.map { it.id }, output, library.notebooks.mapTo(HashSet()) { it.id })
+            fill(to) { open -> open().use { notebookFile.write(library.lessons.map { it.id }, it, library.notebooks.mapTo(HashSet()) { it.id }) } }
             true
-        } catch (failure: IOException) {
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            // Whoever keeps the file for the user can fail in ways of its own.
             Log.e("Sidebook", "Could not save the backup", failure)
             false
+        } finally {
+            backingUp.value = false
         }
     }
 
-    /** Copies a file to the place the user picked. */
-    suspend fun save(file: File, to: Uri) = withContext(Dispatchers.IO) {
-        val output = context.contentResolver.openOutputStream(to, "wt") ?: throw IOException("Cannot write to $to")
-        output.use { file.inputStream().use { input -> input.copyTo(it) } }
-        Unit
+    /** Copies the file that [make] returns to the place the user picked, and returns it, too. */
+    suspend fun save(to: Uri, onProgress: (Float) -> Unit, make: suspend () -> File): File = fill(to) { open ->
+        val file = make()
+        val total = file.length().coerceAtLeast(1)
+        var written = 0L
+        file.inputStream().use { input ->
+            open().use { output ->
+                input.copyWatched(output, coroutineContext) { count ->
+                    written += count
+                    onProgress(written.toFloat() / total)
+                }
+            }
+        }
+        file
+    }
+
+    /**
+     * Fills the document that was made for the user. When [task] does not get to its end, the document is
+     * removed, because it would look like a good one.
+     */
+    private suspend fun <T> fill(document: Uri, task: suspend (open: () -> OutputStream) -> T): T = withContext(Dispatchers.IO) {
+        var isOpen = false
+        try {
+            task {
+                val output = context.contentResolver.openOutputStream(document, "wt") ?: throw IOException("Cannot write to $document")
+                isOpen = true
+                output
+            }
+        } catch (failure: Throwable) {
+            // The user can also have picked an older file. While it was not opened, it is as good as before.
+            if (isOpen || isEmpty(document)) delete(document)
+            throw failure
+        }
+    }
+
+    private fun isEmpty(document: Uri): Boolean = try {
+        context.contentResolver.query(document, arrayOf(OpenableColumns.SIZE), null, null, null)
+            ?.use { it.moveToFirst() && !it.isNull(0) && it.getLong(0) == 0L } == true
+    } catch (failure: Exception) {
+        Log.w("Sidebook", "Could not look at $document", failure)
+        false
+    }
+
+    private fun delete(document: Uri) {
+        try {
+            DocumentsContract.deleteDocument(context.contentResolver, document)
+        } catch (failure: Exception) {
+            Log.w("Sidebook", "Could not remove $document", failure)
+        }
     }
 
     /** Prints a PDF with sheets that all lie the same way. */
@@ -150,6 +233,11 @@ class Outbox(
     }
 
     companion object {
+        private const val KEEP_MS = 24L * 60 * 60 * 1000
+
+        /** With less free storage than this, nothing is kept longer than it has to be. */
+        private const val PLENTY = 1L shl 30
+
         /** A name that every file system and messenger accepts. */
         fun fileName(name: String): String =
             name.map { if (it.isISOControl() || it in "\\/:*?\"<>|") ' ' else it }.joinToString("")

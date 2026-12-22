@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
@@ -54,40 +55,42 @@ fun ShareDialog(name: String, lessons: List<Lesson>, onDismiss: () -> Unit) {
     var format by rememberSaveable { mutableStateOf(Format.Sidebook) }
     var work by remember { mutableStateOf<Job?>(null) }
     var progress by remember { mutableFloatStateOf(0f) }
-    var ready by remember { mutableStateOf<File?>(null) }
+    /** Path of the finished file while a place for it is chosen. Android can end the app behind that choice. */
+    var ready by rememberSaveable { mutableStateOf<String?>(null) }
     val pages = lessons.sumOf { it.pages.size }
     val clips = lessons.sumOf { lesson -> lesson.pages.sumOf { page -> page.elements.count { it is Clip } } }
     val bytes by produceState<Long?>(null, lessons) { value = graph.notebookFile.sizeOf(lessons.map { it.id }) }
 
-    /** Makes the file, then does something with it. */
-    fun make(landscape: Boolean? = null, then: suspend (File) -> Unit) {
+    fun start(problem: String, task: suspend () -> Unit) {
         progress = 0f
         work = scope.launch {
             try {
-                then(graph.outbox.make(format, name, lessons.map { it.id }, landscape) { progress = it })
+                task()
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
-                Log.e("Sidebook", "Could not make the file", failure)
-                notices.show("The file could not be made. The storage may be full.")
+                Log.e("Sidebook", problem, failure)
+                notices.show(problem)
             } finally {
                 work = null
             }
         }
     }
 
+    suspend fun file(landscape: Boolean? = null): File = graph.outbox.make(format, name, lessons.map { it.id }, landscape) { progress = it }
+
+    /** Makes the file, then does something with it. */
+    fun make(landscape: Boolean? = null, then: suspend (File) -> Unit) =
+        start("The file could not be made. The storage may be full.") { then(file(landscape)) }
+
     val saveAs = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(format.mime)) { uri ->
-        val file = ready ?: return@rememberLauncherForActivityResult
+        val made = ready?.let(::File)
         ready = null
-        if (uri != null) scope.launch {
-            try {
-                graph.outbox.save(file, uri)
-                notices.show("${file.name} saved")
-                onDismiss()
-            } catch (failure: Exception) {
-                Log.e("Sidebook", "Could not save the file", failure)
-                notices.show("The file could not be saved there")
-            }
+        if (uri != null) start("The file could not be saved there") {
+            // Android can have emptied the cache in the meantime.
+            val file = graph.outbox.save(uri, onProgress = { progress = it }) { made?.takeIf { it.exists() } ?: file() }
+            notices.show("${file.name} saved")
+            onDismiss()
         }
     }
 
@@ -99,7 +102,7 @@ fun ShareDialog(name: String, lessons: List<Lesson>, onDismiss: () -> Unit) {
                 SbButton("Cancel", { work?.cancel() }, kind = ButtonKind.Quiet)
             } else {
                 val canMake = format == Format.Sidebook || pages > 0
-                SbButton("Save", { make { ready = it; saveAs.launch(it.name) } }, kind = ButtonKind.Quiet, enabled = canMake)
+                SbButton("Save", { make { ready = it.path; saveAs.launch(it.name) } }, kind = ButtonKind.Quiet, enabled = canMake)
                 if (format == Format.Pdf) {
                     SbButton(
                         "Print",
@@ -132,7 +135,7 @@ fun ShareDialog(name: String, lessons: List<Lesson>, onDismiss: () -> Unit) {
             onSelect = { if (work == null) format = it },
             label = { if (it == Format.Pdf) "PDF" else "Sidebook file" },
         )
-        Column(Modifier.padding(top = 16.dp).height(112.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(Modifier.padding(top = 16.dp).heightIn(min = 112.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             when {
                 work != null -> {
                     Text("Making the file", style = Type.bodySoft, color = colors.inkSoft)

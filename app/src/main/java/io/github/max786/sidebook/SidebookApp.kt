@@ -12,6 +12,7 @@ import io.github.max786.sidebook.export.Outbox
 import io.github.max786.sidebook.export.PdfFile
 import io.github.max786.sidebook.ink.PagePainter
 import io.github.max786.sidebook.ui.Arrivals
+import io.github.max786.sidebook.ui.kit.Notices
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -51,6 +52,9 @@ class AppGraph(val app: Application) {
     val arrivals = Arrivals()
     val outbox = Outbox(app, notes, notebookFile, PdfFile(notes, images, app.cacheDir) { PagePainter(app) })
 
+    /** Here, so that work that goes on without a window can still tell how it ended. */
+    val notices = Notices()
+
     init {
         // Listed right now, because the app may have been started by a file, which is unpacked into the same place.
         val leftovers = leftovers()
@@ -60,6 +64,8 @@ class AppGraph(val app: Application) {
     /** What nobody needs any more, for example because the app was ended while it opened or made a file. */
     private fun leftovers(): List<File> = buildList {
         addAll(incoming.listFiles().orEmpty())
+        addAll(outbox.expired())
+        addAll(app.cacheDir.listFiles { file -> file.name.startsWith(PdfFile.WORK_FOLDER) }.orEmpty())
         // Where files were opened and clips recorded before.
         add(File(app.cacheDir, "incoming"))
         addAll(File(app.cacheDir, "clips").listFiles().orEmpty())
