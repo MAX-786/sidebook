@@ -131,7 +131,13 @@ class NotesRepository(
     fun removeSection(notebookId: String, sectionId: String): () -> Unit {
         val before = notebook(notebookId)
         val section = before?.section(sectionId) ?: return {}
-        updateNotebook(notebookId) { it.copy(sections = it.sections - section, currentSectionId = it.currentSectionId.takeIf { id -> id != sectionId }) }
+        // New lessons join the ones that were in it. If there were none, they go to the section beside it.
+        val isEmpty = library.value.lessons.none { it.sectionId == sectionId }
+        updateNotebook(notebookId) {
+            val rest = it.sections - section
+            val beside = if (isEmpty) rest.getOrNull(it.sections.indexOf(section)) ?: rest.lastOrNull() else null
+            it.copy(sections = rest, currentSectionId = if (it.currentSectionId == sectionId) beside?.id else it.currentSectionId)
+        }
         return {
             updateNotebook(notebookId) {
                 // It can be here again already, for example from a file.

@@ -163,6 +163,20 @@ class NotesRepositoryTest {
     }
 
     @Test
+    fun `new lessons go to the unit beside an empty one that is removed`() {
+        val piano = notes.addNotebook("Piano", Cover.Navy)
+        fun next() = notes.notebook(piano.id)!!.sectionForNew()?.name
+        val units = (1..3).map { notes.addSection(piano.id, "Unit $it") }
+        val undo = notes.removeSection(piano.id, units[0].id)
+        assertEquals("Unit 2", next())
+        undo()
+        assertEquals("Unit 1", next())
+        notes.addLesson(piano.id, "A", sectionId = units[2].id)
+        notes.removeSection(piano.id, notes.addSection(piano.id, "Exam").id)
+        assertEquals("Unit 3", next())
+    }
+
+    @Test
     fun `deleted lessons come back with their files`() = runBlocking {
         val piano = notes.addNotebook("Piano", Cover.Navy)
         val lesson = device.lesson(piano.id, "A")
