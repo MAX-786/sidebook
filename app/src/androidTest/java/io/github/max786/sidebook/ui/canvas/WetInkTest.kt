@@ -108,6 +108,17 @@ class WetInkTest {
     }
 
     @Test
+    fun a_pen_in_the_air_ends_a_stroke_whose_lift_was_not_reported() {
+        val written = write { wet ->
+            wet.down(Point(0, 200f, 200f))
+            assertTrue(wet.follow(event(MotionEvent.ACTION_MOVE, Point(8, 220f, 200f))))
+            assertFalse(wet.follow(event(MotionEvent.ACTION_HOVER_MOVE, Point(400, 600f, 500f))))
+            wet.finish()
+        }!!
+        assertEquals(listOf(50f, 60f), written.points.map { it.x })
+    }
+
+    @Test
     fun a_stroke_the_system_takes_back_is_gone() {
         assumeTrue(Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU)
         assertNull(

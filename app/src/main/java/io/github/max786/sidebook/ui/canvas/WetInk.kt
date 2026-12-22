@@ -100,8 +100,8 @@ class WetInk(private val view: View, private val viewport: Viewport, private val
     fun follow(event: MotionEvent): Boolean {
         if (event.deviceId != device) return true
         val index = event.findPointerIndex(pointer)
-        // With a new touch from the same device, the end of this one was never reported.
-        if (index < 0 || event.actionMasked == MotionEvent.ACTION_DOWN) return false
+        // With a new touch from the same device, or a pen in the air, the end of this one was never reported.
+        if (index < 0 || event.actionMasked == MotionEvent.ACTION_DOWN || event.isHovering) return false
         add(event, index)
         val isLifted = event.actionMasked == MotionEvent.ACTION_UP ||
             (event.actionMasked == MotionEvent.ACTION_POINTER_UP && event.actionIndex == index)

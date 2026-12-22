@@ -18,6 +18,7 @@ import androidx.compose.ui.input.pointer.positionChangeIgnoreConsumed
 import androidx.ink.brush.Brush
 import io.github.max786.sidebook.ink.InkStroke
 import io.github.max786.sidebook.ink.InkTool
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -48,8 +49,7 @@ open class SurfaceTouch(val viewport: Viewport, view: View, private val scope: C
         val buttons = MotionEvent.BUTTON_STYLUS_PRIMARY or MotionEvent.BUTTON_STYLUS_SECONDARY or MotionEvent.BUTTON_SECONDARY
         penButton = event.buttonState and buttons != 0
         val type = event.getToolType(event.actionIndex)
-        val isHovering = event.actionMasked in MotionEvent.ACTION_HOVER_MOVE..MotionEvent.ACTION_HOVER_EXIT
-        if (!isHovering && (type == MotionEvent.TOOL_TYPE_STYLUS || type == MotionEvent.TOOL_TYPE_ERASER)) penSeenAt = event.eventTime
+        if (!event.isHovering && (type == MotionEvent.TOOL_TYPE_STYLUS || type == MotionEvent.TOOL_TYPE_ERASER)) penSeenAt = event.eventTime
     }
 
     /**
@@ -94,12 +94,20 @@ open class SurfaceTouch(val viewport: Viewport, view: View, private val scope: C
 val PointerInputChange.isPen: Boolean
     get() = type == PointerType.Stylus || type == PointerType.Eraser
 
+/** True for a pen or a mouse near the screen that does not touch it. */
+internal val MotionEvent.isHovering: Boolean
+    get() = when (actionMasked) {
+        MotionEvent.ACTION_HOVER_ENTER, MotionEvent.ACTION_HOVER_MOVE, MotionEvent.ACTION_HOVER_EXIT -> true
+        else -> false
+    }
+
 /**
- * True when the system takes a touch back, for example because it was the palm after all. Such
- * changes arrive consumed, and nothing else consumes a change before the code here sees it.
+ * True when the system takes back everything that touches the screen, for example because it was
+ * the palm after all. Compose reports this with an event of its own, which has none of Android
+ * behind it. A touch that merely arrives consumed is a hand that rests beside the pen.
  */
 val PointerEvent.isCancelled: Boolean
-    get() = changes.any { it.isConsumed }
+    get() = motionEvent == null
 
 private fun PointerEvent.consume() = changes.forEach { it.consume() }
 
@@ -109,6 +117,7 @@ fun PointerEvent.landingPen(): PointerInputChange? = changes.firstOrNull { it.is
 /**
  * Writes with one pointer on a [sheet] until it is lifted. When a hand touched first and the pen
  * follows, the pen is returned and takes over. So is a pen that lands again without having left.
+ * When the screen closes meanwhile, for example for a capture, what was written so far counts.
  */
 suspend fun AwaitPointerEventScope.write(
     touch: SurfaceTouch,
@@ -139,6 +148,9 @@ suspend fun AwaitPointerEventScope.write(
                 return pen
             }
         }
+    } catch (closed: CancellationException) {
+        wet.finish()?.let(onWritten)
+        throw closed
     } finally {
         wet.cancel()
     }
@@ -159,7 +171,7 @@ suspend fun AwaitPointerEventScope.awaitPen(): PointerInputChange? {
 class Followed(
     /** False when it was not lifted: a second finger made it a pinch, the pen took over, or the system took the touch back. */
     val completed: Boolean,
-    /** The pen, when it came down while a finger was at work. */
+    /** The pen, when it came down meanwhile. */
     val pen: PointerInputChange? = null,
 )
 
@@ -169,21 +181,15 @@ suspend fun AwaitPointerEventScope.follow(
     first: PointerInputChange,
     onMove: (PointerInputChange) -> Unit,
 ): Followed {
-    val device = touch.event.deviceId
     while (true) {
         val event = awaitPointerEvent(PointerEventPass.Initial)
         if (event.isCancelled) return Followed(completed = false)
         val pen = event.landingPen()
         event.consume()
-        if (first.isPen) {
-            // The hand that holds the pen, on tablets that report it as another device.
-            if (touch.event.deviceId != device) continue
-        } else {
-            if (pen != null) return Followed(completed = false, pen)
-            if (event.changes.count { it.pressed } > 1) return Followed(completed = false, pinch(touch))
-        }
-        // Compose gives the pen a new number when another device was heard in between.
-        val change = event.changes.firstOrNull { if (first.isPen) it.isPen else it.id == first.id }
+        // A pen that lands again has left before, even if nothing told so.
+        if (pen != null) return Followed(completed = first.isPen, pen)
+        if (!first.isPen && event.changes.count { it.pressed } > 1) return Followed(completed = false, pinch(touch))
+        val change = event.changes.firstOrNull { it.id == first.id }
         if (change == null || !change.pressed) return Followed(completed = true)
         onMove(change)
     }
