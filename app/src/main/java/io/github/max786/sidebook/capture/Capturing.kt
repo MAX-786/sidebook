@@ -428,6 +428,7 @@ internal class Capturing(private val service: CaptureService, private val graph:
         val share = share ?: return
         val region = withContext(Dispatchers.Default) { if (seen.isBlack()) null else seen.part(area, goesOn = true) }
             ?: return beside.show(Beside.Words("The screen is black. This app may not allow recording."))
+        val isDoubtful = withContext(Dispatchers.Default) { seen.isDoubtful(area) }
         if (isStorageFull()) return beside.show(Beside.Words("Nothing was recorded, because the storage is almost full."))
         // Stopped before the clip has begun. Nobody would wait for it.
         if (isClosing) return
@@ -489,6 +490,7 @@ internal class Capturing(private val service: CaptureService, private val graph:
         if (opensPage && settings.pauseVideo) playback.pause()
         val words = when {
             ranOut -> "The clip ended early, because the storage is almost full."
+            isDoubtful -> "Is the clip black? Then this app does not allow recording."
             sound == Sound.NotAllowed -> "This clip has no sound, because Sidebook may not use the microphone. You can allow it in Android's settings."
             sound == Sound.On && !recorded.hasSound && playback.wasHeard -> "This clip has no sound. The app may not allow recording it."
             else -> null
@@ -512,10 +514,16 @@ internal class Capturing(private val service: CaptureService, private val graph:
     private class Seen(val screen: Bitmap, val others: IntRect, free: IntRect) {
         private val video = others.intersect(free)
 
-        fun isBlack(share: Float = 0.999f) = screen.pixels(video).isBlack(share)
+        fun isBlack(part: IntRect = video, share: Float = 0.999f) = screen.pixels(part).isBlack(share)
 
         /** Null when there is nothing to keep. */
-        fun keep(area: Area?): Kept? = if (isBlack()) null else part(area).let { Kept(it, screen.cut(it), isBlack(share = 0.97f)) }
+        fun keep(area: Area?): Kept? = if (isBlack()) null else part(area).let { Kept(it, screen.cut(it), isDoubtful(area)) }
+
+        /**
+         * Next to nothing can be seen. Around a video that is kept from other apps, the buttons of the player can still
+         * be there, so a chosen [area] is looked at by itself. It may be black for a good reason, before the first note.
+         */
+        fun isDoubtful(area: Area?): Boolean = isBlack(if (area != null) chosen(area) else video, share = 0.97f)
 
         /** [area] as it was chosen, or all there is of other apps. */
         fun chosen(area: Area?): IntRect = area?.on(others) ?: others
