@@ -19,8 +19,11 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -38,6 +41,7 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
 import androidx.navigation3.runtime.entryProvider
+import androidx.navigation3.runtime.rememberDecoratedNavEntries
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.ui.NavDisplay
 import io.github.max786.sidebook.capture.CaptureTarget
@@ -63,7 +67,6 @@ import io.github.max786.sidebook.ui.theme.SidebookTheme
 import io.github.max786.sidebook.ui.theme.Theme
 import io.github.max786.sidebook.ui.theme.WindowLook
 import io.github.max786.sidebook.ui.theme.isDark
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import java.io.File
@@ -82,14 +85,6 @@ private object OpenFromDownloads : ActivityResultContracts.OpenDocument() {
         super.createIntent(context, input).putExtra(DocumentsContract.EXTRA_INITIAL_URI, downloads)
 }
 
-/** Something that was opened from outside the app. */
-sealed interface Arrival {
-    /** Screens on top of the library, the last one in front. */
-    data class Places(val destinations: List<Destination>, val words: String? = null) : Arrival
-
-    data class Document(val uri: Uri) : Arrival
-}
-
 /** What only the activity can do. */
 interface AppHost {
     fun startCapture(target: CaptureTarget)
@@ -101,7 +96,7 @@ interface AppHost {
 }
 
 @Composable
-fun SidebookRoot(host: AppHost, arrivals: Flow<Arrival>) {
+fun SidebookRoot(host: AppHost) {
     val graph = LocalContext.current.graph
     val settings by graph.settings.state.collectAsStateWithLifecycle()
     val colors = if (settings.theme.isDark()) DarkColors else LightColors
@@ -110,7 +105,7 @@ fun SidebookRoot(host: AppHost, arrivals: Flow<Arrival>) {
         val notices = remember { Notices() }
         CompositionLocalProvider(LocalNotices provides notices) {
             Box(Modifier.fillMaxSize().background(Theme.colors.desk)) {
-                Screens(host, arrivals)
+                Screens(host)
                 NoticeHost(notices, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().imePadding())
             }
             val saveFailed by graph.notes.saveFailed.collectAsStateWithLifecycle()
@@ -122,7 +117,7 @@ fun SidebookRoot(host: AppHost, arrivals: Flow<Arrival>) {
 }
 
 @Composable
-private fun Screens(host: AppHost, arrivals: Flow<Arrival>) {
+private fun Screens(host: AppHost) {
     val graph = LocalContext.current.graph
     val notices = LocalNotices.current
     val scope = rememberCoroutineScope()
@@ -141,20 +136,26 @@ private fun Screens(host: AppHost, arrivals: Flow<Arrival>) {
     }
     /** The video is in front again, but Android has not put this app away yet. */
     var wentBack by remember { mutableStateOf(false) }
-    LaunchedEffect(arrivals) {
-        arrivals.collect { arrival ->
+    /** Goes up with everything that is opened from outside. */
+    var arrived by remember { mutableIntStateOf(0) }
+    DisposableEffect(graph) {
+        graph.arrivals.receive { arrival ->
             wentBack = false
-            // Something opened from outside replaces what was open, with the library behind it.
-            stack.clear()
-            stack += LibraryDestination
-            when (arrival) {
-                is Arrival.Places -> {
-                    stack += arrival.destinations
-                    if (arrival.words != null) notices.show(arrival.words)
+            val places = (arrival as? Arrival.Places)?.destinations.orEmpty()
+            val isOpen = arrival is Arrival.Places && stack.drop(1) == places
+            if (!isOpen) {
+                // Replaces what was open, with the library behind it.
+                stack.clear()
+                stack += LibraryDestination
+                stack += places
+                arrived++
+                when (arrival) {
+                    is Arrival.Places -> arrival.words?.let { notices.show(it) }
+                    is Arrival.Document -> document = arrival.uri
                 }
-                is Arrival.Document -> document = arrival.uri
             }
         }
+        onDispose(graph.arrivals::stopReceiving)
     }
     /** Leaves the page to read, with nothing left over from the capture. */
     fun endCapture() {
@@ -186,13 +187,9 @@ private fun Screens(host: AppHost, arrivals: Flow<Arrival>) {
     val shareClip: (File, String) -> Unit = { file, title -> scope.launch { graph.outbox.sendCopy(graph.app, file, title, "video/mp4") } }
     val enter = if (reducedMotion) EnterTransition.None else fadeIn(tween(180))
     val exit = if (reducedMotion) ExitTransition.None else fadeOut(tween(120))
-    NavDisplay(
+    val entries = rememberDecoratedNavEntries(
         backStack = stack,
-        onBack = ::back,
         entryDecorators = listOf(rememberSaveableStateHolderNavEntryDecorator(), rememberViewModelStoreNavEntryDecorator()),
-        transitionSpec = { enter togetherWith exit },
-        popTransitionSpec = { enter togetherWith exit },
-        predictivePopTransitionSpec = { enter togetherWith exit },
         entryProvider = entryProvider {
             entry<LibraryDestination> {
                 LibraryScreen(
@@ -256,6 +253,16 @@ private fun Screens(host: AppHost, arrivals: Flow<Arrival>) {
             entry<LicencesDestination> { LicencesScreen(onBack = ::back) }
         },
     )
+    // What comes from outside is there at once. On the way to it, what was open before would show up again.
+    key(arrived) {
+        NavDisplay(
+            entries = entries,
+            transitionSpec = { enter togetherWith exit },
+            popTransitionSpec = { enter togetherWith exit },
+            predictivePopTransitionSpec = { enter togetherWith exit },
+            onBack = ::back,
+        )
+    }
 
     document?.let { uri ->
         ImportDialog(

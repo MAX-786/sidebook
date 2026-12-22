@@ -15,11 +15,13 @@ import androidx.compose.foundation.pager.PagerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
@@ -44,7 +46,10 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChangeIgnoreConsumed
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.input.pointer.util.addPointerInputChange
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.contentDescription
@@ -53,8 +58,10 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.toSize
 import io.github.max786.sidebook.data.Clip
+import io.github.max786.sidebook.data.Picture
 import io.github.max786.sidebook.data.Settings
 import io.github.max786.sidebook.data.TextBox
+import io.github.max786.sidebook.graph
 import io.github.max786.sidebook.ink.InkTool
 import io.github.max786.sidebook.ink.PageGeometry
 import io.github.max786.sidebook.ink.bounds
@@ -171,6 +178,7 @@ private fun InkArea(touch: TouchState, spreads: List<Spread>, afterLastPage: @Co
 private fun SpreadView(model: LessonModel, spread: Spread, viewport: Viewport) {
     val density = LocalDensity.current
     val isOpen = viewport.openKey == spread.key
+    val awaiting by LocalContext.current.graph.capture.awaitingPicture.collectAsState()
     val base = fit(spread.size, viewport.area)
     val drawScale = base.scale * if (isOpen) viewport.sharpZoom else 1f
     val dark = Theme.colors.isDark
@@ -206,6 +214,8 @@ private fun SpreadView(model: LessonModel, spread: Spread, viewport: Viewport) {
                     asPicture = isOpen,
                     notesHidden = model.notesHidden,
                     lifted = selection,
+                    modifier = if (awaiting == ref.id) Modifier.awaitsPicture(ref, drawScale) else Modifier,
+                    awaitsPicture = awaiting == ref.id,
                     typing = edit?.box?.id,
                 )
                 if (spread.pages.size == 2 && placed.offset.y == 0f && spread.pages[1].offset.y == 0f) {
@@ -214,6 +224,22 @@ private fun SpreadView(model: LessonModel, spread: Spread, viewport: Viewport) {
             }
         }
     }
+}
+
+/** Once the page is there, this tells where on it the picture belongs that is on its way. */
+@Composable
+private fun Modifier.awaitsPicture(ref: PageRef, scale: Float): Modifier {
+    val capture = LocalContext.current.graph.capture
+    val frame = (ref.page.elements.firstOrNull() as? Picture)?.frame ?: return this
+    val page = remember { arrayOfNulls<LayoutCoordinates>(1) }
+    LaunchedEffect(ref.id) {
+        // The page is measured in the first frame, and drawn where it belongs in the second.
+        repeat(3) { withFrameNanos { } }
+        val shown = page[0]?.takeIf { it.isAttached } ?: return@LaunchedEffect
+        val from = shown.localToScreen(Offset(frame.x, frame.y) * scale)
+        capture.pictureGoesTo(ref.id, Rect(from, shown.localToScreen(Offset(frame.right, frame.bottom) * scale)))
+    }
+    return onGloballyPositioned { page[0] = it }
 }
 
 /** The soft shadow where two pages of a book meet. */

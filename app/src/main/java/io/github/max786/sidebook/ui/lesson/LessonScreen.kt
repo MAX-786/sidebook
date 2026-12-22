@@ -21,7 +21,6 @@ import androidx.compose.foundation.layout.navigationBarsIgnoringVisibility
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -90,6 +89,7 @@ import io.github.max786.sidebook.ui.kit.SbDialog
 import io.github.max786.sidebook.ui.kit.SbTextField
 import io.github.max786.sidebook.ui.kit.drawnToTheEdge
 import io.github.max786.sidebook.ui.kit.staysOn
+import io.github.max786.sidebook.ui.kit.steadyInsets
 import io.github.max786.sidebook.ui.overlay.AccessSwitch
 import io.github.max786.sidebook.ui.overlay.AskForAccess
 import io.github.max786.sidebook.ui.theme.LocalReducedMotion
@@ -192,7 +192,7 @@ fun LessonScreen(
             .background(colors.desk)
             .staysOn()
             .ignoreHandWhilePenWrites()
-            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top)),
+            .windowInsetsPadding(steadyInsets().only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top)),
     ) {
         val width = maxWidth
         val wide = maxWidth > maxHeight

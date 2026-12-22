@@ -19,15 +19,10 @@ import io.github.max786.sidebook.capture.CaptureService
 import io.github.max786.sidebook.capture.CaptureTarget
 import io.github.max786.sidebook.ui.AppHost
 import io.github.max786.sidebook.ui.Arrival
-import io.github.max786.sidebook.ui.ClipDestination
-import io.github.max786.sidebook.ui.LessonDestination
 import io.github.max786.sidebook.ui.SidebookRoot
 import io.github.max786.sidebook.ui.kit.EdgeBesidePen
-import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.flow.receiveAsFlow
 
 class MainActivity : ComponentActivity(), AppHost {
-    private val arrivals = Channel<Arrival>(Channel.CONFLATED)
     private val edge by lazy { EdgeBesidePen(window.decorView) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -36,7 +31,7 @@ class MainActivity : ComponentActivity(), AppHost {
         super.onCreate(savedInstanceState)
         splash.setKeepOnScreenCondition { !graph.notes.library.value.loaded }
         if (savedInstanceState == null) handle(intent)
-        setContent { SidebookRoot(this, arrivals.receiveAsFlow()) }
+        setContent { SidebookRoot(this) }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -53,16 +48,12 @@ class MainActivity : ComponentActivity(), AppHost {
         }
         when {
             lessonId != null -> {
-                val pageId = intent.getStringExtra(EXTRA_PAGE)
-                val clipId = intent.getStringExtra(EXTRA_CLIP)
-                val places = listOfNotNull(
-                    LessonDestination(lessonId, pageId, write = true, fromCapture = true),
-                    if (pageId != null && clipId != null) ClipDestination(lessonId, pageId, clipId, fromCapture = true) else null,
+                graph.arrivals.send(
+                    Arrival.captured(lessonId, intent.getStringExtra(EXTRA_PAGE), intent.getStringExtra(EXTRA_CLIP), intent.getStringExtra(EXTRA_WORDS)),
                 )
-                arrivals.trySend(Arrival.Places(places, intent.getStringExtra(EXTRA_WORDS)))
                 CaptureService.clearOffer(this)
             }
-            file != null -> arrivals.trySend(Arrival.Document(file))
+            file != null -> graph.arrivals.send(Arrival.Document(file))
         }
     }
 

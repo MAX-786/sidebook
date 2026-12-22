@@ -11,6 +11,7 @@ import io.github.max786.sidebook.export.NotebookFile
 import io.github.max786.sidebook.export.Outbox
 import io.github.max786.sidebook.export.PdfFile
 import io.github.max786.sidebook.ink.PagePainter
+import io.github.max786.sidebook.ui.Arrivals
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -41,6 +42,7 @@ class AppGraph(val app: Application) {
     val previews = Previews(File(app.cacheDir, "previews"), notes, images) { painter }
     val notebookFile = NotebookFile(notes, File(app.cacheDir, "incoming"))
     val capture = CaptureControl(settings)
+    val arrivals = Arrivals()
     val outbox = Outbox(app, notes, notebookFile, PdfFile(notes, images, app.cacheDir) { painter })
 }
 

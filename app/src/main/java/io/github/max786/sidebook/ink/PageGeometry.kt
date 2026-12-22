@@ -20,6 +20,9 @@ object PageGeometry {
     const val FIRST_RULE = 60f
     const val GRID = 20f
 
+    /** How round the corners of pictures are. */
+    const val PICTURE_CORNER = 4f
+
     /** Kept free of lines around a picture. */
     private const val GAP = 16f
     private const val SHORTEST_RULE = 48f

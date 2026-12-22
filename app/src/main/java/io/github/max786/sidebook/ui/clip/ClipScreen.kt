@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsIgnoringVisibility
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -78,6 +77,7 @@ import io.github.max786.sidebook.ui.kit.SbSlider
 import io.github.max786.sidebook.ui.kit.Segmented
 import io.github.max786.sidebook.ui.kit.drawnToTheEdge
 import io.github.max786.sidebook.ui.kit.staysOn
+import io.github.max786.sidebook.ui.kit.steadyInsets
 import io.github.max786.sidebook.ui.lesson.LinePreview
 import io.github.max786.sidebook.ui.lesson.Palette
 import io.github.max786.sidebook.ui.lesson.ToolButton
@@ -153,7 +153,7 @@ fun ClipScreen(
             .fillMaxSize()
             .background(colors.desk)
             .staysOn()
-            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top))
+            .windowInsetsPadding(steadyInsets().only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top))
             .focusRequester(focus)
             .focusable()
             .onKeyEvent { event ->

@@ -45,6 +45,8 @@ fun PageView(
     /** Keeps the page as one picture, so that writing above it costs little. For the open page. */
     asPicture: Boolean = false,
     notesHidden: Boolean = false,
+    /** Its picture was just captured and is still on its way here. */
+    awaitsPicture: Boolean = false,
     /** Being dragged, so it is drawn above the page instead. */
     lifted: Selection? = null,
     /** Being typed in, so it is drawn by the text field instead. */
@@ -75,7 +77,7 @@ fun PageView(
             scale(scale, scale, Offset.Zero) {
                 with(painter) {
                     drawPaper(shownPage, scale)
-                    drawPictures(shownPage.elements) { pictures[it] }
+                    if (!awaitsPicture) drawPictures(shownPage.elements) { pictures[it] }
                     drawMoment(shownPage)
                 }
             }

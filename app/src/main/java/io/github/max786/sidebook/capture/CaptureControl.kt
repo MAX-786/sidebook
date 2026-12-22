@@ -3,6 +3,7 @@ package io.github.max786.sidebook.capture
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.unit.IntRect
 import io.github.max786.sidebook.data.SettingsStore
 import kotlinx.coroutines.CompletableDeferred
@@ -27,6 +28,8 @@ class CaptureControl(private val settings: SettingsStore) {
     private val aim = MutableStateFlow<CaptureTarget?>(null)
     private val sharing = MutableStateFlow(false)
     private var soundAnswer: CompletableDeferred<Boolean>? = null
+    private val awaiting = MutableStateFlow<String?>(null)
+    private var pictureOnPage = CompletableDeferred<Rect>()
 
     internal val place = MutableStateFlow(AppPlace.Hidden)
 
@@ -51,6 +54,21 @@ class CaptureControl(private val settings: SettingsStore) {
         this.window = window
         place.value = where
     }
+
+    /** The page that a picture is on its way to. It was just captured and is still in front of everything. */
+    val awaitingPicture: StateFlow<String?> = awaiting.asStateFlow()
+
+    /** Tells where on the screen the page will show it. */
+    fun pictureGoesTo(pageId: String, place: Rect) {
+        if (awaiting.value == pageId) pictureOnPage.complete(place)
+    }
+
+    internal fun awaitPicture(pageId: String?) {
+        if (pageId != null) pictureOnPage = CompletableDeferred()
+        awaiting.value = pageId
+    }
+
+    internal suspend fun placeOfPicture(): Rect = pictureOnPage.await()
 
     fun aimAt(target: CaptureTarget) {
         aim.value = target

@@ -19,6 +19,7 @@ import io.github.max786.sidebook.data.Area
 import io.github.max786.sidebook.data.Moment
 import io.github.max786.sidebook.data.TapAction
 import io.github.max786.sidebook.data.newId
+import io.github.max786.sidebook.ui.Arrival
 import io.github.max786.sidebook.ui.overlay.AreaSelector
 import io.github.max786.sidebook.ui.overlay.Beside
 import io.github.max786.sidebook.ui.overlay.CapturePanel
@@ -30,7 +31,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -77,6 +80,7 @@ internal class Capturing(private val service: CaptureService, private val graph:
     private val pages = PageMaker(graph.notes, { settings }, graph.images::keep)
     private val tab = EdgeTab(windows, graph.settings, ::onTap, ::openPanel)
     private val beside = BesideWindow(windows, tab, scope)
+    private val landing = LandingWindow(windows, control, graph.settings)
     private val clips = File(service.cacheDir, "clips")
 
     private var share: Share? = null
@@ -204,6 +208,7 @@ internal class Capturing(private val service: CaptureService, private val graph:
         tab.place()
         if (now == size) return
         size = now
+        landing.end()
         // The chosen part of the screen belongs to the way it was held before.
         endOfClip?.complete(Unit)
         choosing?.complete(null)
@@ -250,12 +255,21 @@ internal class Capturing(private val service: CaptureService, private val graph:
 
     private fun alone(action: suspend () -> Unit) {
         if (work?.isActive == true) return
-        work = scope.launch { action() }
+        work = scope.launch {
+            try {
+                action()
+            } finally {
+                landing.end()
+            }
+        }
     }
 
     private fun target(): CaptureTarget = control.target.value ?: CaptureTarget.NewLesson(settings.lastNotebookId.orEmpty())
 
     private val opensPage get() = settings.afterCapture == AfterCapture.OpenPage && !isClosing
+
+    /** The page will take the place of what is on the screen now. In a split screen it opens beside it. */
+    private val opensInFront get() = opensPage && control.place.value == AppPlace.Hidden
 
     private fun takePicture(area: Area?) = alone {
         // Read before the video is paused, and before the user can move on.
@@ -264,16 +278,20 @@ internal class Capturing(private val service: CaptureService, private val graph:
         keepPicture(seen, area, moment)
     }
 
-    private suspend fun keepPicture(seen: Seen, area: Area?, moment: Moment?) {
+    private suspend fun keepPicture(seen: Seen, area: Area?, moment: Moment?) = coroutineScope {
+        val cutting = async(Dispatchers.Default) { seen.keep(area) }
+        if (opensInFront && !landing.isShown) landing.begin(seen.screen, seen.chosen(area))
         // Only now, because players show their controls when they are paused.
         if (opensPage && settings.pauseVideo) playback.pause()
-        val picture = withContext(Dispatchers.Default) { if (seen.isBlack()) null else seen.screen.cut(seen.part(area)) }
-        if (picture == null) {
+        val kept = cutting.await()
+        if (kept == null) {
+            landing.end()
             // What was seen cannot be kept, but the place in the video can.
             open(pages.addEmpty(target(), moment), "The screen was black. This app may not allow screenshots, so here is an empty page.")
         } else {
-            val isDoubtful = withContext(Dispatchers.Default) { seen.isBlack(share = 0.97f) }
-            present(pages.addPicture(target(), picture, moment), picture, if (isDoubtful) "Is the picture black? Then this app does not allow screenshots." else null)
+            landing.keep(kept.part)
+            val words = if (kept.isDoubtful) "Is the picture black? Then this app does not allow screenshots." else null
+            present(pages.addPicture(target(), kept.picture, moment), kept.picture, words)
         }
     }
 
@@ -288,7 +306,11 @@ internal class Capturing(private val service: CaptureService, private val graph:
             AreaSelector(still, settings.area, onCancel = { choice.complete(null) }, onChosen = { area, record -> choice.complete(Choice(area, record)) })
         }
         val chosen = try {
-            choice.await()
+            choice.await().also {
+                if (it?.record != false || !opensInFront) return@also
+                landing.begin(seen.screen, seen.chosen(it.area))
+                landing.isUp()
+            }
         } finally {
             choosing = null
             windows.remove(window)
@@ -396,9 +418,18 @@ internal class Capturing(private val service: CaptureService, private val graph:
 
         fun isBlack(share: Float = 0.999f) = screen.pixels(video).isBlack(share)
 
-        fun part(area: Area?): IntRect = area?.on(screen.width, screen.height)
-            ?: screen.pixels(others).withoutBars(video.translate(-others.topLeft)).translate(others.topLeft)
+        /** Null when there is nothing to keep. */
+        fun keep(area: Area?): Kept? = if (isBlack()) null else part(area).let { Kept(it, screen.cut(it), isBlack(share = 0.97f)) }
+
+        /** [area] as it was chosen, or all of the screen. */
+        fun chosen(area: Area?): IntRect = area?.on(screen.width, screen.height) ?: IntRect(0, 0, screen.width, screen.height)
+
+        /** The same without the bars around the video. */
+        fun part(area: Area?): IntRect =
+            if (area != null) chosen(area) else screen.pixels(others).withoutBars(video.translate(-others.topLeft)).translate(others.topLeft)
     }
+
+    private class Kept(val part: IntRect, val picture: Bitmap, val isDoubtful: Boolean)
 
     /** All of the screen, or the other side of it when this app has taken one. */
     private fun others(): IntRect {
@@ -439,6 +470,7 @@ internal class Capturing(private val service: CaptureService, private val graph:
 
     private suspend fun present(made: NewPage?, picture: Bitmap, words: String? = null) {
         if (made == null) {
+            landing.end()
             beside.show(Beside.Words("This could not be saved. The storage may be full."))
             playback.resume()
             return
@@ -462,13 +494,17 @@ internal class Capturing(private val service: CaptureService, private val graph:
 
     private suspend fun open(made: NewPage, words: String? = null) {
         aim(made)
+        landing.headFor(made.page)
+        graph.arrivals.sendAhead(Arrival.captured(made.lesson.id, made.page.id, made.clipId, words))
         val intent = MainActivity.openPage(service, made.lesson.id, made.page.id, made.clipId, words)
         service.startActivity(intent)
         // Some makers, Xiaomi for example, silently refuse to open an app from the background.
         if (withTimeoutOrNull(OPEN_MS) { control.place.first { it != AppPlace.Hidden } } == null) {
+            landing.end()
             service.offer(intent)
             beside.show(Beside.Words("Your page is ready. Open it from the notification."))
         }
+        landing.land()
     }
 
     private fun small(picture: Bitmap): Bitmap {

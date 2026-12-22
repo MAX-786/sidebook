@@ -6,6 +6,10 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.WindowInsets
 import androidx.activity.compose.LocalActivity
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.systemBarsIgnoringVisibility
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -15,6 +19,15 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import kotlin.math.abs
+import androidx.compose.foundation.layout.WindowInsets as Insets
+
+/**
+ * What bars and cameras take of the window. Coming from a player that hides the bars, they slide in only after the
+ * app is there. Nothing should move aside for them then.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun steadyInsets(): Insets = Insets.systemBarsIgnoringVisibility.union(Insets.displayCutout)
 
 /**
  * For surfaces that a finger draws on. Android takes a line from the side of the screen for its Back

@@ -237,7 +237,7 @@ class PagePainter(context: Context) {
     fun heightOf(box: TextBox, ruled: Boolean): Float = measure(box, ruled).size.height.toFloat()
 
     private fun DrawScope.drawPicture(frame: Frame, bitmap: ImageBitmap?) {
-        val corner = CornerRadius(4f)
+        val corner = CornerRadius(PageGeometry.PICTURE_CORNER)
         if (bitmap == null) {
             drawRoundRect(EMPTY_COLOR, Offset(frame.x, frame.y), Size(frame.width, frame.height), corner)
             return
