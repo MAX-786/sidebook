@@ -551,11 +551,11 @@ internal class Capturing(private val service: CaptureService, private val graph:
         val lesson = graph.notes.lesson(made.lesson.id) ?: return
         val number = lesson.pages.indexOfFirst { it.id == made.page.id } + 1
         beside.show(
-            Beside.Saved(small(picture).asImageBitmap(), "Page $number", words ?: lesson.title) {
+            Beside.Saved(small(picture).asImageBitmap(), "Page $number", lesson.title, words) {
                 beside.close()
                 alone {
                     if (settings.pauseVideo) playback.pause()
-                    open(made)
+                    open(made, words)
                 }
             },
         )

@@ -47,8 +47,8 @@ import io.github.max786.sidebook.ui.theme.Type
 sealed interface Beside {
     data class Words(val text: String) : Beside
 
-    /** A page was made, and the video goes on. */
-    data class Saved(val picture: ImageBitmap?, val title: String, val detail: String, val onOpen: () -> Unit) : Beside
+    /** A page was made, and the video goes on. [words] say what is wrong with it. */
+    data class Saved(val picture: ImageBitmap?, val title: String, val detail: String, val words: String?, val onOpen: () -> Unit) : Beside
 }
 
 @Composable
@@ -87,22 +87,26 @@ fun BesideTab(content: Beside, isLeaving: Boolean, onRight: Boolean, onDismiss: 
                     .widthIn(max = 280.dp)
                     .padding(horizontal = 16.dp, vertical = 13.dp),
             )
-            is Beside.Saved -> Row(
+            is Beside.Saved -> Column(
                 Modifier.width(284.dp).pressable(shape, label = "Write on this page", onClick = content.onOpen).padding(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
             ) {
-                content.picture?.let { picture ->
-                    Image(
-                        picture, null,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.width(76.dp).height(52.dp).clip(RoundedCornerShape(11.dp)),
-                    )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    content.picture?.let { picture ->
+                        Image(
+                            picture, null,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.width(76.dp).height(52.dp).clip(RoundedCornerShape(11.dp)),
+                        )
+                    }
+                    Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                        Text(content.title, style = Type.label, color = colors.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(content.detail, style = Type.meta, color = colors.inkSoft, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    Icon(Icons.Write, null, tint = colors.ink, modifier = Modifier.padding(end = 8.dp).size(22.dp))
                 }
-                Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                    Text(content.title, style = Type.label, color = colors.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(content.detail, style = Type.meta, color = colors.inkSoft, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                content.words?.let {
+                    Text(it, style = Type.meta, color = colors.inkSoft, modifier = Modifier.padding(start = 8.dp, top = 10.dp, end = 8.dp, bottom = 6.dp))
                 }
-                Icon(Icons.Write, null, tint = colors.ink, modifier = Modifier.padding(end = 8.dp).size(22.dp))
             }
         }
     }
