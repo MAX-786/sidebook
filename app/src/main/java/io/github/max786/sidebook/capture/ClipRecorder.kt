@@ -110,7 +110,8 @@ class ClipRecorder(
         }.getOrDefault(false)
         if (!hasPictures) clock.isCancelled = true
 
-        val isComplete = hasPictures && pictures.awaitEnd(5_000)
+        // What was recorded until then is kept in any case.
+        if (hasPictures && !pictures.awaitEnd()) Log.w("Sidebook", "The end of a clip is missing")
         if (sound != null && !sound.awaitEnd(5_000)) {
             clock.isCancelled = true
             sound.awaitEnd(1_000)
@@ -119,8 +120,7 @@ class ClipRecorder(
         ignoringFailure { screen.call { screen.detach(input) } }
         pictures.release()
 
-        val isGood = file.finish(lastTimeNs / 1000) && isComplete
-        val poster = if (isGood) firstPicture() else null
+        val poster = if (file.finish(lastTimeNs / 1000)) firstPicture() else null
         if (poster == null) {
             target.delete()
             return null

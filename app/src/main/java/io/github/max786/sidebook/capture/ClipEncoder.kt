@@ -101,6 +101,7 @@ internal class PictureEncoder(regionWidth: Int, regionHeight: Int, private val f
     private val output = Thread(::carry, "clip picture")
 
     @Volatile private var isComplete = false
+    @Volatile private var written = 0
     @Volatile private var lastKeyUs = 0L
     private var lastRequestUs = 0L
 
@@ -175,6 +176,7 @@ internal class PictureEncoder(regionWidth: Int, regionHeight: Int, private val f
                 if (info.size > 0 && info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0) {
                     if (info.flags and MediaCodec.BUFFER_FLAG_KEY_FRAME != 0) lastKeyUs = info.presentationTimeUs
                     codec.getOutputBuffer(index)?.let { file.write(Track.Picture, it, info) }
+                    written++
                 }
                 codec.releaseOutputBuffer(index, false)
                 if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) isComplete = true
@@ -186,9 +188,12 @@ internal class PictureEncoder(regionWidth: Int, regionHeight: Int, private val f
 
     fun signalEnd() = codec.signalEndOfInputStream()
 
-    /** True when the last picture is in the file. */
-    fun awaitEnd(timeoutMs: Long): Boolean {
-        output.join(timeoutMs)
+    /** Waits for as long as the encoder gets on with its work. True when the last picture is in the file. */
+    fun awaitEnd(): Boolean {
+        do {
+            val before = written
+            output.join(PATIENCE_MS)
+        } while (output.isAlive && written != before)
         return isComplete
     }
 
@@ -202,6 +207,7 @@ internal class PictureEncoder(regionWidth: Int, regionHeight: Int, private val f
 
     companion object {
         const val FRAMES_PER_SECOND = 30
+        private const val PATIENCE_MS = 4_000L
         private const val MIME = MediaFormat.MIMETYPE_VIDEO_AVC
     }
 }
