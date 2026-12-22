@@ -128,6 +128,8 @@ fun DeletedScreen(onBack: () -> Unit) {
         confirm = "Delete",
         onConfirm = {
             asks = false
+            // An Undo that is still offered would bring back a lesson or a page without its files.
+            notices.current = null
             notes.emptyTrash()
             lessons = emptyList()
         },
