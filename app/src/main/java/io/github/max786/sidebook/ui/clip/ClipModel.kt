@@ -163,10 +163,10 @@ class ClipModel(
 
     fun setWhole(markId: String, whole: Boolean) = editMark(markId) { it.copy(whole = whole) }
 
-    /** Moves a note or changes how long it is shown. Part of a gesture: call [beginGesture] first. */
-    fun dragMark(markId: String, startMs: Long, endMs: Long) {
+    /** Shows a note at the times that [mark] has now. Part of a gesture: call [beginGesture] first. */
+    fun dragMark(mark: Mark) {
         val content = content() ?: return
-        apply(content.copy(marks = content.marks.map { if (it.id == markId) it.copy(startMs = startMs, endMs = endMs) else it }))
+        apply(content.copy(marks = content.marks.map { if (it.id == mark.id) it.copy(startMs = mark.startMs, endMs = mark.endMs) else it }))
     }
 
     fun deleteMark(markId: String) {
@@ -340,7 +340,6 @@ class ClipModel(
     companion object {
         const val NOTE_MS = 3_000L
         const val LAST_NOTE_MS = 1_500L
-        const val SHORTEST_NOTE_MS = 500L
         private const val TEXT_SIZE = 42f
         private const val MAX_HISTORY = 100
     }

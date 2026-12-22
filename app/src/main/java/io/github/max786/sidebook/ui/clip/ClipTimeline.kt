@@ -6,7 +6,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitHorizontalTouchSlopOrCancellation
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.horizontalDrag
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Box
@@ -29,6 +28,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -47,13 +47,16 @@ import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
@@ -75,6 +78,12 @@ import kotlin.math.roundToInt
 private val PillHeight = 30.dp
 private val LaneGap = 6.dp
 
+/** Room for a finger that takes hold of an end of the loop. */
+private val HandleWidth = 44.dp
+
+/** How far a screen reader moves something at once. */
+private const val STEP_MS = 500L
+
 /** The clip as a strip of pictures, with its notes under the seconds they belong to. */
 @Composable
 internal fun ClipTimeline(
@@ -88,8 +97,9 @@ internal fun ClipTimeline(
     modifier: Modifier = Modifier,
 ) {
     val density = LocalDensity.current
-    // The handles at its ends are close to the sides of the screen, where the Back gesture begins.
-    BoxWithConstraints(modifier.fillMaxWidth().systemGestureExclusion()) {
+    val reach = with(density) { (HandleWidth / 2).toPx() }
+    // The handles at its ends reach to the sides of the screen, where the Back gesture begins.
+    BoxWithConstraints(modifier.fillMaxWidth().systemGestureExclusion { Rect(-reach, 0f, it.size.width + reach, it.size.height.toFloat()) }) {
         val width = constraints.maxWidth.toFloat()
         val cells = (maxWidth / (stripHeight * clip.videoWidth / clip.videoHeight)).roundToInt().coerceIn(4, 16)
         val perMs = width / clip.durationMs.coerceAtLeast(1)
@@ -98,6 +108,7 @@ internal fun ClipTimeline(
         // The picture above must not move under the pen. So there is always one row, and the
         // number of rows only changes while the clip plays or the timeline is used.
         val wanted = (lanes.values.maxOrNull() ?: 0) + 1
+        val latest by rememberUpdatedState(wanted)
         var laneCount by remember { mutableIntStateOf(wanted) }
         LaunchedEffect(wanted, player.isPlaying) { if (player.isPlaying) laneCount = wanted }
         Column {
@@ -119,11 +130,15 @@ internal fun ClipTimeline(
                         .semantics {
                             contentDescription = "Position in the clip"
                             progressBarRangeInfo = ProgressBarRangeInfo(player.positionMs.toFloat(), 0f..clip.durationMs.toFloat())
-                            setProgress { player.seekTo(it.toLong()); true }
+                            setProgress {
+                                model.select(null)
+                                player.seekTo(it.toLong())
+                                true
+                            }
                         }
                         .scrubs(player, perMs) {
                             model.select(null)
-                            laneCount = wanted
+                            laneCount = latest
                         },
                 )
                 player.loop?.let { LoopHandles(it, clip, player, model, perMs) }
@@ -168,51 +183,103 @@ private fun Playhead(player: ClipPlayer, perMs: Float, stripHeight: Dp) {
     }
 }
 
-/** The two ends of the part that repeats. */
+/** For a handle that stands at [atMs] and can be moved along the timeline, with a finger or step by step with a screen reader. */
+@Composable
+private fun Modifier.movesInTime(
+    label: String,
+    atMs: Long,
+    durationMs: Long,
+    perMs: Float,
+    onHold: () -> Unit,
+    onMove: (toMs: Long) -> Unit,
+    /** Not lifted when the handle was taken from the finger, for example because the pen has begun to write. */
+    onLetGo: (lifted: Boolean) -> Unit,
+): Modifier {
+    val at by rememberUpdatedState(atMs)
+    val hold by rememberUpdatedState(onHold)
+    val move by rememberUpdatedState(onMove)
+    val letGo by rememberUpdatedState(onLetGo)
+    return semantics {
+        contentDescription = label
+        stateDescription = formatTenths(atMs)
+        val steps = (durationMs / STEP_MS - 1).toInt().coerceAtLeast(0)
+        progressBarRangeInfo = ProgressBarRangeInfo(atMs.toFloat(), 0f..durationMs.toFloat(), steps)
+        setProgress {
+            onHold()
+            onMove(it.toLong())
+            onLetGo(true)
+            true
+        }
+    }.pointerInput(perMs) {
+        awaitEachGesture {
+            val down = awaitFirstDown()
+            var travelled = 0f
+            val drag = awaitHorizontalTouchSlopOrCancellation(down.id) { change, over ->
+                change.consume()
+                travelled = over
+            } ?: return@awaitEachGesture
+            val from = at
+            var lifted = false
+            hold()
+            try {
+                move(from + (travelled / perMs).toLong())
+                lifted = horizontalDrag(drag.id) { change ->
+                    travelled += change.position.x - change.previousPosition.x
+                    change.consume()
+                    move(from + (travelled / perMs).toLong())
+                }
+            } finally {
+                // Also when the handle goes away under the finger.
+                letGo(lifted)
+            }
+        }
+    }
+}
+
+/** The two ends of the part that repeats. While one is moved, the picture shows what is there. */
 @Composable
 private fun LoopHandles(part: Loop, clip: Clip, player: ClipPlayer, model: ClipModel, perMs: Float) {
-    val current by rememberUpdatedState(part)
-    fun set(loop: Loop) {
-        player.repeat(loop)
+    var goesOn by remember { mutableStateOf(false) }
+    fun hold() {
+        model.finishText()
+        goesOn = player.wantsToPlay
+        player.scrub(true)
+    }
+
+    fun letGo(lifted: Boolean) {
+        player.scrub(false)
+        val loop = player.loop ?: return
+        model.update { it.copy(loop = loop) }
+        // The picture must not move under the pen.
+        if (!lifted) return
         player.seekTo(loop.startMs)
+        if (goesOn) player.play()
     }
 
     @Composable
-    fun Handle(atMs: Long, label: String, onDrag: (Long) -> Unit) {
-        var travelled = 0f
+    fun Handle(label: String, atMs: Long, onMove: (Long) -> Unit) {
         Box(
             Modifier
-                .offset { IntOffset((atMs * perMs - 22.dp.toPx()).roundToInt(), 0) }
-                .width(44.dp)
+                .offset { IntOffset((atMs * perMs - (HandleWidth / 2).toPx()).roundToInt(), 0) }
+                .width(HandleWidth)
                 .fillMaxHeight()
-                .semantics { contentDescription = "$label, ${formatTenths(atMs)}" }
-                .pointerInput(perMs) {
-                    var from = 0L
-                    detectHorizontalDragGestures(
-                        onDragStart = {
-                            travelled = 0f
-                            from = if (label == START) current.startMs else current.endMs
-                        },
-                        onDragEnd = { model.update { it.copy(loop = current) } },
-                        onDragCancel = { model.update { it.copy(loop = current) } },
-                    ) { change, by ->
-                        change.consume()
-                        travelled += by
-                        onDrag(from + (travelled / perMs).toLong())
-                    }
-                },
+                .movesInTime(label, atMs, clip.durationMs, perMs, onHold = ::hold, onMove = onMove, onLetGo = ::letGo),
             contentAlignment = Alignment.Center,
         ) {
             Box(Modifier.width(6.dp).fillMaxHeight().background(Color.White, CircleShape).border(1.dp, Color(0xFF17191C), CircleShape))
         }
     }
-    Handle(part.startMs, START) { at -> set(current.copy(startMs = at.coerceIn(0, current.endMs - SHORTEST_LOOP_MS))) }
-    Handle(part.endMs, END) { at -> set(current.copy(endMs = at.coerceIn(current.startMs + SHORTEST_LOOP_MS, clip.durationMs))) }
+    Handle("Start of the loop", part.startMs) { ms ->
+        val loop = player.loop?.startingAt(ms) ?: return@Handle
+        player.repeat(loop)
+        player.seekTo(loop.startMs)
+    }
+    Handle("End of the loop", part.endMs) { ms ->
+        val loop = player.loop?.endingAt(ms, clip.durationMs) ?: return@Handle
+        player.repeat(loop)
+        player.seekTo(loop.endMs)
+    }
 }
-
-private const val START = "Start of the loop"
-private const val END = "End of the loop"
-private const val SHORTEST_LOOP_MS = 400L
 
 /** One note under the strip. A tap goes to it, dragging moves it in time, its end sets how long it stays. */
 @Composable
@@ -231,9 +298,29 @@ private fun MarkPill(model: ClipModel, clip: Clip, player: ClipPlayer, mark: Mar
         model.select(current.id)
         if (!current.isShownAt(player.positionMs)) player.seekTo(current.startMs)
     }
+
+    fun hold() {
+        player.pause()
+        model.select(current.id)
+        model.beginGesture()
+    }
+
+    fun move(from: Mark, byMs: Long) {
+        val moved = from.startingAt(from.startMs + byMs, clip.durationMs)
+        model.dragMark(moved)
+        player.seekTo(moved.startMs)
+    }
+
+    fun moveOnce(byMs: Long): Boolean {
+        hold()
+        move(current, byMs)
+        model.endGesture()
+        return true
+    }
     Box(
         Modifier
-            .zIndex(if (isSelected) 1f else 0f)
+            // A note for the whole clip fills its row, so it lies below the others.
+            .zIndex((if (mark.whole) -2f else 0f) + if (isSelected) 1f else 0f)
             .offset { IntOffset(left.roundToInt(), ((PillHeight + LaneGap) * lane).roundToPx()) }
             .width(with(density) { width.toDp() })
             .height(PillHeight)
@@ -249,9 +336,15 @@ private fun MarkPill(model: ClipModel, clip: Clip, player: ClipPlayer, mark: Mar
                 .clip(shape)
                 .background(if (isSelected) colors.ink else colors.selected)
                 .semantics {
-                    contentDescription = "$label, at ${formatTenths(mark.startMs)}"
+                    contentDescription = if (mark.whole) "$label, for the whole clip" else "$label, at ${formatTenths(mark.startMs)}"
                     selected = isSelected
                     onClick { open(); true }
+                    if (!mark.whole) {
+                        customActions = listOf(
+                            CustomAccessibilityAction("Earlier") { moveOnce(-STEP_MS) },
+                            CustomAccessibilityAction("Later") { moveOnce(STEP_MS) },
+                        )
+                    }
                 }
                 .pointerInput(mark.id, perMs) {
                     awaitEachGesture {
@@ -268,22 +361,17 @@ private fun MarkPill(model: ClipModel, clip: Clip, player: ClipPlayer, mark: Mar
                             if (from.whole && waitForUpOrCancellation() != null || last != null && !last.pressed && !last.isConsumed) open()
                             return@awaitEachGesture
                         }
-                        player.pause()
-                        model.select(from.id)
-                        model.beginGesture()
-                        val length = from.endMs - from.startMs
-                        fun move() {
-                            val start = (from.startMs + (travelled / perMs).toLong()).coerceIn(0, (clip.durationMs - length).coerceAtLeast(0))
-                            model.dragMark(from.id, start, start + length)
-                            player.seekTo(start)
+                        hold()
+                        try {
+                            move(from, (travelled / perMs).toLong())
+                            horizontalDrag(drag.id) { change ->
+                                travelled += change.position.x - change.previousPosition.x
+                                change.consume()
+                                move(from, (travelled / perMs).toLong())
+                            }
+                        } finally {
+                            model.endGesture()
                         }
-                        move()
-                        horizontalDrag(drag.id) { change ->
-                            travelled += change.position.x - change.previousPosition.x
-                            change.consume()
-                            move()
-                        }
-                        model.endGesture()
                     }
                 }
                 .padding(horizontal = 9.dp),
@@ -303,23 +391,12 @@ private fun MarkPill(model: ClipModel, clip: Clip, player: ClipPlayer, mark: Mar
                     .offset(x = 20.dp)
                     .width(40.dp)
                     .fillMaxHeight()
-                    .semantics { contentDescription = "End of the note, ${formatTenths(mark.endMs)}" }
-                    .pointerInput(mark.id, perMs) {
-                        var end = 0f
-                        detectHorizontalDragGestures(
-                            onDragStart = {
-                                model.beginGesture()
-                                end = current.endMs.toFloat()
-                            },
-                            onDragEnd = { model.endGesture() },
-                            onDragCancel = { model.endGesture() },
-                        ) { change, by ->
-                            change.consume()
-                            end += by / perMs
-                            val at = end.toLong().coerceIn(current.startMs + ClipModel.SHORTEST_NOTE_MS, clip.durationMs)
-                            model.dragMark(current.id, current.startMs, at)
-                        }
-                    },
+                    .movesInTime(
+                        "End of the note", mark.endMs, clip.durationMs, perMs,
+                        onHold = model::beginGesture,
+                        onMove = { ms -> model.dragMark(current.endingAt(ms, clip.durationMs)) },
+                        onLetGo = { model.endGesture() },
+                    ),
                 contentAlignment = Alignment.Center,
             ) {
                 Box(Modifier.width(6.dp).height(20.dp).background(colors.sheet, CircleShape).border(1.5.dp, colors.ink, CircleShape))
