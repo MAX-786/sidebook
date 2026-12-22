@@ -37,7 +37,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
@@ -46,9 +45,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import io.github.max786.sidebook.capture.CaptureTarget
 import io.github.max786.sidebook.data.Hit
@@ -69,6 +66,7 @@ import io.github.max786.sidebook.ui.kit.SbButton
 import io.github.max786.sidebook.ui.kit.SbChip
 import io.github.max786.sidebook.ui.kit.SbIconButton
 import io.github.max786.sidebook.ui.kit.SbTextField
+import io.github.max786.sidebook.ui.kit.TwoButtons
 import io.github.max786.sidebook.ui.kit.countOf
 import io.github.max786.sidebook.ui.theme.Theme
 import io.github.max786.sidebook.ui.theme.Type
@@ -373,24 +371,6 @@ private fun Header(
             if (roomy) Row(Modifier.padding(start = 8.dp), horizontalArrangement = Arrangement.spacedBy(9.dp)) { Buttons() }
         }
         if (!roomy) TwoButtons(Modifier.padding(top = 16.dp)) { Buttons() }
-    }
-}
-
-/** Two buttons beside each other, as equal as their texts allow, or below each other where there is no room for both. */
-@Composable
-private fun TwoButtons(modifier: Modifier = Modifier, content: @Composable () -> Unit) = Layout(content, modifier) { (first, second), constraints ->
-    val gap = 9.dp.roundToPx()
-    val width = constraints.maxWidth
-    val least = first.maxIntrinsicWidth(Constraints.Infinity)
-    val most = width - gap - second.maxIntrinsicWidth(Constraints.Infinity)
-    val isBeside = least <= most
-    val part = if (isBeside) ((width - gap) / 2).coerceIn(least, most) else width
-    val one = first.measure(Constraints.fixedWidth(part))
-    val other = second.measure(Constraints.fixedWidth(if (isBeside) width - gap - part else width))
-    val at = if (isBeside) IntOffset(part + gap, 0) else IntOffset(0, one.height + gap)
-    layout(width, at.y + other.height) {
-        one.place(0, 0)
-        other.place(at)
     }
 }
 

@@ -61,6 +61,7 @@ import io.github.max786.sidebook.ui.kit.Icons
 import io.github.max786.sidebook.ui.kit.SbButton
 import io.github.max786.sidebook.ui.kit.SbChip
 import io.github.max786.sidebook.ui.kit.SbTextField
+import io.github.max786.sidebook.ui.kit.TwoButtons
 import io.github.max786.sidebook.ui.kit.countOf
 import io.github.max786.sidebook.ui.kit.pressable
 import io.github.max786.sidebook.ui.library.SectionPicker
@@ -162,9 +163,9 @@ private fun Known(library: Library, lesson: Lesson, onContinue: () -> Unit, onNe
         "${library.placeOf(lesson)}, ${countOf(lesson.pages.size, "page", none = "no")}",
         style = Type.meta, color = Theme.colors.inkSoft, modifier = Modifier.padding(top = 3.dp),
     )
-    Row(Modifier.padding(top = 26.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        SbButton("New lesson", onNew, Modifier.weight(1f), kind = ButtonKind.Quiet)
-        SbButton("Continue", onContinue, Modifier.weight(1.4f), kind = ButtonKind.Capture, icon = Icons.Capture)
+    TwoButtons(Modifier.padding(top = 26.dp)) {
+        SbButton("New lesson", onNew, kind = ButtonKind.Quiet)
+        SbButton("Continue", onContinue, kind = ButtonKind.Capture, icon = Icons.Capture)
     }
 }
 
@@ -225,11 +226,14 @@ private fun NewLesson(library: Library, video: SharedVideo, onStart: (() -> Capt
     } else if (notebook.sections.isNotEmpty()) {
         SectionPicker(notebook.sections, sectionId, { sectionId = it }, Modifier.padding(top = 18.dp))
     }
-    Row(Modifier.padding(top = 26.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        if (video.url != null) {
-            SbButton("Save for later", { onSave { make().second.name } }, Modifier.weight(1f), kind = ButtonKind.Quiet, enabled = canStart)
+    val start = { onStart { CaptureTarget.Into(make().first.id) } }
+    if (video.url == null) {
+        SbButton("Start capturing", start, Modifier.padding(top = 26.dp).fillMaxWidth(), kind = ButtonKind.Capture, icon = Icons.Capture, enabled = canStart)
+    } else {
+        TwoButtons(Modifier.padding(top = 26.dp)) {
+            SbButton("Save for later", { onSave { make().second.name } }, kind = ButtonKind.Quiet, enabled = canStart)
+            SbButton("Start capturing", start, kind = ButtonKind.Capture, icon = Icons.Capture, enabled = canStart)
         }
-        SbButton("Start capturing", { onStart { CaptureTarget.Into(make().first.id) } }, Modifier.weight(1.4f), kind = ButtonKind.Capture, icon = Icons.Capture, enabled = canStart)
     }
 }
 

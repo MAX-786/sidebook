@@ -20,11 +20,14 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import io.github.max786.sidebook.ui.theme.Theme
 import io.github.max786.sidebook.ui.theme.Type
@@ -76,6 +79,24 @@ fun SbButton(
     ) {
         if (icon != null) Icon(icon, contentDescription = null, tint = content, modifier = Modifier.size(20.dp))
         Text(text, style = Type.label, color = content, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/** Two buttons beside each other, as equal as their texts allow, or below each other where there is no room for both. */
+@Composable
+fun TwoButtons(modifier: Modifier = Modifier, content: @Composable () -> Unit) = Layout(content, modifier) { (first, second), constraints ->
+    val gap = 9.dp.roundToPx()
+    val width = constraints.maxWidth
+    val least = first.maxIntrinsicWidth(Constraints.Infinity)
+    val most = width - gap - second.maxIntrinsicWidth(Constraints.Infinity)
+    val isBeside = least <= most
+    val part = if (isBeside) ((width - gap) / 2).coerceIn(least, most) else width
+    val one = first.measure(Constraints.fixedWidth(part))
+    val other = second.measure(Constraints.fixedWidth(if (isBeside) width - gap - part else width))
+    val at = if (isBeside) IntOffset(part + gap, 0) else IntOffset(0, one.height + gap)
+    layout(width, at.y + other.height) {
+        one.place(0, 0)
+        other.place(at)
     }
 }
 
