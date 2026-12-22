@@ -151,7 +151,9 @@ internal fun OpenNotebook(
             if (lessons.isEmpty()) add(Entry.HowTo)
         }
     }
-    BoxWithConstraints(Modifier.fillMaxSize().onGloballyPositioned { drag.area = it.boundsInRoot() }) {
+    // An empty notebook has nothing that a lesson could be put beside, so it can be let go anywhere on its pages.
+    val anywhere = if (lessons.isEmpty() && notebook.sections.isEmpty()) Modifier.dropPlace(drag, Drop.Into(notebook.id, null)) else Modifier
+    BoxWithConstraints(anywhere.fillMaxSize().onGloballyPositioned { drag.area = it.boundsInRoot() }) {
         val roomy = maxWidth >= 640.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
         val columns = when {
             maxWidth >= 860.dp -> 3
@@ -443,7 +445,7 @@ internal fun ChoiceBar(
             style = Type.label,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f, fill = false).padding(start = 4.dp, end = 18.dp).widthIn(min = 106.dp),
+            modifier = Modifier.weight(1f, fill = false).padding(start = 4.dp, end = 8.dp).widthIn(min = 116.dp),
         )
         if (choice.into != null) {
             SbButton(if (count == 0) "Bring here" else "Bring $count here", { onBring(choice.into) }, enabled = count > 0)

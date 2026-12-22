@@ -110,7 +110,8 @@ fun SidebookRoot(host: AppHost) {
         DisposableEffect(notices) {
             val window = Any()
             notices.window = window
-            onDispose { if (notices.window === window && notices.current?.action != null) notices.current = null }
+            // "OK" does nothing. It belongs to words that must be read, for example that a backup failed.
+            onDispose { if (notices.window === window && notices.current?.action !in listOf(null, "OK")) notices.current = null }
         }
         CompositionLocalProvider(LocalNotices provides notices) {
             // Here, and not in the screens, because messages have buttons, too.
@@ -305,16 +306,19 @@ private fun Screens(host: AppHost) {
     }
 
     document?.let { uri ->
-        ImportDialog(
-            uri,
-            onDismiss = { document = null },
-            onAdded = { notebookId ->
-                document = null
-                added++
-                if (notebookId != null) graph.settings.update { it.copy(lastNotebookId = notebookId) }
-                while (stack.size > 1) stack.removeAt(stack.lastIndex)
-            },
-        )
+        // The same file can be opened once more, for example after some storage was freed. Then it is read again.
+        key(arrived) {
+            ImportDialog(
+                uri,
+                onDismiss = { document = null },
+                onAdded = { notebookId ->
+                    document = null
+                    added++
+                    if (notebookId != null) graph.settings.update { it.copy(lastNotebookId = notebookId) }
+                    while (stack.size > 1) stack.removeAt(stack.lastIndex)
+                },
+            )
+        }
     }
     sharing?.let { shared ->
         val library by graph.notes.library.collectAsStateWithLifecycle()

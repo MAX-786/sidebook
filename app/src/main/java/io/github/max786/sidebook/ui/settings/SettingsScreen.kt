@@ -380,8 +380,13 @@ private fun AccessSection() {
 
 @Composable
 private fun ActionRow(title: String, detail: String, action: String, isDone: Boolean, onClick: () -> Unit) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+    // With large letters the button goes below, or the words would stand in a narrow column.
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(16.dp, Alignment.End),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+        itemVerticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f).widthIn(min = 160.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(title, style = Type.label)
             Text(detail, style = Type.bodySoft, color = Theme.colors.inkSoft)
         }

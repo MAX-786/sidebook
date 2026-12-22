@@ -321,9 +321,12 @@ class NotesRepository(
         val here = lesson(gone.lesson.id)
         if (here?.includes(gone.lesson) == true) return here
         val folder = File(trash, gone.folder)
-        if (here == null || gone.lesson.includes(here)) return gone.lesson.also { takeIn(it, folder, gone.notebook) }
+        // As it was at last. This lesson can have been deleted long before its notebook.
+        val notebook = withContext(Dispatchers.IO) { readTrash() }.values.filterNotNull()
+            .filter { it.notebook?.id == gone.lesson.notebookId }.maxByOrNull { it.deletedAt }?.notebook ?: gone.notebook
+        if (here == null || gone.lesson.includes(here)) return gone.lesson.also { takeIn(it, folder, notebook) }
         val second = SecondVersion.of(gone.lesson, newId(), "${gone.lesson.title} (put back)")
-        takeIn(second.lesson, folder, gone.notebook) { second.copyInk(folder) }
+        takeIn(second.lesson, folder, notebook) { second.copyInk(folder) }
         return second.lesson
     }
 

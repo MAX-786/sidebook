@@ -218,6 +218,18 @@ class NotesRepositoryTest {
     }
 
     @Test
+    fun `a notebook comes back as it was at last, whichever lesson is put back first`() = runBlocking {
+        val piano = notes.addNotebook("Piano", Cover.Navy)
+        val early = device.lesson(piano.id, "Early")
+        notes.deleteLessons(listOf(early.id))
+        val unit = notes.addSection(piano.id, "Unit 1")
+        device.lesson(piano.id, "Late", unit.id)
+        notes.deleteNotebook(piano.id)
+        for (title in listOf("Early", "Late")) notes.restore(notes.deletedLessons().first { it.lesson.title == title })
+        assertEquals(listOf(null to listOf("Early"), "Unit 1" to listOf("Late")), titles(piano.id))
+    }
+
+    @Test
     fun `deleted pages can be put back, and their files stay as long as that`() = runBlocking {
         val piano = notes.addNotebook("Piano", Cover.Navy)
         val lesson = device.lesson(piano.id, "A")

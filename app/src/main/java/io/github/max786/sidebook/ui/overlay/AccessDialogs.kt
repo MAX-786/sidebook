@@ -70,7 +70,7 @@ fun AccessDialog(switch: AccessSwitch, cameBackWithout: Boolean, onOpenSettings:
                 Canvas(Modifier.padding(bottom = 18.dp).width(230.dp).height(144.dp)) { drawVideo(tab = true, touched = false) }
                 text(
                     "Sidebook puts a small tab at the edge of the screen. One tap on it captures the moment.\n\n" +
-                        "In the settings, find Sidebook in the list and turn on the switch. You only do this once.",
+                        "In the settings, turn on the switch. If there is a list of apps, find Sidebook in it first. You only do this once.",
                 )
             }
             else -> text(

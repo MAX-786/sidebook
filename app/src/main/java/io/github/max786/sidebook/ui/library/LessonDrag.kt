@@ -155,7 +155,8 @@ internal class LessonDrag {
 
     /** The end of a row is empty when its last lesson is not in the last column. */
     private fun nearestCard(): Pair<String, Rect>? = cards.values
-        .filter { !it.second.isEmpty && finger.y in it.second.top..it.second.bottom }
+        // The room between two rows belongs to both of them. The line is drawn in its middle.
+        .filter { (_, bounds) -> !bounds.isEmpty && finger.y in bounds.top - bounds.width / 20..bounds.bottom + bounds.width / 20 }
         .minByOrNull { (_, bounds) -> if (finger.x in bounds.left..bounds.right) 0f else minOf(abs(finger.x - bounds.left), abs(finger.x - bounds.right)) }
 
     fun putCard(key: Any, lessonId: String, bounds: Rect) {

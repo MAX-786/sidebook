@@ -16,6 +16,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.selection.LocalTextSelectionColors
+import androidx.compose.foundation.text.selection.TextSelectionColors
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -111,7 +113,11 @@ fun PlacedTextField(
     val move by rememberUpdatedState(onMove)
     val moved by rememberUpdatedState(onMoved)
     Box(modifier.offset { IntOffset(corner.x.roundToInt(), corner.y.roundToInt()) }) {
-        CompositionLocalProvider(LocalDensity provides Density(placement.scale, 1f)) {
+        CompositionLocalProvider(
+            LocalDensity provides Density(placement.scale, 1f),
+            // Paper is light in the dark theme, too, and a video can be dark in the light one. The letters are seen on both.
+            LocalTextSelectionColors provides TextSelectionColors(handleColor = style.color, backgroundColor = style.color.copy(alpha = 0.25f)),
+        ) {
             BasicTextField(
                 state = field,
                 textStyle = style,

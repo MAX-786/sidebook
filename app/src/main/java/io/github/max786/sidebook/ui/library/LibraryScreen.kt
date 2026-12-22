@@ -313,7 +313,8 @@ fun LibraryScreen(
         if (chosen != null) {
             KeepNoticesAbove(78.dp)
             ChoiceBar(
-                chosen,
+                // The section can have got another name since.
+                chosen.copy(into = notebook.section(chosen.into?.id)),
                 onClose = { choice = null },
                 onMove = { dialog = LibraryDialog.MoveLessons(library.inBookOrder(chosen.lessonIds)) },
                 onBring = { section -> move(library.inBookOrder(chosen.lessonIds), notebook.id, section.id) },

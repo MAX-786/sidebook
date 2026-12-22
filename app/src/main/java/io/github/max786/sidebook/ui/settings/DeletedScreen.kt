@@ -6,6 +6,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -90,7 +91,6 @@ fun DeletedScreen(onBack: () -> Unit) {
         Row(Modifier.fillMaxWidth().height(64.dp).padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             SbIconButton(Icons.Back, "Back", onBack)
             Text("Recently deleted", style = Type.title, modifier = Modifier.weight(1f).padding(start = 6.dp).semantics { heading() })
-            if (!deleted.isNullOrEmpty()) SbButton("Delete all now", { asks = true }, kind = ButtonKind.Quiet)
         }
         if (deleted == null) return@Column
         LazyColumn(
@@ -98,13 +98,16 @@ fun DeletedScreen(onBack: () -> Unit) {
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             item {
-                Text(
-                    if (deleted.isEmpty()) "Nothing was deleted in the last ${NotesRepository.KEEP_DELETED_DAYS} days."
-                    else "Lessons and pages stay here for ${NotesRepository.KEEP_DELETED_DAYS} days. After that they are gone for good.",
-                    style = Type.body,
-                    color = Theme.colors.inkSoft,
-                    modifier = Modifier.widthIn(max = 620.dp).fillMaxWidth().padding(top = 10.dp, bottom = 14.dp),
-                )
+                Column(Modifier.widthIn(max = 620.dp).fillMaxWidth().padding(top = 10.dp, bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(
+                        if (deleted.isEmpty()) "Nothing was deleted in the last ${NotesRepository.KEEP_DELETED_DAYS} days."
+                        else "Lessons and pages stay here for ${NotesRepository.KEEP_DELETED_DAYS} days. After that they are gone for good.",
+                        style = Type.body,
+                        color = Theme.colors.inkSoft,
+                    )
+                    // Not beside the title: with large letters there is no room for both.
+                    if (deleted.isNotEmpty()) SbButton("Delete all now", { asks = true }, kind = ButtonKind.Quiet)
+                }
             }
             items(deleted, key = { it.key }) { item ->
                 DeletedRow(item, Modifier.animateItem()) {
@@ -176,18 +179,20 @@ private fun gather(notes: NotesRepository, library: Library, lessons: List<Delet
 @Composable
 private fun DeletedRow(item: Deleted, modifier: Modifier, onRestore: () -> Unit) {
     val colors = Theme.colors
-    Row(
+    // On a phone the button goes below, or the name would be cut off before it says which lesson it is.
+    FlowRow(
         modifier.widthIn(max = 620.dp).fillMaxWidth().padding(vertical = 9.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(16.dp),
+        horizontalArrangement = Arrangement.spacedBy(16.dp, Alignment.End),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+        itemVerticalAlignment = Alignment.CenterVertically,
     ) {
         val shape = RoundedCornerShape(6.dp)
         Box(Modifier.size(width = 92.dp, height = 65.dp).clip(shape).background(colors.paper)) {
             if (item.page != null) PagePreview(item.folder, item.page, Modifier.fillMaxWidth().aspectRatio(item.page.width / item.page.height))
             Box(Modifier.matchParentSize().border(1.dp, colors.line, shape))
         }
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(item.title, style = Type.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Column(Modifier.weight(1f).widthIn(min = 140.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(item.title, style = Type.name, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text(item.detail, style = Type.meta, color = colors.inkSoft, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
         SbButton("Put back", onRestore, kind = ButtonKind.Quiet)

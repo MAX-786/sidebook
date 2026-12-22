@@ -172,6 +172,11 @@ class ClipPlayer(context: Context, file: File, private val durationMs: Long, has
         player.isScrubbingModeEnabled = active
     }
 
+    /** Shows the picture once more where the clip stands still. To the very same place, the player would not go. */
+    fun drawAgain() {
+        if (!player.playWhenReady) player.seekTo(if (positionMs > 0) positionMs - 1 else 1)
+    }
+
     /** One frame forward or back. */
     fun step(frames: Int) {
         standStill()

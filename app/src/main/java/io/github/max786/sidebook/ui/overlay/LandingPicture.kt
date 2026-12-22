@@ -93,7 +93,8 @@ fun LandingPicture(
         clipPath(outline) {
             withTransform({
                 translate(flight.offset.x, flight.offset.y)
-                scale(flight.scale * size.width / still.width, flight.scale * size.height / still.height, Offset.Zero)
+                // Not made to fit the window: on Android 10 it ends at the bar with the buttons.
+                scale(flight.scale, flight.scale, Offset.Zero)
             }) {
                 drawImage(still, alpha = alpha.value, filterQuality = FilterQuality.Medium)
             }

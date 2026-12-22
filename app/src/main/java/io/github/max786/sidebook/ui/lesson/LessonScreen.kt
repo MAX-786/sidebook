@@ -306,6 +306,9 @@ fun LessonScreen(
         }
         LaunchedEffect(model.editing == null, overview, renaming) { if (model.editing == null) focus.requestFocus() }
 
+        // On a small phone the name of the lesson needs the room. Once the notes are hidden, the button says so.
+        val hidesInMenu = width < HideInBar && !model.notesHidden
+        val onHideNotes = { model.notesHidden = !model.notesHidden }
         val menuActions = PageMenuActions(
             onPaper = { paper -> model.currentPageId?.let { model.setPaper(it, paper) } },
             onAddPicture = { pickPicture.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
@@ -318,6 +321,7 @@ fun LessonScreen(
             },
             onOverview = { overview = true },
             onOpenVideo = if (current != null && lesson?.source?.isKnown == true) ({ openMoment(current) }) else null,
+            onHideNotes = if (hidesInMenu) onHideNotes else null,
             onCapture = if (practising || width >= CaptureInBar) null else lesson?.let { { onCapture(it.id) } },
             onShare = lesson?.let { { onShare(it.id) } },
             onFingerDraws = { on -> graph.settings.update { it.copy(fingerDraws = on) } },
@@ -373,7 +377,8 @@ fun LessonScreen(
                             .align(Alignment.TopStart)
                             .offset { IntOffset((left - pillWidth - 16.dp.toPx()).coerceAtLeast(8.dp.toPx()).roundToInt(), area.top.roundToInt()) }
                             .height(with(density) { area.height.toDp() })
-                            .wrapContentSize(Alignment.Center)
+                            // In a low window it is taller than the page. Its last button would be squeezed to nothing.
+                            .wrapContentSize(Alignment.Center, unbounded = true)
                     } else {
                         Modifier
                             .align(Alignment.BottomCenter)
@@ -458,7 +463,7 @@ fun LessonScreen(
                                 onTitle = if (practising) null else ({ renaming = true }),
                                 onOpenMoment = { current?.let(openMoment) },
                                 onFlag = { current?.let { model.toggleFlag(it.id) } },
-                                onHideNotes = { model.notesHidden = !model.notesHidden },
+                                onHideNotes = if (hidesInMenu) null else onHideNotes,
                                 onCapture = if (practising || width < CaptureInBar) null else lesson?.let { { onCapture(it.id) } },
                                 onWrite = model::startWriting,
                             ) { close -> PageMenu(current?.page, settings.drawWithFinger, writing = false, menuActions, close) }
@@ -495,6 +500,7 @@ fun LessonScreen(
 
 private const val FINGER_HINT = "finger"
 private const val VIDEO_HINT = "find video"
+private val HideInBar = 400.dp
 private val CaptureInBar = 600.dp
 
 @Composable

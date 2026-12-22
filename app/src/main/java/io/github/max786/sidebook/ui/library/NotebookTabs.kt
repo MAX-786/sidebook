@@ -19,15 +19,20 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -50,6 +55,7 @@ import io.github.max786.sidebook.ui.theme.LocalReducedMotion
 import io.github.max786.sidebook.ui.theme.Theme
 import io.github.max786.sidebook.ui.theme.Type
 import io.github.max786.sidebook.ui.theme.color
+import kotlinx.coroutines.flow.first
 
 @Composable
 fun Brand(modifier: Modifier = Modifier) {
@@ -88,6 +94,7 @@ internal fun NotebookColumn(
         Brand(Modifier.padding(start = 30.dp, top = 28.dp, bottom = 22.dp))
         LazyColumn(
             Modifier.weight(1f),
+            rememberTabs(library, openId, drag),
             contentPadding = PaddingValues(start = 28.dp, bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -102,7 +109,10 @@ internal fun NotebookColumn(
                         onClick = { onOpen(notebook) },
                         modifier = Modifier.dropPlace(drag, Drop.Into(notebook.id, null)),
                     )
-                    if (isOpen && notebook.sections.isNotEmpty()) {
+                    // While lessons are moved nothing closes, or the tabs would slip away under the finger when another one opens.
+                    val wasOpen = remember(drag.isUnderway) { booleanArrayOf(false) }
+                    if (isOpen) wasOpen[0] = true
+                    if ((isOpen || drag.isUnderway && wasOpen[0]) && notebook.sections.isNotEmpty()) {
                         val groups = remember(library, notebook.id) { library.groupsIn(notebook.id) }
                         Column(Modifier.padding(top = 5.dp, end = 12.dp, bottom = 3.dp)) {
                             for (group in groups) {
@@ -176,6 +186,35 @@ private fun NotebookTab(
     }
 }
 
+/** Where the tabs are scrolled to. The open one is kept in sight, whatever opened or moved it. */
+@Composable
+private fun rememberTabs(library: Library, openId: String?, drag: LessonDrag): LazyListState {
+    val tabs = rememberLazyListState()
+    val order = library.notebooks.map { it.id }
+    val known = remember { arrayOf(order) }
+    SideEffect {
+        val isMoved = order != known[0] && order.toSet() == known[0].toSet()
+        known[0] = order
+        if (!isMoved) return@SideEffect
+        // By itself the list would follow its first tab to the new place, and hide what is put in front of it.
+        val open = order.indexOf(openId)
+        if (open in 0..tabs.firstVisibleItemIndex) tabs.requestScrollToItem(open)
+        else tabs.requestScrollToItem(tabs.firstVisibleItemIndex, tabs.firstVisibleItemScrollOffset)
+    }
+    LaunchedEffect(openId, openId in order) {
+        val open = order.indexOf(openId)
+        // A tab that lessons are held over stays under the finger.
+        if (open < 0 || drag.isUnderway) return@LaunchedEffect
+        val layout = snapshotFlow { tabs.layoutInfo }.first { it.totalItemsCount > open }
+        val place = layout.visibleItemsInfo.firstOrNull { it.index == open }
+        when {
+            place == null -> tabs.scrollToItem(open)
+            place.offset < layout.viewportStartOffset || place.offset + place.size > layout.viewportEndOffset -> tabs.animateScrollToItem(open)
+        }
+    }
+    return tabs
+}
+
 /** The same tabs along the top, for narrow screens. */
 @Composable
 internal fun NotebookRow(
@@ -188,6 +227,7 @@ internal fun NotebookRow(
 ) {
     LazyRow(
         modifier.fillMaxWidth(),
+        rememberTabs(library, openId, drag),
         contentPadding = PaddingValues(horizontal = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.Bottom,

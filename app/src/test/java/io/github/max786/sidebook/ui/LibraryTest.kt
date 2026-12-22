@@ -57,6 +57,22 @@ class LibraryTest {
     }
 
     @Test
+    fun `a lesson can be let go on the line between two others`() {
+        val drag = LessonDrag().apply {
+            stacked = true
+            area = Rect(0f, 0f, 320f, 900f)
+            putCard("a", "a", Rect(0f, 0f, 320f, 250f))
+            putCard("b", "b", Rect(0f, 274f, 320f, 524f))
+            putCard("c", "c", Rect(0f, 548f, 320f, 798f))
+        }
+        drag.lift(listOf("a"), "a", Offset(160f, 100f))
+        for (y in 525..547) {
+            drag.moveTo(Offset(160f, y.toFloat()))
+            assertTrue("$y", drag.target in listOf(Drop.Beside("b", after = true), Drop.Beside("c", after = false)))
+        }
+    }
+
+    @Test
     fun `what lies under the bar is out of reach`() {
         val underBar = Offset(400f, 280f)
         assertEquals("b", drag.cardAt(underBar))

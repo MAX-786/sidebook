@@ -198,7 +198,8 @@ fun ClipScreen(
         val width = maxWidth
         val short = maxHeight < 480.dp
         // A phone on its side, the way videos are watched. Its height belongs to the picture.
-        val flat = short && width >= 600.dp
+        // With its buttons at the side, a small one has 592 dp.
+        val flat = short && width >= 580.dp
         val compact = width < 700.dp && !flat
         val density = LocalDensity.current
         // With large text, the time and the buttons for speed and loop do not fit beside each other on a phone.
@@ -309,7 +310,7 @@ private fun FlatControls(model: ClipModel, clip: Clip, player: ClipPlayer, file:
         ClipTimeline(model, clip, player, file, poster, stripHeight = 44.dp, mostLanes = 1, modifier = Modifier.weight(1f))
         Box(Modifier.width(248.dp).height(44.dp), contentAlignment = Alignment.CenterEnd) {
             if (clip.marks.any { it.id == model.selectedId }) {
-                NoteOptions(model, clip, isNamed = false, isShort = true)
+                NoteOptions(model, clip, isNamed = false)
             } else {
                 SpeedAndLoop(model, clip, player)
             }
@@ -380,7 +381,7 @@ private fun speedName(speed: Float): String = if (speed == 1f) "1x" else "${spee
 
 /** How long the selected note stays on the picture. */
 @Composable
-private fun NoteOptions(model: ClipModel, clip: Clip, isNamed: Boolean, isShort: Boolean = false) {
+private fun NoteOptions(model: ClipModel, clip: Clip, isNamed: Boolean) {
     val mark = clip.marks.firstOrNull { it.id == model.selectedId }
     val colors = Theme.colors
     if (mark == null) {
@@ -392,13 +393,13 @@ private fun NoteOptions(model: ClipModel, clip: Clip, isNamed: Boolean, isShort:
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         if (isNamed) Text("Show this note", style = Type.labelSmall, color = colors.inkSoft, maxLines = 1)
         val tenths = (mark.endMs - mark.startMs + 50) / 100
-        val seconds = "${if (tenths % 10 == 0L) tenths / 10 else tenths / 10f} ${if (isShort) "s" else "seconds"}"
+        val seconds = "${if (tenths % 10 == 0L) tenths / 10 else tenths / 10f} ${if (!isNamed) "s" else if (tenths == 10L) "second" else "seconds"}"
         Segmented(
             options = listOf(false, true),
             selected = mark.whole,
             onSelect = { model.setWhole(mark.id, it) },
             label = { whole -> if (whole) "Whole clip" else seconds },
-            modifier = Modifier.weight(1f, fill = false).widthIn(max = 236.dp),
+            modifier = Modifier.weight(1f, fill = false).widthIn(max = 236.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)),
             maxLines = 1,
         )
         SbIconButton(Icons.Trash, "Delete this note", { model.deleteMark(mark.id) }, tint = colors.inkSoft)

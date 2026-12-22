@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -60,7 +61,14 @@ internal fun PagePill(
                 .size(width = if (vertical) 46.dp else 58.dp, height = 44.dp),
             contentAlignment = Alignment.Center,
         ) {
-            Text("$number/$count", style = if (count > 99) Type.meta else Type.labelSmall.copy(fontFeatureSettings = "tnum"), maxLines = 1)
+            // Many pages and large letters need more room than there is. A number that is cut off would be a wrong one.
+            val largest = Type.labelSmall.fontSize
+            Text(
+                "$number/$count",
+                style = Type.labelSmall.copy(fontFeatureSettings = "tnum"),
+                autoSize = TextAutoSize.StepBased(minFontSize = largest * 0.4f, maxFontSize = largest),
+                maxLines = 1,
+            )
         }
         SbIconButton(Icons.Forward, "Next page", onNext ?: {}, enabled = onNext != null, size = 44.dp, iconSize = 21.dp)
         if (onAdd != null) {

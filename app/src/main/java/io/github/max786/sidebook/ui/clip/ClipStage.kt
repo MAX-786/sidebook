@@ -63,7 +63,6 @@ import io.github.max786.sidebook.ink.InkTool
 import io.github.max786.sidebook.ink.PagePainter
 import io.github.max786.sidebook.ink.brush
 import io.github.max786.sidebook.ui.canvas.PlacedTextField
-import io.github.max786.sidebook.ui.canvas.Placement
 import io.github.max786.sidebook.ui.canvas.SurfaceTouch
 import io.github.max786.sidebook.ui.canvas.Viewport
 import io.github.max786.sidebook.ui.canvas.WetInkLayer
@@ -75,6 +74,7 @@ import io.github.max786.sidebook.ui.canvas.isPen
 import io.github.max786.sidebook.ui.canvas.write
 import io.github.max786.sidebook.ui.kit.Fade
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
 
 /** The clip itself, with the notes that belong to the moment it is at. Writing on it stops it. */
 @OptIn(ExperimentalComposeUiApi::class)
@@ -114,12 +114,11 @@ internal fun ClipStage(
         ) {
             Video(clip, player, poster, viewport)
 
-            val placement = viewport.placement
             val shown by remember(model, clip, player) { derivedStateOf { model.shown(clip, player.positionMs).mapTo(HashSet()) { it.id } } }
             for (mark in clip.marks) {
                 key(mark.id) {
                     Fade(mark.id in shown && !model.notesHidden) {
-                        Note(mark, model.ink?.get(mark.id).orEmpty(), video, placement, typing = model.editing?.box?.id)
+                        Note(mark, model.ink?.get(mark.id).orEmpty(), video, viewport, typing = model.editing?.box?.id)
                     }
                 }
             }
@@ -176,13 +175,20 @@ private fun Video(clip: Clip, player: ClipPlayer, poster: ImageBitmap?, viewport
         if (!player.hasPicture && poster != null) {
             Image(poster, contentDescription = null, contentScale = ContentScale.FillBounds, modifier = Modifier.fillMaxSize())
         }
+        // While the screen is being made, a picture can get lost. A clip that stands still draws no other one by itself.
+        LaunchedEffect(player.hasPicture) {
+            if (!player.hasPicture) return@LaunchedEffect
+            delay(500)
+            player.drawAgain()
+        }
     }
 }
 
 @Composable
-private fun Note(mark: Mark, ink: List<InkStroke>, video: Size, placement: Placement, typing: String?) {
+private fun Note(mark: Mark, ink: List<InkStroke>, video: Size, viewport: Viewport, typing: String?) {
     val painter = LocalContext.current.graph.painter
     Canvas(Modifier.fillMaxSize()) {
+        val placement = viewport.placement
         withTransform({
             translate(placement.origin.x, placement.origin.y)
             scale(placement.scale, placement.scale, Offset.Zero)

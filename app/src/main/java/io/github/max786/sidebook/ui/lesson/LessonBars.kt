@@ -19,6 +19,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -96,7 +97,7 @@ internal fun ReadBar(
     onTitle: (() -> Unit)?,
     onOpenMoment: () -> Unit,
     onFlag: () -> Unit,
-    onHideNotes: () -> Unit,
+    onHideNotes: (() -> Unit)?,
     onCapture: (() -> Unit)?,
     onWrite: () -> Unit,
     menu: @Composable (close: () -> Unit) -> Unit,
@@ -117,11 +118,13 @@ internal fun ReadBar(
                 if (page.flagged) "Marked for practice. Remove mark" else "Mark for practice",
                 onFlag,
             )
-            SbIconButton(
-                if (notesHidden) Icons.EyeOff else Icons.Eye,
-                if (notesHidden) "Show my notes" else "Hide my notes to test yourself",
-                onHideNotes,
-            )
+            if (onHideNotes != null) {
+                SbIconButton(
+                    if (notesHidden) Icons.EyeOff else Icons.Eye,
+                    if (notesHidden) "Show my notes" else "Hide my notes to test yourself",
+                    onHideNotes,
+                )
+            }
         }
         if (hasPages) MoreButton(menu = menu)
         if (onCapture != null) SbIconButton(Icons.Capture, "Capture more from the video", onCapture, tint = Theme.colors.signal)
@@ -138,7 +141,11 @@ private fun Title(title: String, subtitle: String, onClick: (() -> Unit)?, modif
             .padding(horizontal = 6.dp, vertical = 4.dp),
     ) {
         Text(title, style = Type.name, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.semantics { heading() })
-        if (subtitle.isNotEmpty()) {
+        // Large letters leave room for the name only.
+        val hasRoom = with(LocalDensity.current) {
+            Type.name.lineHeight.toDp() + Type.meta.lineHeight.toDp() + 8.dp <= BarHeight
+        }
+        if (subtitle.isNotEmpty() && hasRoom) {
             Text(subtitle, style = Type.meta, color = Theme.colors.inkSoft, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
@@ -168,6 +175,8 @@ internal class PageMenuActions(
     val onOverview: () -> Unit,
     val onOpenVideo: (() -> Unit)?,
     /** Null when there is a button for it already. */
+    val onHideNotes: (() -> Unit)?,
+    /** Null when there is a button for it already. */
     val onCapture: (() -> Unit)?,
     val onShare: (() -> Unit)?,
     val onFingerDraws: (Boolean) -> Unit,
@@ -190,6 +199,7 @@ internal fun PageMenu(page: Page?, fingerDraws: Boolean, writing: Boolean, actio
             MenuDivider()
         }
         MenuItem("All pages", then(actions.onOverview), icon = Icons.Contents)
+        if (!writing && page != null && actions.onHideNotes != null) MenuItem("Hide my notes", then(actions.onHideNotes), icon = Icons.Eye)
         if (actions.onOpenVideo != null) MenuItem("Open the video", then(actions.onOpenVideo), icon = Icons.OpenVideo)
         if (!writing && actions.onCapture != null) MenuItem("Capture more from the video", then(actions.onCapture), icon = Icons.Capture)
         if (actions.onShare != null) MenuItem("Share, print or save", then(actions.onShare), icon = Icons.Share)
