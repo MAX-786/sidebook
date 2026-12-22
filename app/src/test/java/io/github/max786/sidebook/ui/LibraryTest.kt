@@ -4,8 +4,13 @@ import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.runtime.saveable.SaverScope
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import io.github.max786.sidebook.data.Lesson
+import io.github.max786.sidebook.data.Library
+import io.github.max786.sidebook.data.Notebook
+import io.github.max786.sidebook.data.Section
 import io.github.max786.sidebook.ui.library.Drop
 import io.github.max786.sidebook.ui.library.LessonDrag
+import io.github.max786.sidebook.ui.library.nameOf
 import io.github.max786.sidebook.ui.library.placesSaver
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -64,6 +69,21 @@ class LibraryTest {
         }
         drag.moveTo(Offset(100f, 330f))
         assertEquals("beside the bar", next, drag.target)
+    }
+
+    @Test
+    fun `chosen lessons are shared under the name they have in common`() {
+        val piano = Notebook("piano", "Piano", sections = listOf(Section("u1", "Unit 1"), Section("u2", "Unit 2")))
+        fun lesson(id: String, title: String, section: String?) = Lesson(id, "piano", title, sectionId = section)
+        val library = Library(
+            notebooks = listOf(piano),
+            lessons = listOf(lesson("a", "Scales", "u1"), lesson("b", "Chords", "u1"), lesson("c", "Rhythm", "u2"), lesson("d", "Warm up", null)),
+        )
+        assertEquals("Scales", library.nameOf(listOf("a")))
+        assertEquals("Piano, Unit 1", library.nameOf(listOf("a", "b")))
+        assertEquals("Piano", library.nameOf(listOf("a", "c")))
+        assertEquals("Piano", library.nameOf(listOf("a", "d")))
+        assertEquals("Piano", library.nameOf(listOf("d", "c")))
     }
 
     @Test

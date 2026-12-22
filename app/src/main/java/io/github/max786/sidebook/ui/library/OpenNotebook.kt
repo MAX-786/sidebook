@@ -54,7 +54,6 @@ import io.github.max786.sidebook.data.sectionForNew
 import io.github.max786.sidebook.graph
 import io.github.max786.sidebook.ui.kit.ButtonKind
 import io.github.max786.sidebook.ui.kit.Icons
-import io.github.max786.sidebook.ui.kit.LocalNotices
 import io.github.max786.sidebook.ui.kit.MenuDivider
 import io.github.max786.sidebook.ui.kit.MenuItem
 import io.github.max786.sidebook.ui.kit.Popover
@@ -116,9 +115,10 @@ internal fun OpenNotebook(
     onChoice: (Choice?) -> Unit,
     menuOf: String?,
     onMenu: (String?) -> Unit,
-    /** The section to scroll to, once. */
+    /** The section or lesson to scroll to, once. */
     goTo: String?,
     onGone: () -> Unit,
+    onDelete: () -> Unit,
     actions: LibraryActions,
     lessonActions: LessonActions,
     sectionActions: SectionActions,
@@ -180,7 +180,10 @@ internal fun OpenNotebook(
                 } else {
                     items(entries, key = { it.key }, span = { GridItemSpan(if (it.isWide) maxLineSpan else 1) }, contentType = { it::class }) { entry ->
                         when (entry) {
-                            Entry.Top -> Header(library, notebook, lessons, roomy, tabsAbove, capturing, onSearch = { onQuery("") }, actions, onChoice, onDialog)
+                            Entry.Top -> Header(
+                                library, notebook, lessons, roomy, tabsAbove, capturing,
+                                onSearch = { onQuery("") }, onDelete, actions, onChoice, onDialog,
+                            )
                             Entry.HowTo -> HowItWorks()
                             Entry.Shortcuts -> Shortcuts(notebook, lessons, actions, onDialog, Modifier.animateItem())
                             is Entry.Heading -> SectionHeading(
@@ -216,12 +219,12 @@ internal fun OpenNotebook(
             ScrollAtEdges(drag, grid)
             LaunchedEffect(goTo, entries) {
                 if (goTo == null || query != null) return@LaunchedEffect
-                val index = entries.indexOfFirst { it is Entry.Heading && it.section.id == goTo }
-                val section = notebook.section(goTo)
+                val index = entries.indexOfFirst { if (it is Entry.Heading) it.section.id == goTo else it.key == goTo }
+                val section = notebook.section(library.lesson(goTo)?.sectionId ?: goTo)
                 when {
                     // The list is about to change, and this runs again.
-                    index < 0 -> return@LaunchedEffect
                     section?.folded == true -> sectionActions.onFold(section)
+                    index < 0 -> return@LaunchedEffect
                     else -> try {
                         grid.animateScrollToItem(index)
                     } finally {
@@ -283,12 +286,12 @@ private fun Header(
     tabsAbove: Boolean,
     capturing: Boolean,
     onSearch: () -> Unit,
+    onDelete: () -> Unit,
     actions: LibraryActions,
     onChoice: (Choice) -> Unit,
     onDialog: (LibraryDialog) -> Unit,
 ) {
     val notes = LocalContext.current.graph.notes
-    val notices = LocalNotices.current
     var menu by remember { mutableStateOf(false) }
     val section = notebook.sectionForNew()
 
@@ -304,7 +307,7 @@ private fun Header(
                 }
                 val index = library.notebooks.indexOf(notebook)
                 MenuItem("Name and cover", then { onDialog(LibraryDialog.EditNotebook(notebook)) }, icon = Icons.Notebook)
-                if (lessons.isNotEmpty()) MenuItem("Choose lessons", then { onChoice(Choice()) }, icon = Icons.Check)
+                if (lessons.isNotEmpty()) MenuItem("Choose lessons", then { onChoice(Choice(notebook.id)) }, icon = Icons.Check)
                 if (index > 0) {
                     val text = if (tabsAbove) "Move left" else "Move up"
                     MenuItem(text, then { notes.moveNotebook(notebook.id, index - 1) }, icon = if (tabsAbove) Icons.Back else Icons.Up)
@@ -317,14 +320,7 @@ private fun Header(
                     MenuItem("Share, print or save", then { actions.onShare(notebook.name, lessons.map { it.id }) }, icon = Icons.Share)
                 }
                 MenuDivider()
-                MenuItem(
-                    "Delete notebook",
-                    then {
-                        val deleted = notes.deleteNotebook(notebook.id)
-                        notices.show("${notebook.name} deleted", "Undo") { notes.restore(deleted) }
-                    },
-                    icon = Icons.Trash,
-                )
+                MenuItem("Delete notebook", then(onDelete), icon = Icons.Trash)
             }
         }
     }

@@ -66,8 +66,9 @@ class LibraryActions(
     val onSettings: () -> Unit,
 )
 
-/** Lessons being chosen, to do something with all of them. */
+/** Lessons being chosen, to do something with all of them. They are all in one notebook. */
 internal data class Choice(
+    val notebookId: String,
     val lessonIds: Set<String> = emptySet(),
     /** Set when they are chosen to be brought into this section. */
     val into: Section? = null,
@@ -76,7 +77,12 @@ internal data class Choice(
 }
 
 @Composable
-fun LibraryScreen(capturing: Boolean, actions: LibraryActions) {
+fun LibraryScreen(
+    capturing: Boolean,
+    actions: LibraryActions,
+    /** Goes up with every file that was added. What is new is to be seen then, and not an old search. */
+    added: Int = 0,
+) {
     val graph = LocalContext.current.graph
     val notes = graph.notes
     val library by notes.library.collectAsStateWithLifecycle()
@@ -94,11 +100,18 @@ fun LibraryScreen(capturing: Boolean, actions: LibraryActions) {
     val notebook = library.notebook(settings.lastNotebookId.orEmpty()) ?: library.notebooks.first()
     val drag = remember { LessonDrag() }
     var dialog by remember { mutableStateOf<LibraryDialog?>(null) }
-    var query by rememberSaveable { mutableStateOf<String?>(null) }
+    // A search is over when another notebook opens or a file was added, also while this screen was away.
+    val here = "${notebook.id} $added"
+    var searchedAt by rememberSaveable { mutableStateOf(here) }
+    var words by rememberSaveable { mutableStateOf<String?>(null) }
+    val query = words.takeIf { searchedAt == here }
+    LaunchedEffect(here) { if (query == null) words = null }
     var choice by remember { mutableStateOf<Choice?>(null) }
+    /** Nothing can be chosen among the results of a search. They may lie in other notebooks. */
+    val chosen = choice?.takeIf { it.notebookId == notebook.id && query == null }
     /** The lesson whose menu is open. */
     var menuOf by remember { mutableStateOf<String?>(null) }
-    /** The section to scroll to. */
+    /** The section or lesson to scroll to. */
     var goTo by remember { mutableStateOf<String?>(null) }
     /** Where every notebook was left, to come back there. */
     val places = rememberSaveable(saver = placesSaver) { HashMap() }
@@ -106,11 +119,16 @@ fun LibraryScreen(capturing: Boolean, actions: LibraryActions) {
     val results = rememberSaveable(query == null, saver = LazyGridState.Saver) { LazyGridState() }
     val grid = if (query == null) places.getOrPut(notebook.id) { LazyGridState() } else results
     val notices = LocalNotices.current
-    BackHandler(enabled = query != null) { query = null }
-    BackHandler(enabled = choice != null) { choice = null }
+
+    fun search(text: String?) {
+        words = text
+        searchedAt = here
+    }
+    BackHandler(enabled = query != null) { search(null) }
+    BackHandler(enabled = chosen != null) { choice = null }
 
     fun open(id: String) {
-        query = null
+        search(null)
         goTo = null
         if (id != notebook.id) choice = null
         graph.settings.update { it.copy(lastNotebookId = id) }
@@ -154,18 +172,32 @@ fun LibraryScreen(capturing: Boolean, actions: LibraryActions) {
         notices.show(if (lessons.size == 1) "Lesson deleted" else "${lessons.size} lessons deleted", "Undo") { notes.restore(deleted) }
     }
 
+    fun deleteNotebook() {
+        val deleted = notes.deleteNotebook(notebook.id)
+        choice = null
+        notices.show("${notebook.name} deleted", "Undo") { notes.restore(deleted) }
+    }
+
     val lessonActions = LessonActions(
         onCapture = { actions.onStartCapture(CaptureTarget.Into(it.id)) },
         onRename = { dialog = LibraryDialog.RenameLesson(it) },
         onMove = { dialog = LibraryDialog.MoveLessons(listOf(it.id)) },
-        onChoose = { choice = Choice(setOf(it.id)) },
+        onChoose = { lesson ->
+            if (query != null) {
+                // It is chosen where it belongs, next to the lessons around it.
+                open(lesson.notebookId)
+                goTo = lesson.id
+            }
+            val others = choice?.takeIf { it.notebookId == lesson.notebookId } ?: Choice(lesson.notebookId)
+            choice = others.copy(lessonIds = others.lessonIds + lesson.id)
+        },
         onShare = { actions.onShare(it.title, listOf(it.id)) },
         onDelete = { delete(listOf(it)) },
     )
     val sectionActions = SectionActions(
         onCapture = { actions.onStartCapture(CaptureTarget.NewLesson(notebook.id, it.id)) },
         onNewLesson = { dialog = LibraryDialog.NewLesson(notebook.id, it.id) },
-        onChooseLessons = { choice = Choice(into = it) },
+        onChooseLessons = { choice = Choice(notebook.id, into = it) },
         onPractice = { actions.onPractice(notebook.id, it.id) },
         onShare = { section, lessons -> actions.onShare("${notebook.name}, ${section.name}", lessons.map { it.id }) },
         onRename = { dialog = LibraryDialog.RenameSection(notebook.id, it) },
@@ -195,8 +227,8 @@ fun LibraryScreen(capturing: Boolean, actions: LibraryActions) {
             .movesLessons(
                 drag,
                 enabled = query == null,
-                together = { held -> choice?.lessonIds?.takeIf { held in it }?.let { chosen -> library.lessonsIn(notebook.id).map { it.id }.filter(chosen::contains) } ?: listOf(held) },
-                onHeld = { if (choice == null) menuOf = it else choice = choice?.toggle(it) },
+                together = { held -> chosen?.lessonIds?.takeIf { held in it }?.let(library::inBookOrder) ?: listOf(held) },
+                onHeld = { if (chosen == null) menuOf = it else choice = chosen.toggle(it) },
                 onDrop = ::drop,
             ),
     ) {
@@ -210,8 +242,8 @@ fun LibraryScreen(capturing: Boolean, actions: LibraryActions) {
 
         @Composable
         fun Pages() = OpenNotebook(
-            library, notebook, grid, side, !sideBySide, query, { query = it }, capturing, drag, choice, { choice = it }, menuOf, { menuOf = it },
-            goTo, { goTo = null }, actions, lessonActions, sectionActions, { dialog = it },
+            library, notebook, grid, side, !sideBySide, query, ::search, capturing, drag, chosen, { choice = it }, menuOf, { menuOf = it },
+            goTo, { goTo = null }, ::deleteNotebook, actions, lessonActions, sectionActions, { dialog = it },
         )
         if (sideBySide) {
             Row(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Start))) {
@@ -221,7 +253,7 @@ fun LibraryScreen(capturing: Boolean, actions: LibraryActions) {
                     drag = drag,
                     onOpen = { open(it.id) },
                     onSection = { section ->
-                        query = null
+                        search(null)
                         goTo = section.id
                     },
                     onNew = { dialog = LibraryDialog.NewNotebook },
@@ -254,14 +286,15 @@ fun LibraryScreen(capturing: Boolean, actions: LibraryActions) {
                 }
             }
         }
-        choice?.let { chosen ->
+        if (chosen != null) {
             ChoiceBar(
                 chosen,
                 onClose = { choice = null },
                 onMove = { dialog = LibraryDialog.MoveLessons(library.inBookOrder(chosen.lessonIds)) },
                 onBring = { section -> move(library.inBookOrder(chosen.lessonIds), notebook.id, section.id) },
                 onShare = {
-                    actions.onShare(notebook.name, library.inBookOrder(chosen.lessonIds))
+                    val ids = library.inBookOrder(chosen.lessonIds)
+                    actions.onShare(library.nameOf(ids), ids)
                     choice = null
                 },
                 onDelete = { delete(chosen.lessonIds.mapNotNull(library::lesson)) },
@@ -286,7 +319,7 @@ fun LibraryScreen(capturing: Boolean, actions: LibraryActions) {
             onSectionAdded = { section ->
                 val loose = library.groupsIn(notebook.id).first().lessons
                 // Sorting what is there already is the reason for most first sections.
-                if (loose.isEmpty()) goTo = section.id else choice = Choice(into = section)
+                if (loose.isEmpty()) goTo = section.id else choice = Choice(notebook.id, into = section)
             },
         )
     }
@@ -378,6 +411,15 @@ private fun LibraryDialogs(
 
 private fun Library.inBookOrder(ids: Set<String>): List<String> =
     notebooks.flatMap { lessonsIn(it.id) }.map { it.id }.filter(ids::contains)
+
+/** What lessons of one notebook are called together: a single one by its title, others by their section if they share it. */
+internal fun Library.nameOf(lessonIds: List<String>): String {
+    val lessons = lessonIds.mapNotNull(::lesson)
+    if (lessons.size == 1) return lessons.single().title
+    val notebook = lessons.firstOrNull()?.let { notebook(it.notebookId) } ?: return ""
+    val section = lessons.map { notebook.section(it.sectionId) }.distinct().singleOrNull()
+    return if (section == null) notebook.name else "${notebook.name}, ${section.name}"
+}
 
 /** One list for each notebook, saved as its id and the item and pixel at the top. */
 internal val placesSaver = listSaver<HashMap<String, LazyGridState>, Any>(
