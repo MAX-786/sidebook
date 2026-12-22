@@ -15,6 +15,9 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.ByteArrayOutputStream
 import java.io.IOException
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
 
 /** Ink is computed by native code, so this needs a device. */
 @RunWith(AndroidJUnit4::class)
@@ -79,6 +82,20 @@ class InkTest {
         assertEquals(0, line.erasePart(Offset(90f, 100f), Offset(510f, 100f), radius = 12f).size)
         assertTrue(line.isTouchedBy(Offset(200f, 0f), Offset(200f, 300f), radius = 1f))
         assertFalse(line.isTouchedBy(Offset(200f, 0f), Offset(200f, 60f), radius = 1f))
+    }
+
+    @Test
+    fun the_eraser_works_in_every_direction() {
+        val dot = line(Offset(200f, 200f), Offset(201f, 200f), points = 2)
+        for (degrees in 0 until 360 step 15) {
+            val angle = degrees * PI.toFloat() / 180
+            val ahead = Offset(cos(angle), sin(angle))
+            val aside = Offset(-ahead.y, ahead.x)
+            val middle = Offset(200f, 200f)
+            assertTrue("over the ink, $degrees degrees", dot.isTouchedBy(middle - ahead * 90f, middle + ahead * 90f, radius = 6f))
+            assertFalse("beside the ink, $degrees degrees", dot.isTouchedBy(middle - ahead * 90f + aside * 14f, middle + ahead * 90f + aside * 14f, radius = 6f))
+            assertFalse("before the ink, $degrees degrees", dot.isTouchedBy(middle - ahead * 90f, middle - ahead * 20f, radius = 6f))
+        }
     }
 
     @Test

@@ -90,6 +90,17 @@ class Viewport {
         sharpZoom = zoom
     }
 
+    /** The same without the way there. */
+    fun settleNow() {
+        if (zoom < 1.04f) {
+            zoom = 1f
+            shift = Offset.Zero
+        } else {
+            limit(soft = false)
+        }
+        sharpZoom = zoom
+    }
+
     /** Zooms in on [position], or back out when already zoomed in. */
     suspend fun toggleZoom(position: Offset) {
         if (isZoomed) {

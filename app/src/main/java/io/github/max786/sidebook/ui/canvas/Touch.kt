@@ -1,17 +1,23 @@
 package io.github.max786.sidebook.ui.canvas
 
 import android.view.MotionEvent
+import android.view.View
 import androidx.compose.foundation.gestures.calculateCentroid
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.runtime.Stable
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.input.pointer.AwaitPointerEventScope
+import androidx.compose.ui.input.pointer.PointerEvent
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.changedToDownIgnoreConsumed
 import androidx.compose.ui.input.pointer.positionChangeIgnoreConsumed
+import androidx.ink.brush.Brush
+import io.github.max786.sidebook.ink.InkStroke
+import io.github.max786.sidebook.ink.InkTool
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -19,21 +25,41 @@ import kotlin.math.abs
 
 /** What the surfaces that can be written on and zoomed have in common: pages and clips. */
 @Stable
-open class SurfaceTouch(val viewport: Viewport, private val scope: CoroutineScope) {
+open class SurfaceTouch(val viewport: Viewport, view: View, private val scope: CoroutineScope) {
+    val wet = WetInk(view, viewport, scope)
+
     /** Pixels for each dp. */
     var dp = 1f
-
-    /** The ink layer asks this when a pointer goes down. */
-    var mayWrite = false
     val eraserRadius: Float get() = 11f * dp
 
+    /**
+     * The event that is being handled. Compose leaves out some of what a pen reports: its buttons,
+     * and the pressure between two frames. Android uses the object again later, so it must not be kept.
+     */
+    lateinit var event: MotionEvent
+        private set
     private var penButton = false
+    private var penSeenAt = Long.MIN_VALUE / 2
     private var motion: Job? = null
 
-    /** Compose does not pass on the buttons of a pen, so they are read from the event itself. */
-    fun watchButtons(event: MotionEvent) {
+    /** Has to see every event before anything else does. */
+    fun see(event: MotionEvent) {
+        this.event = event
         val buttons = MotionEvent.BUTTON_STYLUS_PRIMARY or MotionEvent.BUTTON_STYLUS_SECONDARY or MotionEvent.BUTTON_SECONDARY
         penButton = event.buttonState and buttons != 0
+        val type = event.getToolType(event.actionIndex)
+        val isHovering = event.actionMasked in MotionEvent.ACTION_HOVER_MOVE..MotionEvent.ACTION_HOVER_EXIT
+        if (!isHovering && (type == MotionEvent.TOOL_TYPE_STYLUS || type == MotionEvent.TOOL_TYPE_ERASER)) penSeenAt = event.eventTime
+    }
+
+    /**
+     * True for a hand that rests on the screen between two strokes. Where the pen and the hand are
+     * reported as two devices, that hand seems to come down again whenever the pen has lifted.
+     */
+    fun isRestingHand(first: PointerInputChange): Boolean {
+        if (first.type != PointerType.Touch) return false
+        val comesDown = event.actionMasked == MotionEvent.ACTION_DOWN || event.actionMasked == MotionEvent.ACTION_POINTER_DOWN
+        return !comesDown || event.eventTime - penSeenAt < 200
     }
 
     /** The other end of the pen, or its button. */
@@ -53,6 +79,12 @@ open class SurfaceTouch(val viewport: Viewport, private val scope: CoroutineScop
 
     fun settle() = move { viewport.settle() }
 
+    /** Whatever is still moving comes to rest at once, because the pen is already writing. */
+    open fun holdStill() {
+        stopMotion()
+        viewport.settleNow()
+    }
+
     open fun onFingersTapped(count: Int) = Unit
 
     /** Two fingers moved sideways without zooming, while everything fits the screen. */
@@ -63,61 +95,96 @@ val PointerInputChange.isPen: Boolean
     get() = type == PointerType.Stylus || type == PointerType.Eraser
 
 /**
- * Leaves a pointer to the ink layer but keeps everything else away from it. The ink layer ignores
- * a pointer that was consumed when it went down, and drops a stroke whose pointer is consumed
- * later. When the hand touched first and the pen follows, the pen is returned and takes over.
+ * True when the system takes a touch back, for example because it was the palm after all. Such
+ * changes arrive consumed, and nothing else consumes a change before the code here sees it.
  */
-suspend fun AwaitPointerEventScope.letInkWrite(touch: SurfaceTouch, first: PointerInputChange): PointerInputChange? {
-    touch.mayWrite = true
-    while (true) {
-        val event = awaitPointerEvent(PointerEventPass.Initial)
-        if (first.isPen) {
-            event.changes.forEach { if (!it.isPen) it.consume() }
-        } else {
-            val pen = event.changes.firstOrNull { it.isPen && it.changedToDownIgnoreConsumed() }
-            if (pen != null) {
-                event.changes.forEach { if (!it.isPen) it.consume() }
+val PointerEvent.isCancelled: Boolean
+    get() = changes.any { it.isConsumed }
+
+private fun PointerEvent.consume() = changes.forEach { it.consume() }
+
+/** The pen, when it comes down with this event. */
+fun PointerEvent.landingPen(): PointerInputChange? = changes.firstOrNull { it.isPen && it.changedToDownIgnoreConsumed() }
+
+/**
+ * Writes with one pointer on a [sheet] until it is lifted. When a hand touched first and the pen
+ * follows, the pen is returned and takes over. So is a pen that lands again without having left.
+ */
+suspend fun AwaitPointerEventScope.write(
+    touch: SurfaceTouch,
+    first: PointerInputChange,
+    sheet: Rect,
+    tool: InkTool,
+    brush: Brush,
+    onWritten: (InkStroke) -> Unit,
+): PointerInputChange? {
+    val wet = touch.wet
+    first.consume()
+    wet.start(touch.event, first.position, sheet, tool, brush)
+    try {
+        while (true) {
+            val event = awaitPointerEvent(PointerEventPass.Initial)
+            if (event.isCancelled) return null
+            val pen = event.landingPen()
+            event.consume()
+            if (!first.isPen) {
+                if (pen != null) return pen
+                if (event.changes.count { it.pressed } > 1) {
+                    wet.cancel()
+                    pinch(touch)
+                    return null
+                }
+            }
+            if (!wet.follow(touch.event)) {
+                wet.finish()?.let(onWritten)
                 return pen
             }
-            if (event.changes.count { it.pressed } > 1) {
-                event.changes.forEach { it.consume() }
-                pinch(touch)
-                return null
-            }
         }
-        if (event.changes.none { it.pressed }) return null
+    } finally {
+        wet.cancel()
     }
 }
 
+/** Waits for the pen while a hand rests on the screen. Null when nothing touches it any more. */
+suspend fun AwaitPointerEventScope.awaitPen(): PointerInputChange? {
+    while (currentEvent.changes.any { it.pressed }) {
+        val event = awaitPointerEvent(PointerEventPass.Initial)
+        val pen = event.landingPen()
+        event.consume()
+        if (pen != null) return pen
+    }
+    return null
+}
+
 /**
- * Hands every movement of one pointer to [onMove] until it is lifted. Returns false when a second
- * finger turned the gesture into a pinch.
+ * Hands every movement of one pointer to [onMove] until it is lifted. Returns false when that is
+ * not how it ended: a second finger made it a pinch, or the system took the touch back.
  */
 suspend fun AwaitPointerEventScope.follow(
     touch: SurfaceTouch,
     first: PointerInputChange,
     onMove: (PointerInputChange) -> Unit,
 ): Boolean {
+    val device = touch.event.deviceId
     while (true) {
         val event = awaitPointerEvent(PointerEventPass.Initial)
-        val change = event.changes.firstOrNull { it.id == first.id }
-        val fingers = event.changes.count { it.pressed && !it.isPen }
-        event.changes.forEach { it.consume() }
-        if (!first.isPen && fingers > 1) {
+        if (event.isCancelled) return false
+        event.consume()
+        // The hand that holds the pen, on tablets that report it as another device.
+        if (first.isPen && touch.event.deviceId != device) continue
+        if (!first.isPen && event.changes.count { it.pressed } > 1) {
             pinch(touch)
             return false
         }
-        if (change == null || !change.pressed) {
-            waitForAllUp()
-            return true
-        }
+        // Compose gives the pen a new number when another device was heard in between.
+        val change = event.changes.firstOrNull { if (first.isPen) it.isPen else it.id == first.id }
+        if (change == null || !change.pressed) return true
         onMove(change)
     }
 }
 
 /** Two fingers zoom and move. */
 suspend fun AwaitPointerEventScope.pinch(touch: SurfaceTouch) {
-    touch.mayWrite = false
     touch.stopMotion()
     var swipe = 0f
     var zoomed = 1f
@@ -127,6 +194,10 @@ suspend fun AwaitPointerEventScope.pinch(touch: SurfaceTouch) {
     val fits = !touch.viewport.isZoomed
     while (true) {
         val event = awaitPointerEvent(PointerEventPass.Initial)
+        if (event.isCancelled) {
+            touch.settle()
+            return
+        }
         fingers = maxOf(fingers, event.changes.count { it.pressed })
         travelled += event.changes.maxOf { it.positionChangeIgnoreConsumed().getDistance() }
         val held = event.changes.filter { it.pressed && it.previousPressed }
@@ -139,7 +210,7 @@ suspend fun AwaitPointerEventScope.pinch(touch: SurfaceTouch) {
         } else if (held.size == 1 && touch.viewport.isZoomed) {
             touch.viewport.pan(held[0].positionChangeIgnoreConsumed())
         }
-        event.changes.forEach { it.consume() }
+        event.consume()
         if (event.changes.none { it.pressed }) break
     }
     touch.settle()
@@ -147,11 +218,5 @@ suspend fun AwaitPointerEventScope.pinch(touch: SurfaceTouch) {
     when {
         travelled < viewConfiguration.touchSlop * 1.5f && lasted < 260 -> touch.onFingersTapped(fingers)
         fits && zoomed in 0.9f..1.12f && abs(swipe) > 70 * touch.dp -> touch.onSwiped(swipe)
-    }
-}
-
-suspend fun AwaitPointerEventScope.waitForAllUp() {
-    while (currentEvent.changes.any { it.pressed }) {
-        awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
     }
 }

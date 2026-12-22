@@ -27,8 +27,10 @@ enum class InkTool(val code: Int) {
     }
 }
 
-private val penFamily by lazy { StockBrushes.pressurePen() }
-private val highlighterFamily by lazy { StockBrushes.highlighter(SelfOverlap.DISCARD) }
+// Files hold the way of the pen, not the shape of the line. With fixed versions, old notes keep their
+// look when the library gets better pens.
+private val penFamily by lazy { StockBrushes.pressurePen(StockBrushes.PressurePenVersion.V1) }
+private val highlighterFamily by lazy { StockBrushes.highlighter(SelfOverlap.DISCARD, StockBrushes.HighlighterVersion.V1) }
 
 /** One finished pen stroke. Never changes: moving or recolouring one makes a new one. */
 class InkStroke(val tool: InkTool, val stroke: Stroke) {

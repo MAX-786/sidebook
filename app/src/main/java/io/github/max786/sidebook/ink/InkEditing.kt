@@ -3,10 +3,9 @@ package io.github.max786.sidebook.ink
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.ink.geometry.AffineTransform
+import androidx.ink.geometry.ImmutableTriangle
+import androidx.ink.geometry.ImmutableVec
 import androidx.ink.geometry.Intersection.intersects
-import androidx.ink.geometry.MutableParallelogram
-import androidx.ink.geometry.MutableSegment
-import androidx.ink.geometry.MutableVec
 import androidx.ink.strokes.MutableStrokeInputBatch
 import androidx.ink.strokes.Stroke
 import androidx.ink.strokes.StrokeInput
@@ -25,12 +24,21 @@ fun InkStroke.isTouchedBy(from: Offset, to: Offset, radius: Float): Boolean {
         maxOf(from.y, to.y) + radius,
     )
     if (!bounds.overlaps(reach)) return false
-    val path = MutableParallelogram().populateFromSegmentAndPadding(
-        MutableSegment(MutableVec(from.x, from.y), MutableVec(to.x, to.y)),
-        radius,
-    )
-    return stroke.shape.intersects(path, AffineTransform.IDENTITY)
+    val way = to - from
+    val half = radius.coerceAtLeast(0.25f)
+    val ahead = if (way == Offset.Zero) Offset(half, 0f) else way * (half / way.getDistance())
+    val aside = Offset(-ahead.y, ahead.x)
+    val a = from - ahead + aside
+    val b = to + ahead + aside
+    val c = to + ahead - aside
+    val d = from - ahead - aside
+    // The library has a shape for a widened line too, but looks for it at the wrong angle.
+    return stroke.shape.intersects(triangle(a, b, c), AffineTransform.IDENTITY) ||
+        stroke.shape.intersects(triangle(a, c, d), AffineTransform.IDENTITY)
 }
+
+private fun triangle(a: Offset, b: Offset, c: Offset) =
+    ImmutableTriangle(ImmutableVec(a.x, a.y), ImmutableVec(b.x, b.y), ImmutableVec(c.x, c.y))
 
 /**
  * Removes only the part of the stroke under the eraser. Returns what is left: nothing, one

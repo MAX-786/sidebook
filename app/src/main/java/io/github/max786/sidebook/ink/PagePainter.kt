@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.sp
 import androidx.ink.rendering.android.canvas.CanvasStrokeRenderer
+import androidx.ink.strokes.InProgressStroke
 import io.github.max786.sidebook.data.Clip
 import io.github.max786.sidebook.data.Element
 import io.github.max786.sidebook.data.Frame
@@ -188,6 +189,17 @@ class PagePainter(context: Context) {
                     i++
                 }
             }
+        }
+    }
+
+    /** The stroke that is still being written looks as it will on the page. */
+    fun DrawScope.drawWetInk(tool: InkTool, stroke: InProgressStroke, scale: Float) {
+        transform.setScale(scale, scale)
+        drawIntoCanvas { canvas ->
+            val native = canvas.nativeCanvas
+            val saved = if (tool == InkTool.Highlighter) native.saveLayer(null, highlight) else native.save()
+            strokeRenderer.draw(native, stroke, transform)
+            native.restoreToCount(saved)
         }
     }
 

@@ -1,5 +1,6 @@
 package io.github.max786.sidebook.ui.clip
 
+import android.view.View
 import androidx.compose.foundation.AndroidEmbeddedExternalSurface
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -42,10 +43,10 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.toSize
-import androidx.ink.authoring.compose.InProgressStrokes
 import io.github.max786.sidebook.data.Clip
 import io.github.max786.sidebook.data.Mark
 import io.github.max786.sidebook.data.Settings
@@ -58,13 +59,13 @@ import io.github.max786.sidebook.ui.canvas.Placement
 import io.github.max786.sidebook.ui.canvas.PlacedTextField
 import io.github.max786.sidebook.ui.canvas.SurfaceTouch
 import io.github.max786.sidebook.ui.canvas.Viewport
+import io.github.max786.sidebook.ui.canvas.WetInkLayer
+import io.github.max786.sidebook.ui.canvas.awaitPen
 import io.github.max786.sidebook.ui.canvas.drawEraser
 import io.github.max786.sidebook.ui.canvas.fit
 import io.github.max786.sidebook.ui.canvas.follow
-import io.github.max786.sidebook.ui.canvas.inkMask
 import io.github.max786.sidebook.ui.canvas.isPen
-import io.github.max786.sidebook.ui.canvas.letInkWrite
-import io.github.max786.sidebook.ui.canvas.rememberWorldTransform
+import io.github.max786.sidebook.ui.canvas.write
 import io.github.max786.sidebook.ui.kit.Fade
 import kotlinx.coroutines.CoroutineScope
 
@@ -82,18 +83,21 @@ internal fun ClipStage(
     modifier: Modifier = Modifier,
 ) {
     val scope = rememberCoroutineScope()
-    val touch = remember(model, player, viewport) { ClipTouch(model, player, viewport, scope) }
+    val view = LocalView.current
+    val touch = remember(model, player, viewport, view) { ClipTouch(model, player, viewport, view, scope) }
     val video = Size(clip.videoWidth.toFloat(), clip.videoHeight.toFloat())
     touch.dp = LocalDensity.current.density
     touch.settings = settings
     touch.onPenSeen = onPenSeen
+    touch.sheet = Rect(Offset.Zero, video)
+    touch.unit = clip.unit
     SideEffect { viewport.open(clip.id, video) }
 
     Box(modifier.fillMaxSize().onSizeChanged { touch.size = it.toSize() }) {
         Box(
             Modifier
                 .fillMaxSize()
-                .motionEventSpy { touch.watchButtons(it) }
+                .motionEventSpy { touch.see(it) }
                 .pointerInput(touch) { handleTouches(touch) },
         ) {
             Video(clip, player, poster, viewport)
@@ -108,16 +112,7 @@ internal fun ClipStage(
                 }
             }
 
-            val pen = settings.pen
-            val size = pen.clipPenSize * clip.unit
-            val brush = if (model.tool == ClipTool.Pen) remember(pen.clipColor, size) { InkTool.Pen.brush(pen.clipColor, size) } else null
-            InProgressStrokes(
-                defaultBrush = brush,
-                nextBrush = { if (touch.mayWrite) brush else null },
-                pointerEventToWorldTransform = rememberWorldTransform(placement),
-                maskPath = remember(video, placement, touch.size) { inkMask(touch.size, listOf(Rect(Offset.Zero, video)), placement) },
-                onStrokesFinished = { strokes -> model.write(strokes.map { InkStroke(InkTool.Pen, it) }, player.positionMs) },
-            )
+            WetInkLayer(touch.wet)
             Canvas(Modifier.fillMaxSize()) { touch.eraser?.let { drawEraser(it, touch.eraserRadius) } }
         }
         val typing = model.editing
@@ -190,9 +185,14 @@ private class ClipTouch(
     val model: ClipModel,
     val player: ClipPlayer,
     viewport: Viewport,
+    view: View,
     scope: CoroutineScope,
-) : SurfaceTouch(viewport, scope) {
+) : SurfaceTouch(viewport, view, scope) {
     var settings = Settings()
+
+    /** The picture, in pixels of the clip. */
+    var sheet = Rect.Zero
+    var unit = 1f
     var onPenSeen: () -> Unit = {}
     var size by mutableStateOf(Size.Zero)
     var eraser by mutableStateOf<Offset?>(null)
@@ -203,38 +203,45 @@ private class ClipTouch(
 }
 
 private suspend fun PointerInputScope.handleTouches(touch: ClipTouch) = awaitEachGesture {
-    touch.mayWrite = false
     val first = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+    var pen: PointerInputChange? = null
     when {
-        first.isPen -> usePen(touch, first)
-        touch.settings.drawWithFinger || first.type == PointerType.Mouse -> useTool(touch, first)
+        first.isPen -> pen = first
+        touch.isRestingHand(first) -> Unit
+        touch.settings.drawWithFinger || first.type == PointerType.Mouse -> pen = useTool(touch, first)
         else -> moveOrPlay(touch, first)
+    }
+    // The hand often stays on the screen from one stroke to the next.
+    while (true) {
+        val next = pen ?: awaitPen() ?: break
+        touch.holdStill()
+        touch.onPenSeen()
+        pen = useTool(touch, next)
     }
 }
 
-private suspend fun AwaitPointerEventScope.usePen(touch: ClipTouch, first: PointerInputChange) {
-    touch.stopMotion()
-    touch.onPenSeen()
-    useTool(touch, first)
-}
-
-private suspend fun AwaitPointerEventScope.useTool(touch: ClipTouch, first: PointerInputChange) {
+/** Returns the pen when it came down while a finger was at work. */
+private suspend fun AwaitPointerEventScope.useTool(touch: ClipTouch, first: PointerInputChange): PointerInputChange? {
+    val model = touch.model
     // The picture holds still for as long as something is written on it.
     touch.player.pause()
-    touch.model.notesHidden = false
+    model.notesHidden = false
     when {
-        touch.model.tool == ClipTool.Eraser || touch.penErases(first) -> erase(touch, first)
-        touch.model.tool == ClipTool.Text -> {
+        model.tool == ClipTool.Eraser || touch.penErases(first) -> erase(touch, first)
+        model.tool == ClipTool.Text -> {
             first.consume()
             var moved = 0f
             val completed = follow(touch, first) { moved += it.positionChangeIgnoreConsumed().getDistance() }
-            if (completed && moved < viewConfiguration.touchSlop) touch.model.editTextAt(touch.toPoints(first.position), touch.player.positionMs)
+            if (completed && moved < viewConfiguration.touchSlop) model.editTextAt(touch.toPoints(first.position), touch.player.positionMs)
         }
         else -> {
-            touch.model.finishText()
-            letInkWrite(touch, first)?.let { usePen(touch, it) }
+            model.finishText()
+            val pen = touch.settings.pen
+            val brush = InkTool.Pen.brush(pen.clipColor, pen.clipPenSize * touch.unit)
+            return write(touch, first, touch.sheet, InkTool.Pen, brush) { model.write(listOf(it), touch.player.positionMs) }
         }
     }
+    return null
 }
 
 private suspend fun AwaitPointerEventScope.erase(touch: ClipTouch, first: PointerInputChange) {

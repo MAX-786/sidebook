@@ -108,8 +108,6 @@ dependencies {
     implementation(libs.compose.ui.tooling.preview)
     debugImplementation(libs.compose.ui.tooling)
 
-    implementation(libs.ink.authoring)
-    implementation(libs.ink.authoring.compose)
     implementation(libs.ink.brush)
     implementation(libs.ink.geometry)
     implementation(libs.ink.nativeloader)

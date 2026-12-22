@@ -24,6 +24,40 @@ internal class ClipClock {
     @Volatile var isCancelled = false
 }
 
+/** Samples for each second. */
+internal const val SOUND_RATE = 48_000
+
+/** Samples in one packet of AAC. */
+private const val PACKET = 1024
+
+/** Bytes per sample: 16 bit, two channels. */
+private const val FRAME = 4
+
+/**
+ * An AAC encoder starts with sound that nobody gave it, so everything comes out this many samples late.
+ * The file format has no place for that number, so it is cut off while recording. SoundEncoderTest measures it.
+ */
+internal const val ENCODER_DELAY = 2 * PACKET
+
+/** Android's own encoder where possible: the delay of others is not known. */
+internal fun soundEncoder(): MediaCodec {
+    val codec = runCatching { MediaCodec.createByCodecName("c2.android.aac.encoder") }
+        .getOrElse { MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_AUDIO_AAC) }
+    val format = MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_AAC, SOUND_RATE, 2).apply {
+        setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC)
+        setInteger(MediaFormat.KEY_BIT_RATE, 128_000)
+        setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, PACKET * FRAME)
+    }
+    try {
+        codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+        codec.start()
+    } catch (failure: Exception) {
+        codec.release()
+        throw failure
+    }
+    return codec
+}
+
 /**
  * Records what the other apps play. If that stops working, or nothing plays, it goes on with silence,
  * so the sound is always as long as the picture.
@@ -37,9 +71,8 @@ internal class ClipSound(projection: MediaProjection, ownUid: Int, private val c
 
     private val record: AudioRecord
     private val codec: MediaCodec
-    private val encoderDelay: Int
     private val info = MediaCodec.BufferInfo()
-    private val silence = ByteArray(CHUNK * FRAME)
+    private val silence = ByteArray(PACKET * FRAME)
     private val stamp = AudioTimestamp()
 
     /** Samples given to the encoder so far, which is also the position in the clip. */
@@ -58,26 +91,15 @@ internal class ClipSound(projection: MediaProjection, ownUid: Int, private val c
             .setAudioFormat(
                 AudioFormat.Builder()
                     .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                    .setSampleRate(RATE)
+                    .setSampleRate(SOUND_RATE)
                     .setChannelMask(AudioFormat.CHANNEL_IN_STEREO)
                     .build(),
             )
             // Half a second, so that nothing is lost when the device is busy.
-            .setBufferSizeInBytes(RATE / 2 * FRAME)
+            .setBufferSizeInBytes(SOUND_RATE / 2 * FRAME)
             .build()
         try {
-            // Android's own encoder is preferred, because its delay is known: 1600 samples. The file
-            // format has no place for that delay, so it is cut off here.
-            codec = runCatching { MediaCodec.createByCodecName("c2.android.aac.encoder") }
-                .getOrElse { MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_AUDIO_AAC) }
-            encoderDelay = if ("android.aac" in codec.name || "google.aac" in codec.name) 1600 else 0
-            val format = MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_AAC, RATE, 2).apply {
-                setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC)
-                setInteger(MediaFormat.KEY_BIT_RATE, 128_000)
-                setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, CHUNK * FRAME)
-            }
-            codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
-            codec.start()
+            codec = soundEncoder()
         } catch (failure: Exception) {
             record.release()
             throw failure
@@ -108,8 +130,8 @@ internal class ClipSound(projection: MediaProjection, ownUid: Int, private val c
     }
 
     private fun listen() {
-        val chunk = ByteArray(CHUNK * FRAME)
-        val place = SoundPlace(RATE, encoderDelay)
+        val chunk = ByteArray(PACKET * FRAME)
+        val place = SoundPlace(SOUND_RATE, ENCODER_DELAY)
         var isAlive = true
         while (!clock.isCancelled) {
             val start = clock.startNs
@@ -124,7 +146,7 @@ internal class ClipSound(projection: MediaProjection, ownUid: Int, private val c
                 if (!heardSomething) heardSomething = (unused * FRAME until samples * FRAME).any { chunk[it] != 0.toByte() }
                 encode(chunk, unused, samples - unused)
             }
-            if (isAlive && samples < CHUNK) {
+            if (isAlive && samples < PACKET) {
                 if (record.getTimestamp(stamp, AudioTimestamp.TIMEBASE_MONOTONIC) == AudioRecord.SUCCESS) {
                     place.heard(stamp.framePosition, stamp.nanoTime)
                 }
@@ -133,7 +155,7 @@ internal class ClipSound(projection: MediaProjection, ownUid: Int, private val c
 
             val end = clock.endNs
             if (end != 0L) {
-                val missing = (end - start) * RATE / 1_000_000_000L - written
+                val missing = (end - start) * SOUND_RATE / 1_000_000_000L - written
                 if (missing <= 0) return
                 // The last sound arrives a little after the last picture. Half a second is enough for it.
                 if (!isAlive || System.nanoTime() - end > 500_000_000L) return pad(missing)
@@ -145,7 +167,7 @@ internal class ClipSound(projection: MediaProjection, ownUid: Int, private val c
     private fun pad(samples: Long) {
         var left = samples
         while (left > 0 && !clock.isCancelled) {
-            val count = minOf(left, CHUNK.toLong()).toInt()
+            val count = minOf(left, PACKET.toLong()).toInt()
             encode(silence, 0, count)
             left -= count
         }
@@ -161,7 +183,7 @@ internal class ClipSound(projection: MediaProjection, ownUid: Int, private val c
                 val count = minOf(left, buffer.capacity() / FRAME * FRAME)
                 buffer.clear()
                 buffer.put(data, from, count)
-                codec.queueInputBuffer(index, 0, count, written * 1_000_000L / RATE, 0)
+                codec.queueInputBuffer(index, 0, count, written * 1_000_000L / SOUND_RATE, 0)
                 written += count / FRAME
                 from += count
                 left -= count
@@ -174,7 +196,7 @@ internal class ClipSound(projection: MediaProjection, ownUid: Int, private val c
         while (!clock.isCancelled) {
             val index = codec.dequeueInputBuffer(10_000)
             if (index >= 0) {
-                codec.queueInputBuffer(index, 0, 0, written * 1_000_000L / RATE, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                codec.queueInputBuffer(index, 0, 0, written * 1_000_000L / SOUND_RATE, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
                 break
             }
             carry(0)
@@ -195,15 +217,5 @@ internal class ClipSound(projection: MediaProjection, ownUid: Int, private val c
             codec.releaseOutputBuffer(index, false)
             if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) return true
         }
-    }
-
-    private companion object {
-        const val RATE = 48_000
-
-        /** Bytes per sample: 16 bit, two channels. */
-        const val FRAME = 4
-
-        /** Samples in one packet of AAC. */
-        const val CHUNK = 1024
     }
 }

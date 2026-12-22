@@ -60,8 +60,8 @@ class ClipTimingTest {
         lost: Int = 0,
         givesTimes: Boolean = true,
     ) {
-        val rate = 48_000
-        val delay = 1_600
+        val rate = SOUND_RATE
+        val delay = ENCODER_DELAY
         val random = Random(7)
         val place = SoundPlace(rate, delay)
         val begin = 5_000_000_000L

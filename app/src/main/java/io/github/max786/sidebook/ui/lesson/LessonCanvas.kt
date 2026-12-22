@@ -1,5 +1,6 @@
 package io.github.max786.sidebook.ui.lesson
 
+import android.view.View
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -37,7 +38,6 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.PointerType
-import androidx.compose.ui.input.pointer.changedToDownIgnoreConsumed
 import androidx.compose.ui.input.pointer.motionEventSpy
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChangeIgnoreConsumed
@@ -45,35 +45,33 @@ import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.input.pointer.util.addPointerInputChange
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.toSize
-import androidx.ink.authoring.compose.InProgressStrokes
-import androidx.ink.brush.Brush as InkBrush
-import androidx.ink.strokes.Stroke as FinishedStroke
 import io.github.max786.sidebook.data.Clip
 import io.github.max786.sidebook.data.Settings
 import io.github.max786.sidebook.data.TextBox
-import io.github.max786.sidebook.ink.InkStroke
 import io.github.max786.sidebook.ink.InkTool
 import io.github.max786.sidebook.ink.PageGeometry
 import io.github.max786.sidebook.ink.bounds
 import io.github.max786.sidebook.ink.brush
-import io.github.max786.sidebook.ink.map
 import io.github.max786.sidebook.ui.canvas.Placement
 import io.github.max786.sidebook.ui.canvas.SurfaceTouch
 import io.github.max786.sidebook.ui.canvas.Viewport
+import io.github.max786.sidebook.ui.canvas.WetInkLayer
+import io.github.max786.sidebook.ui.canvas.awaitPen
 import io.github.max786.sidebook.ui.canvas.drawEraser
 import io.github.max786.sidebook.ui.canvas.drawSelectionLine
 import io.github.max786.sidebook.ui.canvas.fit
 import io.github.max786.sidebook.ui.canvas.follow
-import io.github.max786.sidebook.ui.canvas.inkMask
+import io.github.max786.sidebook.ui.canvas.isCancelled
 import io.github.max786.sidebook.ui.canvas.isPen
-import io.github.max786.sidebook.ui.canvas.letInkWrite
+import io.github.max786.sidebook.ui.canvas.landingPen
 import io.github.max786.sidebook.ui.canvas.pinch
-import io.github.max786.sidebook.ui.canvas.rememberWorldTransform
+import io.github.max786.sidebook.ui.canvas.write
 import io.github.max786.sidebook.ui.theme.Theme
 import kotlinx.coroutines.CoroutineScope
 import kotlin.math.abs
@@ -99,7 +97,8 @@ fun LessonCanvas(
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
     val current = spreads.getOrNull(pager.currentPage)
-    val touch = remember(model, pager, viewport) { TouchState(model, pager, viewport, scope) }
+    val view = LocalView.current
+    val touch = remember(model, pager, viewport, view) { TouchState(model, pager, viewport, view, scope) }
     touch.spreads = spreads
     touch.settings = settings
     touch.dp = density.density
@@ -140,7 +139,7 @@ private fun InkArea(touch: TouchState, spreads: List<Spread>, afterLastPage: @Co
     Box(
         Modifier
             .fillMaxSize()
-            .motionEventSpy { touch.watchButtons(it) }
+            .motionEventSpy { touch.see(it) }
             .pointerInput(touch) { handleTouches(touch) },
     ) {
         HorizontalPager(
@@ -156,21 +155,7 @@ private fun InkArea(touch: TouchState, spreads: List<Spread>, afterLastPage: @Co
 
         val current = spreads.getOrNull(pager.currentPage)
         val placement = viewport.placement
-        val pen = touch.settings.pen
-        val brush: InkBrush? = when (model.tool) {
-            Tool.Pen -> remember(pen.color, pen.penSize) { InkTool.Pen.brush(pen.color, pen.penSize) }
-            Tool.Highlighter -> remember(pen.highlighterColor, pen.highlighterSize) {
-                InkTool.Highlighter.brush(pen.highlighterColor, pen.highlighterSize)
-            }
-            else -> null
-        }
-        InProgressStrokes(
-            defaultBrush = brush,
-            nextBrush = { if (touch.mayWrite) brush else null },
-            pointerEventToWorldTransform = rememberWorldTransform(placement),
-            maskPath = remember(current, placement, touch.size) { inkMask(touch.size, current?.pages.orEmpty().map { it.bounds }, placement) },
-            onStrokesFinished = { touch.finished(it) },
-        )
+        WetInkLayer(touch.wet)
         SelectionOutline(model, current, placement)
         TouchMarks(touch)
     }
@@ -211,8 +196,9 @@ private fun SpreadView(model: LessonModel, spread: Spread, viewport: Viewport) {
             ) {
                 PageView(
                     ref = ref,
-                    ink = model.inkOf(ref.id).orEmpty(),
+                    ink = { model.inkOf(ref.id).orEmpty() },
                     scale = drawScale,
+                    asPicture = isOpen,
                     notesHidden = model.notesHidden,
                     lifted = selection,
                     typing = edit?.box?.id,
@@ -264,8 +250,9 @@ internal class TouchState(
     val model: LessonModel,
     val pager: PagerState,
     viewport: Viewport,
+    view: View,
     scope: CoroutineScope,
-) : SurfaceTouch(viewport, scope) {
+) : SurfaceTouch(viewport, view, scope) {
     var spreads: List<Spread> = emptyList()
     var settings: Settings = Settings()
     lateinit var actions: CanvasActions
@@ -279,21 +266,12 @@ internal class TouchState(
     val spread: Spread? get() = spreads.getOrNull(pager.currentPage)
     fun erases(change: PointerInputChange) = model.tool == Tool.Eraser || penErases(change)
 
-    fun finished(strokes: List<FinishedStroke>) {
-        val spread = spread ?: return
-        val tool = if (model.tool == Tool.Highlighter) InkTool.Highlighter else InkTool.Pen
-        strokes.groupBy { stroke ->
-            val start = stroke.inputs[0]
-            spread.nearestPage(Offset(start.x, start.y))
-        }.forEach { (placed, onPage) ->
-            model.addStrokes(
-                placed.ref.id,
-                onPage.map { stroke ->
-                    if (placed.offset == Offset.Zero) InkStroke(tool, stroke)
-                    else InkStroke(tool, FinishedStroke(stroke.brush, stroke.inputs.map(1f, -placed.offset.x, -placed.offset.y)))
-                },
-            )
-        }
+    /** A page that is still turning lies flat at once, so that the ink ends up where the pen is. */
+    override fun holdStill() {
+        val target = pager.targetPage
+        super.holdStill()
+        if (pager.currentPage != target || pager.currentPageOffsetFraction != 0f) pager.requestScrollToPage(target)
+        spread?.let { viewport.open(it.key, it.size) }
     }
 
     fun dragPage(dx: Float) {
@@ -369,45 +347,54 @@ internal class TouchState(
     override fun onSwiped(dx: Float) = turnTo(pager.currentPage + if (dx < 0) 1 else -1)
 }
 
-/**
- * Watches every touch before the ink layer sees it, and takes away those that should not leave
- * ink. The ink layer ignores a pointer that was consumed when it went down, and drops a stroke
- * whose pointer is consumed later.
- */
+/** Every touch on the pages, from the first finger or the pen until nothing touches the screen. */
 private suspend fun PointerInputScope.handleTouches(touch: TouchState) = awaitEachGesture {
-    touch.mayWrite = false
     val first = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
     val model = touch.model
+    var pen: PointerInputChange? = null
     when {
         // There is nothing to write on after the last page.
-        touch.spread == null -> navigate(touch, first)
-        first.isPen -> usePen(touch, first)
-        model.writing && touch.settings.drawWithFinger && first.type == PointerType.Touch -> useTool(touch, first)
+        touch.spread == null -> pen = navigate(touch, first)
+        first.isPen -> pen = first
+        touch.isRestingHand(first) -> Unit
+        model.writing && touch.settings.drawWithFinger && first.type == PointerType.Touch -> pen = useTool(touch, first)
         // A mouse writes too. Only the first button: the others are for scrolling and menus.
-        model.writing && first.type == PointerType.Mouse -> useTool(touch, first)
-        else -> navigate(touch, first)
+        model.writing && first.type == PointerType.Mouse -> pen = useTool(touch, first)
+        else -> pen = navigate(touch, first)
     }
+    // The hand often stays on the screen from one stroke to the next.
+    while (true) pen = usePen(touch, pen ?: awaitPen() ?: break)
 }
 
-private suspend fun AwaitPointerEventScope.usePen(touch: TouchState, first: PointerInputChange) {
-    touch.stopMotion()
+private suspend fun AwaitPointerEventScope.usePen(touch: TouchState, first: PointerInputChange): PointerInputChange? {
+    touch.holdStill()
+    if (touch.spread == null) return navigate(touch, first)
     touch.actions.onPenSeen()
     if (!touch.model.writing) touch.model.startWriting()
-    useTool(touch, first)
+    return useTool(touch, first)
 }
 
-private suspend fun AwaitPointerEventScope.useTool(touch: TouchState, first: PointerInputChange) {
-    touch.spread?.nearestPage(touch.toPoints(first.position))?.let { touch.model.touched(it.ref.id) }
+/** Returns the pen when it came down while a finger was at work. */
+private suspend fun AwaitPointerEventScope.useTool(touch: TouchState, first: PointerInputChange): PointerInputChange? {
+    touch.holdStill()
+    val model = touch.model
+    val placed = touch.spread?.nearestPage(touch.toPoints(first.position)) ?: return null
+    model.touched(placed.ref.id)
+    model.notesHidden = false
     when {
         touch.erases(first) -> erase(touch, first)
-        touch.model.tool == Tool.Select -> select(touch, first)
-        touch.model.tool == Tool.Text -> placeText(touch, first)
+        model.tool == Tool.Select -> select(touch, first)
+        model.tool == Tool.Text -> placeText(touch, first)
         else -> {
-            touch.model.finishText()
-            touch.model.clearSelection()
-            letInkWrite(touch, first)?.let { usePen(touch, it) }
+            model.finishText()
+            model.clearSelection()
+            val pen = touch.settings.pen
+            val tool = if (model.tool == Tool.Highlighter) InkTool.Highlighter else InkTool.Pen
+            val brush = if (tool == InkTool.Highlighter) tool.brush(pen.highlighterColor, pen.highlighterSize) else tool.brush(pen.color, pen.penSize)
+            return write(touch, first, placed.bounds, tool, brush) { model.addStrokes(placed.ref.id, listOf(it)) }
         }
     }
+    return null
 }
 
 private suspend fun AwaitPointerEventScope.erase(touch: TouchState, first: PointerInputChange) {
@@ -519,8 +506,8 @@ private suspend fun AwaitPointerEventScope.placeText(touch: TouchState, first: P
     }
 }
 
-/** One finger turns pages, or moves the page when it is zoomed in. */
-private suspend fun AwaitPointerEventScope.navigate(touch: TouchState, first: PointerInputChange) {
+/** One finger turns pages, or moves the page when it is zoomed in. Returns the pen when it takes over. */
+private suspend fun AwaitPointerEventScope.navigate(touch: TouchState, first: PointerInputChange): PointerInputChange? {
     first.consume()
     touch.stopMotion()
     val velocity = VelocityTracker()
@@ -531,21 +518,20 @@ private suspend fun AwaitPointerEventScope.navigate(touch: TouchState, first: Po
     var ignored = false
     while (true) {
         val event = awaitPointerEvent(PointerEventPass.Initial)
-        val pen = event.changes.firstOrNull { it.isPen && it.changedToDownIgnoreConsumed() }
-        if (pen != null) {
-            // What looked like a finger was the hand holding the pen.
-            event.changes.forEach { if (!it.isPen) it.consume() }
-            if (turning) touch.turnTo(touch.pager.currentPage)
-            usePen(touch, pen)
-            return
+        if (event.isCancelled) {
+            if (turning) touch.turnTo(touch.pager.currentPage) else touch.settle()
+            return null
         }
+        // What looked like a finger was the hand holding the pen.
+        val pen = event.landingPen()
         event.changes.forEach { it.consume() }
+        if (pen != null) return pen
         if (event.changes.count { it.pressed } > 1) {
             if (turning) touch.turnTo(touch.pager.currentPage)
             pinch(touch)
-            return
+            return null
         }
-        val change = event.changes.firstOrNull { it.id == first.id } ?: return
+        val change = event.changes.firstOrNull { it.id == first.id } ?: return null
         if (!change.pressed) {
             when {
                 turning -> touch.releasePage(velocity.calculateVelocity().x)
@@ -553,7 +539,7 @@ private suspend fun AwaitPointerEventScope.navigate(touch: TouchState, first: Po
                 !ignored && change.uptimeMillis - first.uptimeMillis < viewConfiguration.longPressTimeoutMillis ->
                     touch.tap(change.position, change.uptimeMillis)
             }
-            return
+            return null
         }
         velocity.addPointerInputChange(change)
         val step = change.positionChangeIgnoreConsumed()

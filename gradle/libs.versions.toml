@@ -39,8 +39,6 @@ compose-ui-tooling = { module = "androidx.compose.ui:ui-tooling" }
 compose-ui-test-junit4 = { module = "androidx.compose.ui:ui-test-junit4" }
 compose-ui-test-manifest = { module = "androidx.compose.ui:ui-test-manifest" }
 
-ink-authoring = { module = "androidx.ink:ink-authoring-android", version.ref = "ink" }
-ink-authoring-compose = { module = "androidx.ink:ink-authoring-compose", version.ref = "ink" }
 ink-brush = { module = "androidx.ink:ink-brush", version.ref = "ink" }
 ink-geometry = { module = "androidx.ink:ink-geometry", version.ref = "ink" }
 ink-nativeloader = { module = "androidx.ink:ink-nativeloader", version.ref = "ink" }
