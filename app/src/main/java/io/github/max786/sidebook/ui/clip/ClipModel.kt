@@ -129,13 +129,17 @@ class ClipModel(
         return Mark(newId(), start, (start + NOTE_MS).coerceAtMost(clip.durationMs))
     }
 
+    /** Until [endGesture], everything that is moved or erased is undone as one. Ends what the other hand is doing. */
     fun beginGesture() {
+        endGesture()
         gestureStart = content()
     }
 
     fun erase(atMs: Long, from: Offset, to: Offset, radius: Float, whole: Boolean) {
         val layers = ink ?: return
         val clip = clip() ?: return
+        // When the other hand lets go of a note, that ends this sweep too.
+        if (gestureStart == null) beginGesture()
         var changed = false
         val after = layers.toMutableMap()
         for (mark in shown(clip, atMs)) {
@@ -319,6 +323,8 @@ class ClipModel(
     private fun content(): Content? = clip()?.let { Content(it.marks, ink ?: return null) }
 
     private fun edit(change: (Content) -> Content) {
+        // The other hand may still be moving a note.
+        endGesture()
         val before = content() ?: return
         val after = change(before)
         if (after == before) return

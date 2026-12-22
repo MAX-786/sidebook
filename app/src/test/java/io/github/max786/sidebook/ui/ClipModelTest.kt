@@ -189,4 +189,28 @@ class ClipModelTest {
         assertEquals(note, marks.single())
         assertFalse(model.canUndo)
     }
+
+    @Test
+    fun `what two hands do at the same time is undone one by one`() {
+        val note = marks.single()
+        val later = note.copy(startMs = 500, endMs = 3_500)
+        fun whileNoteIsMoved(change: () -> Unit) {
+            model.beginGesture()
+            model.dragMark(later)
+            change()
+            model.endGesture()
+            assertNotEquals(listOf(later), marks)
+            model.undo()
+            assertEquals(listOf(later), marks)
+            model.undo()
+            assertEquals(listOf(note), marks)
+            assertFalse(model.canUndo)
+        }
+        whileNoteIsMoved { type("left hand") }
+        whileNoteIsMoved {
+            model.beginGesture()
+            model.dragText(note.texts.single(), Offset(10f, 10f))
+            model.endGesture()
+        }
+    }
 }
