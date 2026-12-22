@@ -21,6 +21,10 @@ import io.github.max786.sidebook.ui.AppHost
 import io.github.max786.sidebook.ui.Arrival
 import io.github.max786.sidebook.ui.SidebookRoot
 import io.github.max786.sidebook.ui.kit.EdgeBesidePen
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 
 class MainActivity : ComponentActivity(), AppHost {
     private val edge by lazy { EdgeBesidePen(window.decorView) }
@@ -78,6 +82,9 @@ class MainActivity : ComponentActivity(), AppHost {
     override fun onStop() {
         graph.capture.appIs(AppPlace.Hidden)
         super.onStop()
+        // An app that is swiped away ends right after this, a second later at most. So there is no use in waiting longer.
+        val written = graph.scope.launch(Dispatchers.IO) { graph.notes.flush() }
+        runBlocking { withTimeoutOrNull(1_000) { written.join() } }
     }
 
     override fun onMultiWindowModeChanged(isInMultiWindowMode: Boolean, newConfig: Configuration) {

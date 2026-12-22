@@ -173,7 +173,8 @@ fun LessonScreen(
             else -> done()
         }
     }
-    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { model.finishText() }
+    // Android may end the app from now on. Whoever comes back types on where they were.
+    LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { model.saveText() }
 
     LaunchedEffect(onReturnToVideo != null) {
         val shown = settings.hintsSeen.count { it.startsWith(VIDEO_HINT) }
