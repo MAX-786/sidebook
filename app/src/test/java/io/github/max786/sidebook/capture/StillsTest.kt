@@ -47,6 +47,16 @@ class StillsTest {
             }
         }
         assertEquals(app, inApp.withoutBars(app))
+        // One half of a divided screen has round corners, and only a part of that line.
+        val half = Pixels(1267, 1600) { x, y ->
+            val fromSide = minOf(x, 1266 - x)
+            when {
+                y > 1599 - (48 - fromSide) -> 0xFF202126.toInt()
+                y in 48 until 1536 || (x > 1060 && y in 1564..1572) -> grey
+                else -> black
+            }
+        }
+        assertEquals(IntRect(0, 48, 1267, 1536), half.withoutBars(IntRect(0, 48, 1267, 1536)))
         // An app that goes on behind the line for gestures keeps that part.
         val page = Pixels(2560, 1600) { x, y -> if (y < 48) black else grey + x / 16 }
         assertEquals(IntRect(0, 48, 2560, 1600), page.withoutBars(app))
@@ -71,6 +81,21 @@ class StillsTest {
         val slide = screen(2560, 1600, IntRect(900, 780, 1600, 820))
         assertFalse(slide.isBlack())
         assertTrue(slide.isBlack(share = 0.97f))
+    }
+
+    @Test
+    fun `on a divided screen the other side is captured`() {
+        val screen = IntRect(0, 0, 2560, 1600)
+        assertEquals(IntRect(0, 0, 1267, 1600), screen.beside(IntRect(1287, 0, 2560, 1600), divider = 20))
+        assertEquals(IntRect(1293, 0, 2560, 1600), screen.beside(IntRect(0, 0, 1273, 1600), divider = 20))
+        // With a strip of buttons below both.
+        assertEquals(IntRect(0, 0, 1267, 1600), screen.beside(IntRect(1287, 48, 2560, 1480), divider = 20))
+        val upright = IntRect(0, 0, 1600, 2560)
+        assertEquals(IntRect(0, 0, 1600, 1267), upright.beside(IntRect(0, 1287, 1600, 2560), divider = 20))
+        assertEquals(IntRect(0, 1293, 1600, 2560), upright.beside(IntRect(0, 0, 1600, 1273), divider = 20))
+        // A small window above the video, and one that leaves next to nothing.
+        assertEquals(screen, screen.beside(IntRect(1200, 300, 2200, 1300), divider = 20))
+        assertEquals(screen, screen.beside(IntRect(40, 0, 2560, 1600), divider = 20))
     }
 
     @Test

@@ -161,13 +161,17 @@ fun LessonScreen(
         }
     }
 
-    // Whoever came from a video goes back to it. Otherwise back leaves the writing first.
-    BackHandler(enabled = model.editing != null || model.selection != null || onReturnToVideo != null || (model.writing && !write)) {
+    // Whoever came from a video goes back to it. When that is beside this screen, the page stays, to read.
+    fun done() {
+        model.stopWriting()
+        onReturnToVideo?.invoke()
+    }
+    // Back leaves the writing first, unless there was nothing before it.
+    BackHandler(enabled = model.editing != null || model.selection != null || (model.writing && (!write || onReturnToVideo != null))) {
         when {
             model.editing != null -> model.finishText()
             model.selection != null -> model.clearSelection()
-            onReturnToVideo != null -> onReturnToVideo()
-            else -> model.stopWriting()
+            else -> done()
         }
     }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { model.finishText() }
@@ -413,10 +417,7 @@ fun LessonScreen(
                             onBack()
                         },
                         onTitle = if (practising) null else ({ renaming = true }),
-                        onDone = {
-                            model.finishText()
-                            if (onReturnToVideo != null) onReturnToVideo() else model.stopWriting()
-                        },
+                        onDone = ::done,
                     ) { close -> PageMenu(current?.page, settings.drawWithFinger, writing = true, menuActions, close) }
                 } else {
                     Fade(chrome) {

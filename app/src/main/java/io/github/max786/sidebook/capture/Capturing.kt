@@ -158,7 +158,7 @@ internal class Capturing(private val service: CaptureService, private val graph:
 
     // The tab
 
-    private fun onTap() {
+    fun onTap() {
         val clip = endOfClip
         if (clip != null) {
             clip.complete(Unit)
@@ -349,10 +349,13 @@ internal class Capturing(private val service: CaptureService, private val graph:
                 val recorder = withContext(encoding) {
                     ClipRecorder(share.screen, share.projection, service.applicationInfo.uid, region, File(clips, "${newId()}.mp4"), withSound)
                 }
-                tab.look = TabLook.Recording(SystemClock.elapsedRealtime(), limitMs, isInClip)
+                val look = TabLook.Recording(SystemClock.elapsedRealtime(), limitMs, isInClip)
+                tab.look = look
                 try {
                     withTimeoutOrNull(limitMs) { end.await() }
                 } finally {
+                    // Shows that the tap was noticed. Not in the clip, which still gets its last picture.
+                    if (!isInClip) tab.look = look.copy(endedAtMs = SystemClock.elapsedRealtime())
                     withContext(NonCancellable) { clip = withContext(encoding) { recorder.stop() } }
                 }
             } catch (failure: CancellationException) {
@@ -387,11 +390,23 @@ internal class Capturing(private val service: CaptureService, private val graph:
         }
     }
 
-    /** The screen without the windows of this app, and the part of it that the bars of the system left [free]. */
-    private class Seen(val screen: Bitmap, val free: IntRect) {
-        fun isBlack(share: Float = 0.999f) = screen.pixels(free).isBlack(share)
+    /** The screen without the tab. Other apps are in the part [others], and the bars of the system left [free]. */
+    private class Seen(val screen: Bitmap, private val others: IntRect, free: IntRect) {
+        private val video = others.intersect(free)
 
-        fun part(area: Area?): IntRect = area?.on(screen.width, screen.height) ?: screen.pixels().withoutBars(free)
+        fun isBlack(share: Float = 0.999f) = screen.pixels(video).isBlack(share)
+
+        fun part(area: Area?): IntRect = area?.on(screen.width, screen.height)
+            ?: screen.pixels(others).withoutBars(video.translate(-others.topLeft)).translate(others.topLeft)
+    }
+
+    /** All of the screen, or the other side of it when this app has taken one. */
+    private fun others(): IntRect {
+        val screen = windows.screen()
+        val all = IntRect(0, 0, screen.width, screen.height)
+        val own = if (control.place.value == AppPlace.BesideOthers) control.window() else null
+        // The line between the two sides is 10 dp wide.
+        return if (own == null) all else all.beside(own, divider = screen.dpi / 16)
     }
 
     /** Null when it did not work, and the user knows. */
@@ -407,6 +422,7 @@ internal class Capturing(private val service: CaptureService, private val graph:
         beside.close()
         val now = windows.screen()
         val free = windows.free()
+        val others = others()
         var picture = share.screen.still(now)
         val first = picture
         if (first != null && withContext(Dispatchers.Default) { first.pixels().isBlack() }) {
@@ -416,7 +432,7 @@ internal class Capturing(private val service: CaptureService, private val graph:
         }
         windows.show()
         if (picture == null) beside.show(Beside.Words("The screen could not be captured. Please try again."))
-        return picture?.let { Seen(it, free) }
+        return picture?.let { Seen(it, others, free) }
     }
 
     // Afterwards

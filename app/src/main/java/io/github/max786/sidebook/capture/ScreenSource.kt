@@ -83,7 +83,12 @@ class ScreenSource(private val projection: MediaProjection, size: ScreenSize) {
         texture.updateTexImage()
         texture.getTransformMatrix(matrix)
         if (!on) return
-        hasFrame = true
+        if (!hasFrame) {
+            // The first frame of a display that was just turned on can arrive before the GPU has painted
+            // all of it, and what is missing is black. This thread has nothing else to do.
+            Thread.sleep(PAINTED_AFTER_MS)
+            hasFrame = true
+        }
         while (waiting.isNotEmpty()) waiting.removeFirst().invoke()
         recorder?.onFrame(texture.timestamp)
         turnOffIfUnused()
@@ -204,5 +209,6 @@ class ScreenSource(private val projection: MediaProjection, size: ScreenSize) {
     private companion object {
         const val TAG = "Sidebook"
         const val FIRST_FRAME_MS = 1_500L
+        const val PAINTED_AFTER_MS = 50L
     }
 }

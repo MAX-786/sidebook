@@ -3,6 +3,7 @@ package io.github.max786.sidebook.capture
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
+import androidx.compose.ui.unit.IntRect
 import io.github.max786.sidebook.data.SettingsStore
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay
@@ -29,6 +30,10 @@ class CaptureControl(private val settings: SettingsStore) {
 
     internal val place = MutableStateFlow(AppPlace.Hidden)
 
+    /** Tells where the window of this app is on the screen. Asked when it matters, because it can be moved. */
+    internal var window: () -> IntRect? = { null }
+        private set
+
     /** Set by the service while the tab is on the screen. */
     internal var running: Capturing? = null
 
@@ -42,13 +47,22 @@ class CaptureControl(private val settings: SettingsStore) {
     /** Android lets the app see the screen at the moment. */
     val isSharing: StateFlow<Boolean> = sharing.asStateFlow()
 
-    fun appIs(where: AppPlace) {
+    fun appIs(where: AppPlace, window: () -> IntRect? = { null }) {
+        this.window = window
         place.value = where
     }
 
     fun aimAt(target: CaptureTarget) {
         aim.value = target
         if (target is CaptureTarget.Into) settings.update { it.copy(captureLessonId = target.lessonId) }
+    }
+
+    /** The same as a tap on the tab. False when the screen is not shared, which only the user can change. */
+    fun captureNow(target: CaptureTarget): Boolean {
+        val capturing = running?.takeIf { isSharing.value } ?: return false
+        aimAt(target)
+        capturing.onTap()
+        return true
     }
 
     /** Lets the video go on that was paused for a capture, as soon as this app has made room for it. */

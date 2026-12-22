@@ -96,8 +96,8 @@ interface AppHost {
 
     fun stopCapture()
 
-    /** Goes back to the video app and lets the video play on. */
-    fun returnToVideo()
+    /** Makes room for the video and lets it play on. False when this app stays, because the video is beside it. */
+    fun returnToVideo(): Boolean
 }
 
 @Composable
@@ -153,18 +153,20 @@ private fun Screens(host: AppHost, arrivals: Flow<Arrival>) {
             }
         }
     }
+    /** Leaves the page to read, with nothing left over from the capture. */
+    fun endCapture() {
+        stack.removeAll { it is ClipDestination && it.fromCapture }
+        for (i in stack.indices) (stack[i] as? LessonDestination)?.takeIf { it.fromCapture }?.let { stack[i] = it.copy(write = false, fromCapture = false) }
+    }
     // Only while there is a tab to go back to.
     var wentBack by remember { mutableStateOf(false) }
     val returnToVideo: (() -> Unit)? = if (captureTarget == null) null else ({
-        wentBack = true
-        host.returnToVideo()
+        if (host.returnToVideo()) wentBack = true else if (stack.lastOrNull() is ClipDestination) endCapture()
     })
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
         if (!wentBack) return@LifecycleEventEffect
         wentBack = false
-        // Whoever opens the app from the launcher after that finds the page to read, with nothing left over.
-        stack.removeAll { it is ClipDestination && it.fromCapture }
-        for (i in stack.indices) (stack[i] as? LessonDestination)?.takeIf { it.fromCapture }?.let { stack[i] = it.copy(write = false, fromCapture = false) }
+        endCapture()
     }
     val openLesson: (String, String?) -> Unit = { lessonId, pageId -> stack[stack.lastIndex] = LessonDestination(lessonId, pageId) }
     val capture: (String) -> Unit = { lessonId -> host.startCapture(CaptureTarget.Into(lessonId)) }

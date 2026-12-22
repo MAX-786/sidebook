@@ -29,7 +29,7 @@ sealed interface TabLook {
     data object Asleep : TabLook
 
     /** [slim] while the tab would otherwise be in the clip itself. */
-    data class Recording(val startedAtMs: Long, val limitMs: Long, val slim: Boolean) : TabLook
+    data class Recording(val startedAtMs: Long, val limitMs: Long, val slim: Boolean, val endedAtMs: Long? = null) : TabLook
 }
 
 /** The tab at the edge of the screen. Tap it, hold it, or drag it to another place. */

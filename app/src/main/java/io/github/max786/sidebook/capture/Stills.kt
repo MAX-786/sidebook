@@ -57,22 +57,22 @@ class Pixels(val width: Int, val height: Int, private val color: (x: Int, y: Int
         x !in app.left until app.right || (0..SAMPLES).all { isDark(x, top + it * (bottom - 1 - top) / SAMPLES) }
     }.size
 
-    /** True for a strip of its own beside the app. Buttons and the line for gestures leave its long edges free. */
+    /**
+     * True for a strip of its own beside the app. Buttons and the line for gestures leave its long edges
+     * free. Its ends do not count: on a divided screen the corners are round.
+     */
     private fun isStrip(strip: IntRect): Boolean {
         if (strip.width <= 0 || strip.height <= 0) return false
-        val plain = color(strip.left, strip.top)
-        return (0..SAMPLES).all {
+        val isWide = strip.width > strip.height
+        val edges = (CORNER..SAMPLES - CORNER).flatMap {
             val x = strip.left + it * (strip.width - 1) / SAMPLES
             val y = strip.top + it * (strip.height - 1) / SAMPLES
-            if (strip.width > strip.height) isLike(plain, x, strip.top) && isLike(plain, x, strip.bottom - 1)
-            else isLike(plain, strip.left, y) && isLike(plain, strip.right - 1, y)
+            if (isWide) listOf(color(x, strip.top), color(x, strip.bottom - 1)) else listOf(color(strip.left, y), color(strip.right - 1, y))
         }
+        return edges.all { isLike(edges.first(), it) }
     }
 
-    private fun isLike(plain: Int, x: Int, y: Int): Boolean {
-        val c = color(x, y)
-        return intArrayOf(0, 8, 16).all { abs((c shr it and 0xFF) - (plain shr it and 0xFF)) <= 6 }
-    }
+    private fun isLike(a: Int, b: Int) = intArrayOf(0, 8, 16).all { abs((a shr it and 0xFF) - (b shr it and 0xFF)) <= 6 }
 
     private fun isDark(x: Int, y: Int): Boolean {
         val c = color(x, y)
@@ -82,13 +82,25 @@ class Pixels(val width: Int, val height: Int, private val color: (x: Int, y: Int
     private companion object {
         const val STEP = 24
         const val SAMPLES = 60
+        const val CORNER = 3
         const val SMALLEST_BAR = 0.015f
     }
 }
 
-fun Bitmap.pixels() = Pixels(width, height, ::getPixel)
+fun Bitmap.pixels(part: IntRect = IntRect(0, 0, width, height)) = Pixels(part.width, part.height) { x, y -> getPixel(part.left + x, part.top + y) }
 
-fun Bitmap.pixels(part: IntRect) = Pixels(part.width, part.height) { x, y -> getPixel(part.left + x, part.top + y) }
+/**
+ * What a [window] on one side of this screen leaves to others, without the [divider] between them. A small
+ * window somewhere above another app leaves everything.
+ */
+fun IntRect.beside(window: IntRect, divider: Int): IntRect {
+    val rest = when {
+        window.height > height * MOST -> if (window.center.x > center.x) copy(right = window.left - divider) else copy(left = window.right + divider)
+        window.width > width * MOST -> if (window.center.y > center.y) copy(bottom = window.top - divider) else copy(top = window.bottom + divider)
+        else -> this
+    }
+    return if (rest.width < SMALLEST || rest.height < SMALLEST) this else rest
+}
 
 /** This area on a screen of the given size. */
 fun Area.on(width: Int, height: Int): IntRect {
@@ -102,3 +114,6 @@ fun Bitmap.cut(part: IntRect): Bitmap =
     else Bitmap.createBitmap(this, part.left, part.top, part.width, part.height)
 
 private const val SMALLEST = 48
+
+/** A window that takes a side of the screen can still leave a strip for the bars of the system. */
+private const val MOST = 0.85f

@@ -9,6 +9,7 @@ import android.view.MotionEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.ui.unit.IntRect
 import androidx.core.content.IntentCompat
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.Lifecycle
@@ -85,15 +86,27 @@ class MainActivity : ComponentActivity(), AppHost {
         if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) tellPlace()
     }
 
-    private fun tellPlace() = graph.capture.appIs(if (isInMultiWindowMode) AppPlace.BesideOthers else AppPlace.InFront)
+    private fun tellPlace() = graph.capture.appIs(if (isInMultiWindowMode) AppPlace.BesideOthers else AppPlace.InFront, ::place)
 
-    override fun startCapture(target: CaptureTarget) = startActivity(CaptureActivity.start(this, target, fromApp = true))
+    private fun place(): IntRect {
+        val view = window.decorView
+        val (x, y) = IntArray(2).also(view::getLocationOnScreen)
+        return IntRect(x, y, x + view.width, y + view.height)
+    }
+
+    override fun startCapture(target: CaptureTarget) {
+        // Beside the video there is no need to make room for it first.
+        if (isInMultiWindowMode && graph.capture.captureNow(target)) return
+        startActivity(CaptureActivity.start(this, target, fromApp = true))
+    }
 
     override fun stopCapture() = graph.capture.stop()
 
-    override fun returnToVideo() {
-        if (!isInMultiWindowMode) moveTaskToBack(true)
+    override fun returnToVideo(): Boolean {
+        val leaves = !isInMultiWindowMode
+        if (leaves) moveTaskToBack(true)
         graph.capture.resumeVideo()
+        return leaves
     }
 
     companion object {

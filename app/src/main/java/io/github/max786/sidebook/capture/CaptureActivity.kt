@@ -157,9 +157,9 @@ class CaptureActivity : ComponentActivity() {
         super.onDestroy()
     }
 
-    /** Makes room for the video, and opens it if it is known. */
+    /** Makes room for the video, and opens it if it is known. On a divided screen it is there already. */
     private fun leave(target: CaptureTarget) {
-        if (intent.getBooleanExtra(EXTRA_FROM_APP, false)) {
+        if (intent.getBooleanExtra(EXTRA_FROM_APP, false) && !isInMultiWindowMode) {
             val lesson = (target as? CaptureTarget.Into)?.let { graph.notes.lesson(it.lessonId) }
             val last = lesson?.pages?.lastOrNull { it.moment?.positionMs != null }?.moment
             // Only with a link. Without one, the video is most likely the app that was open before.

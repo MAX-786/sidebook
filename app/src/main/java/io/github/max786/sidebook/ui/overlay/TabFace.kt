@@ -93,7 +93,7 @@ fun TabFace(look: TabLook, isHeld: Boolean, onRight: Boolean, opacity: Float) {
 private fun Running(look: TabLook.Recording) {
     val elapsed by elapsedMs(look)
     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Icon(Icons.Stop, null, tint = Color.White, modifier = Modifier.size(20.dp))
+        Icon(Icons.Stop, null, tint = Color.White.copy(alpha = if (look.endedAtMs == null) 1f else 0.4f), modifier = Modifier.size(20.dp))
         Text(formatTime(elapsed), style = Type.number.copy(fontSize = 11.5.sp, lineHeight = 14.sp), color = Color.White, maxLines = 1)
     }
 }
@@ -110,7 +110,7 @@ private fun TimeLeft(look: TabLook.Recording) {
 @Composable
 private fun elapsedMs(look: TabLook.Recording) = produceState(0L, look) {
     while (true) {
-        value = SystemClock.elapsedRealtime() - look.startedAtMs
+        value = (look.endedAtMs ?: SystemClock.elapsedRealtime()) - look.startedAtMs
         delay(200)
     }
 }
