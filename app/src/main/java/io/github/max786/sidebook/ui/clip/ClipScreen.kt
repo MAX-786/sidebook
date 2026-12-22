@@ -139,11 +139,18 @@ fun ClipScreen(
 
     val focus = remember { FocusRequester() }
     LaunchedEffect(model.editing == null) { if (model.editing == null) focus.requestFocus() }
+
+    fun returnToVideo() {
+        model.finishText()
+        // It can take seconds until this screen is stopped. The clip would be heard over the video, and be taken for it.
+        player.pause()
+        onReturnToVideo?.invoke()
+    }
     BackHandler(enabled = model.editing != null || model.selectedId != null || onReturnToVideo != null) {
         when {
             model.editing != null -> model.finishText()
             model.selectedId != null -> model.select(null)
-            else -> onReturnToVideo?.invoke()
+            else -> returnToVideo()
         }
     }
 
@@ -197,7 +204,7 @@ fun ClipScreen(
                     SbIconButton(Icons.Redo, "Redo", model::redo, enabled = model.canRedo)
                     ClipMenu(model, clip) { onShareClip(file, lesson?.title.orEmpty()) }
                     if (onReturnToVideo != null) {
-                        SbButton("Done", { model.finishText(); onReturnToVideo() }, Modifier.padding(start = 6.dp))
+                        SbButton("Done", ::returnToVideo, Modifier.padding(start = 6.dp))
                     } else if (!compact) {
                         SbButton("Done", onBack, Modifier.padding(start = 6.dp))
                     }
