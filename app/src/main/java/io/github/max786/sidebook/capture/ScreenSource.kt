@@ -9,6 +9,8 @@ import android.opengl.EGLSurface
 import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
+import android.os.Looper
+import android.os.Message
 import android.os.Process
 import android.util.Log
 import android.view.Surface
@@ -55,6 +57,19 @@ class ScreenSource(private val projection: MediaProjection, size: ScreenSize) {
     private var recorder: FrameListener? = null
     private val waiting = ArrayDeque<() -> Unit>()
 
+    /**
+     * The screen was turned, and what it shows lies small in the middle of the picture. From Android 14
+     * on, this is known before the first such picture. The rest of the app learns it a good deal later.
+     */
+    @Volatile
+    internal var isTurned = false
+        private set
+    private val turns = object : MediaProjection.Callback() {
+        override fun onCapturedContentResize(width: Int, height: Int) {
+            isTurned = width > height != size.width > size.height
+        }
+    }
+
     init {
         try {
             call {
@@ -64,6 +79,7 @@ class ScreenSource(private val projection: MediaProjection, size: ScreenSize) {
                 texture.setDefaultBufferSize(size.width, size.height)
                 texture.setOnFrameAvailableListener({ onFrameAvailable() }, handler)
                 surface = Surface(texture)
+                projection.registerCallback(turns, AtOnce(thread.looper))
                 display = createDisplay()
             }
         } catch (failure: Exception) {
@@ -102,6 +118,7 @@ class ScreenSource(private val projection: MediaProjection, size: ScreenSize) {
         on = true
         // The texture still holds an old picture.
         hasFrame = false
+        isTurned = false
         display.surface = surface
     }
 
@@ -169,6 +186,7 @@ class ScreenSource(private val projection: MediaProjection, size: ScreenSize) {
         size = now
         handler.post {
             hasFrame = false
+            isTurned = false
             texture.setDefaultBufferSize(now.width, now.height)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 display.resize(now.width, now.height, now.dpi)
@@ -190,6 +208,7 @@ class ScreenSource(private val projection: MediaProjection, size: ScreenSize) {
         try {
             call {
                 isReleased = true
+                projection.unregisterCallback(turns)
                 if (::display.isInitialized) display.release()
                 if (::surface.isInitialized) surface.release()
                 if (::texture.isInitialized) texture.release()
@@ -208,6 +227,14 @@ class ScreenSource(private val projection: MediaProjection, size: ScreenSize) {
         val task = FutureTask(block)
         check(handler.post(task)) { "The session has ended" }
         return task.get(4, TimeUnit.SECONDS)
+    }
+
+    /** Lets a callback run where it comes from. In the queue of the thread, it would stand behind the next picture. */
+    private class AtOnce(looper: Looper) : Handler(looper) {
+        override fun sendMessageAtTime(message: Message, uptimeMs: Long): Boolean {
+            dispatchMessage(message)
+            return true
+        }
     }
 
     private companion object {

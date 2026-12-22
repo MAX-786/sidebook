@@ -60,8 +60,8 @@ class OverlayWindows(
         context.registerComponentCallbacks(changes)
     }
 
-    /** How the screen is held right now, a moment before the windows get their new measures. For any thread. */
-    val rotation: Int get() = display.rotation
+    /** Whether the screen is held across to its usual way. Up to Android 12, this changes before the windows get their new measures. For any thread. */
+    val isTurned: Boolean get() = display.rotation % 2 != 0
 
     /** The whole screen, turned the way it is held now. */
     fun screen(): ScreenSize {

@@ -440,7 +440,7 @@ internal class Capturing(private val service: CaptureService, private val graph:
     }
 
     private suspend fun record(area: Area?, moment: Moment?, sound: Sound) {
-        val rotation = windows.rotation
+        val isTurned = windows.isTurned
         val seen = look() ?: return
         val share = share ?: return
         val region = withContext(Dispatchers.Default) { if (seen.isBlack()) null else seen.part(area, goesOn = true) }
@@ -469,7 +469,7 @@ internal class Capturing(private val service: CaptureService, private val graph:
                     val file = File(clips, "${newId()}.mp4")
                     ClipRecorder(
                         share.screen, share.projection, service.applicationInfo.uid, region, file, sound == Sound.On,
-                        isHeldTheSame = { windows.rotation == rotation },
+                        isHeldTheSame = { windows.isTurned == isTurned },
                         onFailed = { end.complete(Unit) },
                     )
                 }

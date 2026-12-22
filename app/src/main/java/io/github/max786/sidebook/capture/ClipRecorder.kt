@@ -93,7 +93,7 @@ class ClipRecorder(
     /** A turned screen would lie on its side in the clip. The picture before it is the last one. */
     private fun canGoOn(): Boolean {
         if (isClosed) return false
-        if (isHeldTheSame()) return true
+        if (!screen.isTurned && isHeldTheSame()) return true
         isClosed = true
         onFailed()
         return false
