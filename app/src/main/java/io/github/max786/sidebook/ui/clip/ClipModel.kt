@@ -11,11 +11,12 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import io.github.max786.sidebook.AppGraph
 import io.github.max786.sidebook.data.Clip
 import io.github.max786.sidebook.data.Frame
 import io.github.max786.sidebook.data.Library
 import io.github.max786.sidebook.data.Mark
+import io.github.max786.sidebook.data.NotesRepository
+import io.github.max786.sidebook.data.PenSettings
 import io.github.max786.sidebook.data.TextBox
 import io.github.max786.sidebook.data.newId
 import io.github.max786.sidebook.ink.InkLayers
@@ -37,12 +38,14 @@ data class ClipText(val markId: String?, val atMs: Long, val box: TextBox, val f
  */
 @Stable
 class ClipModel(
-    private val graph: AppGraph,
-    val lessonId: String,
+    private val notes: NotesRepository,
+    private val lessonId: String,
     private val pageId: String,
     private val clipId: String,
+    private val pen: () -> PenSettings,
+    /** How high a text is once it is broken into lines. */
+    private val heightOf: (TextBox) -> Float,
 ) : ViewModel() {
-    private val notes = graph.notes
     private val done = mutableStateListOf<Edit>()
     private val undone = mutableStateListOf<Edit>()
     private var gestureStart: Content? = null
@@ -85,7 +88,8 @@ class ClipModel(
     }
 
     fun select(markId: String?) {
-        if (markId != selectedId) finishText()
+        // A new text belongs to no note yet, so it also ends where nothing was selected.
+        if (markId == null || markId != selectedId) finishText()
         selectedId = markId
     }
 
@@ -170,8 +174,9 @@ class ClipModel(
     }
 
     fun deleteMark(markId: String) {
+        // What is being typed goes with its note, and comes back with it.
+        finishText()
         edit { content -> content.copy(marks = content.marks.filterNot { it.id == markId }) }
-        if (selectedId == markId) selectedId = null
     }
 
     private fun editMark(markId: String, change: (Mark) -> Mark) =
@@ -179,10 +184,10 @@ class ClipModel(
 
     // Text
 
-    /** The text at [point] and the note it belongs to. */
+    /** The text at [point] and the note it belongs to. The last one lies on top of the others. */
     fun textAt(point: Offset, atMs: Long): Pair<Mark, TextBox>? {
         val clip = clip() ?: return null
-        return shown(clip, atMs).firstNotNullOfOrNull { mark ->
+        return shown(clip, atMs).asReversed().firstNotNullOfOrNull { mark ->
             mark.texts.lastOrNull { Rect(it.frame.x, it.frame.y, it.frame.right, it.frame.bottom).inflate(clip.unit * 8).contains(point) }
                 ?.let { mark to it }
         }
@@ -201,8 +206,12 @@ class ClipModel(
     /** Enough of it stays on the picture to take hold of it again. */
     private fun moved(clip: Clip, box: TextBox, by: Offset): TextBox {
         val rest = clip.unit * 32
-        val x = (box.frame.x + by.x).coerceIn(minOf(0f, rest - box.frame.width), clip.videoWidth - rest)
-        val y = (box.frame.y + by.y).coerceIn(minOf(0f, rest - box.frame.height), clip.videoHeight - rest)
+        fun place(at: Float, length: Float, room: Int): Float {
+            val first = minOf(0f, rest - length)
+            return at.coerceIn(first, (room - rest).coerceAtLeast(first))
+        }
+        val x = place(box.frame.x + by.x, box.frame.width, clip.videoWidth)
+        val y = place(box.frame.y + by.y, box.frame.height, clip.videoHeight)
         return box.copy(frame = box.frame.copy(x = x, y = y))
     }
 
@@ -214,6 +223,7 @@ class ClipModel(
 
     /** Starts typing at [point], or in the text that is already there. */
     fun editTextAt(point: Offset, atMs: Long) {
+        notesHidden = false
         val typed = editing?.box?.id
         if (typed != null) finishText()
         val clip = clip() ?: return
@@ -225,17 +235,14 @@ class ClipModel(
             editing = ClipText(present.first.id, atMs, present.second, TextFieldState(present.second.text))
             return
         }
-        val pen = graph.settings.value.pen
+        val pen = pen()
         val size = clip.unit * TEXT_SIZE
-        val x = point.x.coerceIn(0f, clip.videoWidth * 0.8f)
-        val box = TextBox(
-            id = newId(),
-            frame = Frame(x, (point.y - size * 0.7f).coerceIn(0f, clip.videoHeight - size * 1.4f), clip.videoWidth - x - clip.unit * 12, size * 1.4f),
-            text = "",
-            size = size,
-            color = pen.clipColor,
-            hand = pen.textHand,
-        )
+        val height = size * 1.4f
+        // It reaches almost to the right side. A picture can be narrower than a text, or lower than its line.
+        val right = clip.videoWidth - clip.unit * 12
+        val x = point.x.coerceIn(0f, minOf(clip.videoWidth * 0.8f, right - clip.unit * NARROWEST_TEXT).coerceAtLeast(0f))
+        val y = (point.y - size * 0.7f).coerceIn(0f, (clip.videoHeight - height).coerceAtLeast(0f))
+        val box = TextBox(newId(), Frame(x, y, right - x, height), text = "", size = size, color = pen.clipColor, hand = pen.textHand)
         editing = ClipText(selectedId?.takeIf { id -> shown(clip, atMs).any { it.id == id } }, atMs, box, TextFieldState())
     }
 
@@ -248,7 +255,8 @@ class ClipModel(
         editing = editing?.let { typed ->
             val frame = typed.box.frame
             val most = clip.videoWidth - frame.x
-            typed.copy(box = typed.box.copy(frame = frame.copy(width = (frame.width + by).coerceIn(minOf(clip.unit * 80, most), most))))
+            val width = (frame.width + by).coerceIn(minOf(clip.unit * NARROWEST_TEXT, most), most)
+            typed.copy(box = moved(clip, typed.box.copy(frame = frame.copy(width = width)), by = Offset.Zero))
         }
     }
 
@@ -257,7 +265,7 @@ class ClipModel(
         editing = null
         val clip = clip() ?: return
         val text = typed.field.text.toString().trimEnd()
-        val box = typed.box.copy(text = text).let { it.copy(frame = it.frame.copy(height = graph.painter.heightOf(it, ruled = false))) }
+        val box = typed.box.copy(text = text).let { it.copy(frame = it.frame.copy(height = heightOf(it))) }
         if (typed.markId == null) {
             if (text.isBlank()) return
             val mark = newMark(clip, typed.atMs).copy(texts = listOf(box))
@@ -292,16 +300,20 @@ class ClipModel(
         }
         val edit = done.removeLastOrNull() ?: return
         undone += edit
-        selectedId = null
-        apply(edit.before)
+        restore(edit.after, edit.before)
     }
 
     fun redo() {
         finishText()
         val edit = undone.removeLastOrNull() ?: return
         done += edit
-        selectedId = null
-        apply(edit.after)
+        restore(edit.before, edit.after)
+    }
+
+    /** Selects the note that comes back or changes, so that whoever writes on does so in the same note. */
+    private fun restore(from: Content, to: Content) {
+        apply(to)
+        selectedId = to.marks.firstOrNull { it !in from.marks || to.ink[it.id] != from.ink[it.id] }?.id
     }
 
     private fun content(): Content? = clip()?.let { Content(it.marks, ink ?: return null) }
@@ -317,6 +329,7 @@ class ClipModel(
     private fun apply(content: Content) {
         ink = content.ink
         val kept = content.marks.mapTo(HashSet()) { it.id }
+        if (selectedId !in kept) selectedId = null
         val layers = content.ink.filterKeys { it in kept }
         if (layers != savedInk) {
             savedInk = layers
@@ -337,11 +350,12 @@ class ClipModel(
 
     private class Edit(val before: Content, val after: Content)
 
-    companion object {
+    private companion object {
         const val NOTE_MS = 3_000L
         const val LAST_NOTE_MS = 1_500L
-        private const val TEXT_SIZE = 42f
-        private const val MAX_HISTORY = 100
+        const val TEXT_SIZE = 42f
+        const val NARROWEST_TEXT = 80
+        const val MAX_HISTORY = 100
     }
 }
 

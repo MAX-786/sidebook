@@ -103,7 +103,13 @@ fun ClipScreen(
     val graph = context.graph
     val library by graph.notes.library.collectAsStateWithLifecycle()
     val settings by graph.settings.state.collectAsStateWithLifecycle()
-    val model = viewModel { ClipModel(graph, lessonId, pageId, clipId) }
+    val model = viewModel {
+        ClipModel(
+            graph.notes, lessonId, pageId, clipId,
+            pen = { graph.settings.value.pen },
+            heightOf = { graph.painter.heightOf(it, ruled = false) },
+        )
+    }
     val clip = model.clip(library)
     val colors = Theme.colors
     if (clip == null) {
@@ -129,12 +135,8 @@ fun ClipScreen(
         player.pause()
         model.finishText()
     }
-    LaunchedEffect(player.isPlaying) {
-        if (player.isPlaying) {
-            model.finishText()
-            model.select(null)
-        }
-    }
+    // No note stays selected while the clip plays, not even the one that Undo brings back.
+    LaunchedEffect(player.isPlaying, model.selectedId) { if (player.isPlaying) model.select(null) }
     val notices = LocalNotices.current
     LaunchedEffect(player.failed) { if (player.failed) notices.show("This clip cannot be played") }
 
@@ -254,10 +256,14 @@ fun ClipScreen(
 @Composable
 private fun PlayRow(model: ClipModel, clip: Clip, player: ClipPlayer, compact: Boolean, namesOptions: Boolean) {
     val colors = Theme.colors
+    fun step(frames: Int) {
+        model.finishText()
+        player.step(frames)
+    }
     Row(Modifier.fillMaxWidth().height(56.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (!compact) SbIconButton(Icons.StepBack, "One frame back", { player.step(-1) }, tint = colors.inkSoft)
+        if (!compact) SbIconButton(Icons.StepBack, "One frame back", { step(-1) }, tint = colors.inkSoft)
         PlayButton(player)
-        if (!compact) SbIconButton(Icons.StepForward, "One frame forward", { player.step(1) }, tint = colors.inkSoft)
+        if (!compact) SbIconButton(Icons.StepForward, "One frame forward", { step(1) }, tint = colors.inkSoft)
         Position(player, clip, Modifier.padding(start = 6.dp, end = 12.dp))
         SpeedButton(model, clip, player)
         LoopButton(model, player, Modifier.padding(start = 6.dp))
