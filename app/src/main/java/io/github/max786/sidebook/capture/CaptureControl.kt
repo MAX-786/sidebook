@@ -25,6 +25,15 @@ enum class AppPlace {
     InFront,
 }
 
+/** The window of this app beside a video. */
+internal interface OwnWindow {
+    /** Where it is on the screen. Asked when it matters, because it can be moved. */
+    fun place(): IntRect
+
+    /** Returns once the keyboard is gone. It reaches across the whole screen, so it can lie over the video. */
+    suspend fun putKeyboardAway()
+}
+
 /** What became of the question whether the sound of a clip may be recorded. */
 internal enum class SoundAnswer {
     Allowed,
@@ -47,8 +56,7 @@ class CaptureControl(private val settings: SettingsStore) {
 
     internal val place = MutableStateFlow(AppPlace.Hidden)
 
-    /** Tells where the window of this app is on the screen. Asked when it matters, because it can be moved. */
-    internal var window: () -> IntRect? = { null }
+    internal var window: OwnWindow? = null
         private set
 
     /** Set by the service while the tab is on the screen. */
@@ -71,7 +79,7 @@ class CaptureControl(private val settings: SettingsStore) {
      * [by] is the activity that says so. When the app is closed and opened again at once, the old one can be
      * put away after the new one has appeared. That does not hide the new one.
      */
-    fun appIs(where: AppPlace, by: Any? = null, window: () -> IntRect? = { null }) {
+    internal fun appIs(where: AppPlace, by: Any? = null, window: OwnWindow? = null) {
         if (where != AppPlace.Hidden) {
             shown = by
         } else if (by != null) {

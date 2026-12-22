@@ -15,18 +15,21 @@ class CaptureControlTest {
     @get:Rule
     val folder = TemporaryFolder()
     private val control by lazy { CaptureControl(SettingsStore(File(folder.root, "settings.json"), CoroutineScope(Dispatchers.Default))) }
-    private val half = IntRect(0, 0, 1267, 1600)
+    private val window = object : OwnWindow {
+        override fun place() = IntRect(0, 0, 1267, 1600)
+        override suspend fun putKeyboardAway() {}
+    }
 
     @Test
     fun `an activity that is put away late does not hide the new one`() {
         control.appIs(AppPlace.InFront, by = "old")
-        control.appIs(AppPlace.BesideOthers, by = "new") { half }
+        control.appIs(AppPlace.BesideOthers, by = "new", window = window)
         control.appIs(AppPlace.Hidden, by = "old")
         assertEquals(AppPlace.BesideOthers, control.place.value)
-        assertEquals(half, control.window())
+        assertEquals(window, control.window)
         control.appIs(AppPlace.Hidden, by = "new")
         assertEquals(AppPlace.Hidden, control.place.value)
-        assertNull(control.window())
+        assertNull(control.window)
     }
 
     @Test

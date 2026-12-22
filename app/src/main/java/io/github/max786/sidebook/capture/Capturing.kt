@@ -558,7 +558,7 @@ internal class Capturing(private val service: CaptureService, private val graph:
     private fun others(): IntRect {
         val screen = windows.screen()
         val all = IntRect(0, 0, screen.width, screen.height)
-        val own = if (control.place.value == AppPlace.BesideOthers) control.window() else null
+        val own = if (control.place.value == AppPlace.BesideOthers) control.window?.place() else null
         // The line between the two sides is 10 dp wide.
         return if (own == null) all else all.beside(own, divider = screen.dpi / 16)
     }
@@ -571,6 +571,7 @@ internal class Capturing(private val service: CaptureService, private val graph:
             askForScreen()
             return null
         }
+        control.window?.putKeyboardAway()
         windows.hide()
         closePanel()
         beside.close()

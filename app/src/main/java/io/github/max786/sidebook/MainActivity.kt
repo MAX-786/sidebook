@@ -12,21 +12,26 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.ui.unit.IntRect
 import androidx.core.content.IntentCompat
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.Lifecycle
 import io.github.max786.sidebook.capture.AppPlace
 import io.github.max786.sidebook.capture.CaptureActivity
 import io.github.max786.sidebook.capture.CaptureService
 import io.github.max786.sidebook.capture.CaptureTarget
+import io.github.max786.sidebook.capture.OwnWindow
 import io.github.max786.sidebook.ui.AppHost
 import io.github.max786.sidebook.ui.Arrival
 import io.github.max786.sidebook.ui.SidebookRoot
 import io.github.max786.sidebook.ui.kit.EdgeBesidePen
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
 
-class MainActivity : ComponentActivity(), AppHost {
+class MainActivity : ComponentActivity(), AppHost, OwnWindow {
     private val edge by lazy { EdgeBesidePen(window.decorView) }
 
     /** The questions before capturing are on their way. A second tap would ask them twice. */
@@ -96,12 +101,21 @@ class MainActivity : ComponentActivity(), AppHost {
         if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) tellPlace()
     }
 
-    private fun tellPlace() = graph.capture.appIs(if (isInMultiWindowMode) AppPlace.BesideOthers else AppPlace.InFront, by = this, ::place)
+    private fun tellPlace() = graph.capture.appIs(if (isInMultiWindowMode) AppPlace.BesideOthers else AppPlace.InFront, by = this, window = this)
 
-    private fun place(): IntRect {
+    override fun place(): IntRect {
         val view = window.decorView
         val (x, y) = IntArray(2).also(view::getLocationOnScreen)
         return IntRect(x, y, x + view.width, y + view.height)
+    }
+
+    override suspend fun putKeyboardAway() {
+        val view = window.decorView
+        val keyboard = WindowInsetsCompat.Type.ime()
+        if (ViewCompat.getRootWindowInsets(view)?.isVisible(keyboard) != true) return
+        WindowCompat.getInsetsController(window, view).hide(keyboard)
+        // It slides out.
+        delay(KEYBOARD_MS)
     }
 
     override fun startCapture(target: CaptureTarget) {
@@ -123,6 +137,8 @@ class MainActivity : ComponentActivity(), AppHost {
     }
 
     companion object {
+        private const val KEYBOARD_MS = 400L
+
         private const val EXTRA_LESSON = "lesson"
         private const val EXTRA_PAGE = "page"
         private const val EXTRA_CLIP = "clip"
