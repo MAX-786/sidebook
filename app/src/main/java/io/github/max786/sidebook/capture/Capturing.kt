@@ -402,7 +402,7 @@ internal class Capturing(private val service: CaptureService, private val graph:
     private suspend fun record(area: Area?, moment: Moment?, sound: Sound) {
         val seen = look() ?: return
         val share = share ?: return
-        val region = withContext(Dispatchers.Default) { if (seen.isBlack()) null else seen.part(area) }
+        val region = withContext(Dispatchers.Default) { if (seen.isBlack()) null else seen.part(area, goesOn = true) }
             ?: return beside.show(Beside.Words("The screen is black. This app may not allow recording."))
 
         val limitMs = settings.clipSeconds * 1000L
@@ -478,9 +478,10 @@ internal class Capturing(private val service: CaptureService, private val graph:
         /** [area] as it was chosen, or all of the screen. */
         fun chosen(area: Area?): IntRect = area?.on(screen.width, screen.height) ?: IntRect(0, 0, screen.width, screen.height)
 
-        /** The same without the bars around the video. */
-        fun part(area: Area?): IntRect =
-            if (area != null) chosen(area) else screen.pixels(others).withoutBars(video.translate(-others.topLeft)).translate(others.topLeft)
+        /** The same without the bars around the video. [goesOn]: more is still to come there. */
+        fun part(area: Area?, goesOn: Boolean = false): IntRect =
+            if (area != null) chosen(area)
+            else screen.pixels(others).withoutBars(video.translate(-others.topLeft), goesOn).translate(others.topLeft)
     }
 
     private class Kept(val part: IntRect, val picture: Bitmap, val isDoubtful: Boolean)

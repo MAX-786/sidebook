@@ -56,6 +56,72 @@ class StillsTest {
         assertTrue(words.withoutBars().bottom > 1580)
     }
 
+    /** Black with something on it. */
+    private fun slide(width: Int, height: Int, isLit: (x: Int, y: Int) -> Boolean) = Pixels(width, height) { x, y -> if (isLit(x, y)) grey else black }
+
+    /** The strokes of letters. */
+    private fun words(x: Int, y: Int, box: IntRect) = x in box.left until box.right && y in box.top until box.bottom && (x - box.left) % 14 < 5
+
+    @Test
+    fun `a black slide stays whole, however little is on it`() {
+        val slides = mapOf(
+            "a first line" to slide(2560, 1600) { x, y -> words(x, y, IntRect(120, 90, 1000, 140)) },
+            "a line that begins with a minus" to slide(2560, 1600) { x, y -> (x in 140..180 && y in 210..216) || words(x, y, IntRect(200, 180, 760, 240)) },
+            "a heading" to slide(2560, 1600) { x, y -> words(x, y, IntRect(200, 60, 520, 110)) || words(x, y, IntRect(200, 900, 1700, 950)) },
+            "a formula in the middle" to slide(2560, 1600) { x, y -> words(x, y, IntRect(1000, 760, 1560, 840)) },
+            "a large title" to slide(2560, 1600) { x, y -> x in 300..2260 && y in 700..900 && (x - 300) % 70 < 30 },
+            "a staff" to slide(2560, 1600) { x, y -> x in 200..2360 && y in 700..800 && (y - 700) % 24 < 4 },
+            "a line across" to slide(2560, 1600) { x, y -> x in 100..2460 && y in 80..87 },
+            "nearly black" to Pixels(2560, 1600) { _, _ -> 0xFF0A0A0A.toInt() },
+        )
+        for ((name, slide) in slides) for (goesOn in listOf(false, true)) {
+            assertEquals("$name, $goesOn", IntRect(0, 0, 2560, 1600), slide.withoutBars(goesOn = goesOn))
+        }
+    }
+
+    @Test
+    fun `the bars around a dark video are cut off`() {
+        for (goesOn in listOf(false, true)) {
+            // Notes falling on black, and the keys of a piano below. Only the keys show where the video ends.
+            val piano = slide(2560, 1600) { x, y -> (y in 1200 until 1520 && x % 49 > 1) || (x in 900..940 && y in 300..520) }
+            assertEquals(IntRect(0, 80, 2560, 1520), piano.withoutBars(goesOn = goesOn))
+            // The same with keys that are only a narrow strip.
+            val low = slide(1920, 1200) { x, y -> y in 1010 until 1140 && x % 37 > 1 }
+            assertEquals(IntRect(0, 60, 1920, 1140), low.withoutBars(goesOn = goesOn))
+            // A room at night.
+            val night = Pixels(2560, 1600) { x, y -> if (y in 80 until 1520) 0xFF080A0C.toInt() + (x / 90 + y / 70) % 4 else black }
+            assertEquals(IntRect(0, 80, 2560, 1520), night.withoutBars(goesOn = goesOn))
+            // A video across a phone that is held upright.
+            assertEquals(IntRect(0, 896, 1080, 1504), screen(1080, 2400, IntRect(0, 896, 1080, 1504)).withoutBars(goesOn = goesOn))
+        }
+    }
+
+    @Test
+    fun `a clip leaves out less than a screenshot`() {
+        // The piano on a phone: its keys take a quarter of the edge.
+        val piano = slide(2340, 1080) { x, y -> x in 210 until 2130 && y > 810 && x % 37 > 1 }
+        assertEquals(IntRect(210, 0, 2130, 1080), piano.withoutBars())
+        assertEquals(IntRect(0, 0, 2340, 1080), piano.withoutBars(goesOn = true))
+        // A picture on a black slide. More can still appear beside it.
+        val slide = screen(2560, 1600, IntRect(640, 400, 1920, 1200))
+        assertEquals(IntRect(640, 400, 1920, 1200), slide.withoutBars())
+        assertEquals(IntRect(0, 0, 2560, 1600), slide.withoutBars(goesOn = true))
+        // Even when it is as wide as a square video would be.
+        val square = screen(2560, 1600, IntRect(480, 350, 2080, 1250))
+        assertEquals(IntRect(480, 350, 2080, 1250), square.withoutBars())
+        assertEquals(IntRect(0, 0, 2560, 1600), square.withoutBars(goesOn = true))
+    }
+
+    @Test
+    fun `a clip leaves out the bars around a video, too`() {
+        val wide = IntRect(0, 80, 2560, 1520)
+        assertEquals(wide, screen(2560, 1600, wide).withoutBars(goesOn = true))
+        val old = screen(2560, 1600, IntRect(214, 0, 2346, 1600)).withoutBars(goesOn = true)
+        assertEquals(1600 * 4f / 3, old.width.toFloat(), 2f)
+        // An older video in a wide one.
+        assertEquals(IntRect(320, 80, 2240, 1520), screen(2560, 1600, IntRect(320, 80, 2240, 1520)).withoutBars(goesOn = true))
+    }
+
     @Test
     fun `the bars of the system are cut off`() {
         // An app with a clock above it, and below it a strip with the line for gestures.
