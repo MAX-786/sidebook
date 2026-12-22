@@ -92,6 +92,20 @@ fun StartSheet(
         }
     }
     BackHandler(onBack = close)
+    // A second tap can come before the sheet is gone. It must not make another lesson.
+    var isDone by remember { mutableStateOf(false) }
+    val start = { target: () -> CaptureTarget ->
+        if (!isDone) {
+            isDone = true
+            onStart(target())
+        }
+    }
+    val save = { name: () -> String ->
+        if (!isDone) {
+            isDone = true
+            onSaved(name())
+        }
+    }
     Box(
         Modifier
             .fillMaxSize()
@@ -128,12 +142,12 @@ fun StartSheet(
                                     it.copy(source = (it.source ?: VideoSource()).copy(url = VideoLinks.clean(video.url)))
                                 }
                             }
-                            onStart(CaptureTarget.Into(known.id))
+                            start { CaptureTarget.Into(known.id) }
                         },
                         onNew = { startsNew = true },
                     )
                 } else {
-                    NewLesson(library, video, onStart, onSaved)
+                    NewLesson(library, video, start, save)
                 }
             }
         }
@@ -155,7 +169,7 @@ private fun Known(library: Library, lesson: Lesson, onContinue: () -> Unit, onNe
 }
 
 @Composable
-private fun NewLesson(library: Library, video: SharedVideo, onStart: (CaptureTarget) -> Unit, onSaved: (String) -> Unit) {
+private fun NewLesson(library: Library, video: SharedVideo, onStart: (() -> CaptureTarget) -> Unit, onSave: (() -> String) -> Unit) {
     val context = LocalContext.current
     val graph = context.graph
     val settings by graph.settings.state.collectAsStateWithLifecycle()
@@ -182,7 +196,7 @@ private fun NewLesson(library: Library, video: SharedVideo, onStart: (CaptureTar
             Modifier
                 .padding(top = 18.dp)
                 .fillMaxWidth()
-                .pressable(RoundedCornerShape(14.dp), pressedScale = 0.985f) { onStart(CaptureTarget.Into(last.id)) }
+                .pressable(RoundedCornerShape(14.dp), pressedScale = 0.985f) { onStart { CaptureTarget.Into(last.id) } }
                 .border(1.5.dp, Theme.colors.line, RoundedCornerShape(14.dp))
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -213,9 +227,9 @@ private fun NewLesson(library: Library, video: SharedVideo, onStart: (CaptureTar
     }
     Row(Modifier.padding(top = 26.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         if (video.url != null) {
-            SbButton("Save for later", { onSaved(make().second.name) }, Modifier.weight(1f), kind = ButtonKind.Quiet, enabled = canStart)
+            SbButton("Save for later", { onSave { make().second.name } }, Modifier.weight(1f), kind = ButtonKind.Quiet, enabled = canStart)
         }
-        SbButton("Start capturing", { onStart(CaptureTarget.Into(make().first.id)) }, Modifier.weight(1.4f), kind = ButtonKind.Capture, icon = Icons.Capture, enabled = canStart)
+        SbButton("Start capturing", { onStart { CaptureTarget.Into(make().first.id) } }, Modifier.weight(1.4f), kind = ButtonKind.Capture, icon = Icons.Capture, enabled = canStart)
     }
 }
 

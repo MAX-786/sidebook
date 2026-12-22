@@ -38,7 +38,9 @@ class CaptureTile : TileService() {
 
     @SuppressLint("StartActivityAndCollapseDeprecated") // The replacement came with Android 14.
     private fun open() {
-        val intent = Intent(this, ShareActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_USER_ACTION)
+        // A sheet that was left open earlier would still name the video of that time.
+        val intent = Intent(this, ShareActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK or Intent.FLAG_ACTIVITY_NO_USER_ACTION)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             startActivityAndCollapse(PendingIntent.getActivity(this, 2, intent, PendingIntent.FLAG_IMMUTABLE))
         } else {

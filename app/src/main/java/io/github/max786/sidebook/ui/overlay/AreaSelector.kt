@@ -9,13 +9,16 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -36,6 +39,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import io.github.max786.sidebook.data.Area
@@ -48,6 +52,9 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 
+/** How far from a side of the frame a finger may be to pull at it. */
+private val REACH = 30.dp
+
 /** Choosing a part of the screen, on a picture of it that holds still. */
 @Composable
 fun AreaSelector(still: ImageBitmap, last: Area?, onCancel: () -> Unit, onChosen: (Area, record: Boolean) -> Unit) {
@@ -55,15 +62,17 @@ fun AreaSelector(still: ImageBitmap, last: Area?, onCancel: () -> Unit, onChosen
         val screen = with(LocalDensity.current) { Size(maxWidth.toPx(), maxHeight.toPx()) }
         // The buttons stay clear of the frame and its corners, on whichever side has room.
         val room = with(LocalDensity.current) { 108.dp.toPx() }
+        val smallest = with(LocalDensity.current) { 64.dp.toPx() }
         var frame by remember(screen) {
             val start = last ?: Area(0.2f, 0.16f, 0.8f, min(0.8f, 1f - room / screen.height))
-            mutableStateOf(Rect(start.left * screen.width, start.top * screen.height, start.right * screen.width, start.bottom * screen.height))
+            val chosen = Rect(start.left * screen.width, start.top * screen.height, start.right * screen.width, start.bottom * screen.height)
+            mutableStateOf(chosen.atLeast(smallest, screen))
         }
         var isMoving by remember { mutableStateOf(false) }
+        KeepBackAway(frame)
         Canvas(
             Modifier.fillMaxSize().pointerInput(screen) {
-                val smallest = 64.dp.toPx()
-                val reach = 30.dp.toPx()
+                val reach = REACH.toPx()
                 awaitEachGesture {
                     val down = awaitFirstDown()
                     val before = frame
@@ -106,6 +115,24 @@ fun AreaSelector(still: ImageBitmap, last: Area?, onCancel: () -> Unit, onChosen
     }
 }
 
+/**
+ * A side of the frame that lies at the edge of the screen could not be pulled there: Android would take
+ * that for the Back gesture. It grants an app 200 dp at each edge, enough for the corners and the middle.
+ */
+@Composable
+private fun KeepBackAway(frame: Rect) {
+    for (x in listOf(frame.left, frame.right)) {
+        for (y in listOf(frame.top, frame.center.y, frame.bottom)) {
+            Box(
+                Modifier
+                    .offset { IntOffset((x - REACH.toPx()).roundToInt(), (y - REACH.toPx()).roundToInt()) }
+                    .size(REACH * 2)
+                    .systemGestureExclusion(),
+            )
+        }
+    }
+}
+
 @Composable
 private fun PillButton(text: String, icon: ImageVector? = null, isMain: Boolean = false, onClick: () -> Unit) {
     val colors = Theme.colors
@@ -126,7 +153,7 @@ private fun PillButton(text: String, icon: ImageVector? = null, isMain: Boolean 
 }
 
 /** Which sides of the frame follow the finger. All of them when it is moved as a whole. */
-private data class Grip(val left: Boolean, val top: Boolean, val right: Boolean, val bottom: Boolean)
+internal data class Grip(val left: Boolean, val top: Boolean, val right: Boolean, val bottom: Boolean)
 
 private fun gripAt(frame: Rect, at: Offset, reach: Float): Grip? {
     if (!frame.inflate(reach).contains(at)) return null
@@ -139,17 +166,28 @@ private fun gripAt(frame: Rect, at: Offset, reach: Float): Grip? {
     return if (left || right || top || bottom) Grip(left, top, right, bottom) else Grip(true, true, true, true)
 }
 
-private fun Rect.pulled(grip: Grip, by: Offset, screen: Size, smallest: Float): Rect {
-    if (grip.left && grip.right) {
-        val dx = by.x.coerceIn(-left, screen.width - right)
-        val dy = by.y.coerceIn(-top, screen.height - bottom)
-        return translate(dx, dy)
+/** Never fails, unlike coerceIn: rounding can move [from] past [to]. */
+private fun Float.within(from: Float, to: Float) = min(max(this, from), to)
+
+/** Large enough to be held. An area chosen on a tablet held upright can be very flat on its side. */
+internal fun Rect.atLeast(smallest: Float, screen: Size): Rect {
+    fun span(from: Float, to: Float, end: Float): Pair<Float, Float> {
+        val size = min(max(to - from, smallest), end)
+        val start = ((from + to - size) / 2).within(0f, end - size)
+        return start to start + size
     }
+    val (left, right) = span(left, right, screen.width)
+    val (top, bottom) = span(top, bottom, screen.height)
+    return Rect(left, top, right, bottom)
+}
+
+internal fun Rect.pulled(grip: Grip, by: Offset, screen: Size, smallest: Float): Rect {
+    if (grip.left && grip.right) return translate(by.x.within(-left, screen.width - right), by.y.within(-top, screen.height - bottom))
     return Rect(
-        left = if (grip.left) (left + by.x).coerceIn(0f, right - smallest) else left,
-        top = if (grip.top) (top + by.y).coerceIn(0f, bottom - smallest) else top,
-        right = if (grip.right) (right + by.x).coerceIn(left + smallest, screen.width) else right,
-        bottom = if (grip.bottom) (bottom + by.y).coerceIn(top + smallest, screen.height) else bottom,
+        left = if (grip.left) (left + by.x).within(0f, right - smallest) else left,
+        top = if (grip.top) (top + by.y).within(0f, bottom - smallest) else top,
+        right = if (grip.right) max(right + by.x, left + smallest).within(0f, screen.width) else right,
+        bottom = if (grip.bottom) max(bottom + by.y, top + smallest).within(0f, screen.height) else bottom,
     )
 }
 
@@ -157,11 +195,11 @@ private fun Rect.pulled(grip: Grip, by: Offset, screen: Size, smallest: Float): 
 private fun drawn(from: Offset, to: Offset, screen: Size, smallest: Float): Rect {
     fun span(a: Float, b: Float, end: Float): Pair<Float, Float> {
         val size = max(abs(b - a), smallest)
-        val start = (if (b < a) a - size else a).coerceIn(0f, end - size)
+        val start = (if (b < a) a - size else a).within(0f, end - size)
         return start to start + size
     }
-    val (left, right) = span(from.x, to.x.coerceIn(0f, screen.width), screen.width)
-    val (top, bottom) = span(from.y, to.y.coerceIn(0f, screen.height), screen.height)
+    val (left, right) = span(from.x, to.x.within(0f, screen.width), screen.width)
+    val (top, bottom) = span(from.y, to.y.within(0f, screen.height), screen.height)
     return Rect(left, top, right, bottom)
 }
 
