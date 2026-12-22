@@ -57,8 +57,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.withStarted
 import io.github.max786.sidebook.data.Clip
 import io.github.max786.sidebook.data.PenColors
 import io.github.max786.sidebook.data.PenSettings
@@ -131,9 +133,11 @@ fun ClipScreen(
         ClipPlayer(context, file, clip.durationMs, clip.hasSound).apply {
             setSpeed(clip.speed)
             repeat(clip.loop)
-            play()
         }
     }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    // Not while another app is still in front. After a capture, this screen is made ready behind it.
+    LaunchedEffect(player) { lifecycle.withStarted { player.play() } }
     DisposableEffect(player) { onDispose { player.release() } }
     LaunchedEffect(player) { player.follow() }
     LifecycleEventEffect(Lifecycle.Event.ON_START) { player.recover() }
