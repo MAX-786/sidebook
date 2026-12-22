@@ -62,6 +62,10 @@ class CaptureActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        if (intent.action == FIND_TAB) {
+            graph.capture.running?.findTab()
+            return finish()
+        }
         setContent {
             val settings by graph.settings.state.collectAsStateWithLifecycle()
             SidebookTheme(settings.theme.colors()) {
@@ -191,6 +195,7 @@ class CaptureActivity : ComponentActivity() {
 
     companion object {
         private const val SOUND = "sound"
+        private const val FIND_TAB = "find the tab"
         private const val EXTRA_TARGET = "target"
         private const val EXTRA_FROM_APP = "from app"
         private const val EXTRA_TAB = "asks for tab"
@@ -212,9 +217,14 @@ class CaptureActivity : ComponentActivity() {
         /** When Android did not let the tab appear, although the screen was shared. */
         internal fun askForTab(context: Context, target: CaptureTarget): Intent = startFromOutside(context, target).putExtra(EXTRA_TAB, true)
 
-        internal fun askForSound(context: Context): Intent =
+        internal fun askForSound(context: Context): Intent = unseen(context, SOUND)
+
+        /** The tab lies behind the open notifications, and Android only closes those for an activity. */
+        internal fun findTab(context: Context): Intent = unseen(context, FIND_TAB)
+
+        private fun unseen(context: Context, action: String): Intent =
             Intent(context, CaptureActivity::class.java)
-                .setAction(SOUND)
+                .setAction(action)
                 .addFlags(ON_ITS_OWN or Intent.FLAG_ACTIVITY_NO_ANIMATION or Intent.FLAG_ACTIVITY_NO_USER_ACTION)
     }
 }

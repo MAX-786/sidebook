@@ -34,7 +34,6 @@ class CaptureService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             BEGIN -> begin(intent)
-            FIND_TAB -> capturing?.findTab()
             STOP -> capturing?.stop()
         }
         if (capturing == null) stopSelf()
@@ -107,8 +106,8 @@ class CaptureService : Service() {
             .setOngoing(true)
             .setSilent(true)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
-            .addAction(0, "Find the tab", ask(FIND_TAB))
-            .addAction(0, "Stop", ask(STOP))
+            .addAction(0, "Find the tab", findTab())
+            .addAction(0, "Stop", end())
             .build()
     }
 
@@ -116,8 +115,10 @@ class CaptureService : Service() {
         this, 0, checkNotNull(packageManager.getLaunchIntentForPackage(packageName)), PendingIntent.FLAG_IMMUTABLE,
     )
 
-    private fun ask(action: String): PendingIntent =
-        PendingIntent.getService(this, 0, Intent(this, CaptureService::class.java).setAction(action), PendingIntent.FLAG_IMMUTABLE)
+    private fun findTab(): PendingIntent = PendingIntent.getActivity(this, 0, CaptureActivity.findTab(this), PendingIntent.FLAG_IMMUTABLE)
+
+    private fun end(): PendingIntent =
+        PendingIntent.getService(this, 0, Intent(this, CaptureService::class.java).setAction(STOP), PendingIntent.FLAG_IMMUTABLE)
 
     /** Offers a page that Android did not let the app open by itself. */
     internal fun offer(page: Intent) {
@@ -185,7 +186,6 @@ class CaptureService : Service() {
         private const val RUNNING_CHANNEL = "capture"
         private const val READY_CHANNEL = "ready"
         private const val BEGIN = "begin"
-        private const val FIND_TAB = "find tab"
         private const val STOP = "stop"
         private const val EXTRA_CONSENT = "consent"
 
