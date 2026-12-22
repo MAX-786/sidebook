@@ -43,11 +43,12 @@ import io.github.max786.sidebook.data.Notebook
 import io.github.max786.sidebook.data.NotesRepository
 import io.github.max786.sidebook.data.NotesRepository.Touch
 import io.github.max786.sidebook.data.Page
-import io.github.max786.sidebook.data.Paper
 import io.github.max786.sidebook.data.Section
+import io.github.max786.sidebook.data.Settings
 import io.github.max786.sidebook.data.newId
 import io.github.max786.sidebook.data.nextCover
 import io.github.max786.sidebook.graph
+import io.github.max786.sidebook.ink.PageGeometry
 import io.github.max786.sidebook.ui.kit.Icons
 import io.github.max786.sidebook.ui.kit.LocalNotices
 import io.github.max786.sidebook.ui.kit.SbIconButton
@@ -332,7 +333,7 @@ fun LibraryScreen(
 
     dialog?.let { open ->
         LibraryDialogs(
-            open, library, notes, settings.paper,
+            open, library, notes, settings,
             onDismiss = { dialog = null },
             onDialog = { dialog = it },
             onOpenNotebook = ::open,
@@ -363,7 +364,7 @@ private fun LibraryDialogs(
     library: Library,
     notes: NotesRepository,
     /** For the first page of a new lesson. */
-    paper: Paper,
+    settings: Settings,
     onDismiss: () -> Unit,
     onDialog: (LibraryDialog) -> Unit,
     onOpenNotebook: (String) -> Unit,
@@ -411,7 +412,8 @@ private fun LibraryDialogs(
             val lesson = notes.addLesson(dialog.notebookId, name, sectionId = sectionId)
             // The pen can start at once.
             val time = System.currentTimeMillis()
-            notes.addPage(lesson.id, Page(newId(), paper = paper, createdAt = time, editedAt = time))
+            val (width, height) = PageGeometry.emptyPage(settings.layout)
+            notes.addPage(lesson.id, Page(newId(), width, height, settings.paper, createdAt = time, editedAt = time))
             onDismiss()
             onOpenLesson(lesson)
         }

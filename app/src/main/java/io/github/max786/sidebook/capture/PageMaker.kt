@@ -57,7 +57,8 @@ class PageMaker(
     suspend fun addEmpty(target: CaptureTarget, moment: Moment?): NewPage {
         val (lesson, isNew) = lessonFor(target, moment)
         val time = now()
-        val page = Page(newId(), paper = settings().paper, moment = moment, createdAt = time, editedAt = time)
+        val (width, height) = PageGeometry.emptyPage(settings().layout)
+        val page = Page(newId(), width, height, settings().paper, moment = moment, createdAt = time, editedAt = time)
         put(lesson, page)
         return NewPage(lesson, page, isNewLesson = isNew)
     }

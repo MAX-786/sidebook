@@ -2,6 +2,7 @@ package io.github.max786.sidebook.ink
 
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import io.github.max786.sidebook.data.CaptureLayout
 import io.github.max786.sidebook.data.Clip
 import io.github.max786.sidebook.data.Frame
@@ -80,6 +81,10 @@ object PageGeometry {
             }
         }
     }
+
+    /** The size of a page without a capture. It lies the same way as the others, so that two of them fit side by side. */
+    fun emptyPage(layout: CaptureLayout): Size =
+        if (layout == CaptureLayout.NotesBelow) Size(Page.A4_SHORT, Page.A4_LONG) else Size(Page.A4_LONG, Page.A4_SHORT)
 
     /** Where a picture goes when it is added to a page that already has something on it. */
     fun place(page: Page, imageWidth: Int, imageHeight: Int): Frame {

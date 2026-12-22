@@ -524,10 +524,11 @@ class LessonModel(
         val lesson = lessonOf(after) ?: return null
         val model = lesson.pages.firstOrNull { it.id == after } ?: lesson.pages.lastOrNull()
         val time = System.currentTimeMillis()
+        val (width, height) = PageGeometry.emptyPage(settings().layout)
         val page = Page(
             id = newId(),
-            width = model?.width ?: Page.A4_LONG,
-            height = model?.height ?: Page.A4_SHORT,
+            width = model?.width ?: width,
+            height = model?.height ?: height,
             paper = paper ?: model?.paper ?: settings().paper,
             createdAt = time,
             editedAt = time,
