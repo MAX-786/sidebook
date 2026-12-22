@@ -60,6 +60,7 @@ fun ShareDialog(name: String, lessons: List<Lesson>, onDismiss: () -> Unit) {
     var format by rememberSaveable { mutableStateOf(Format.Sidebook) }
     var work by remember { mutableStateOf<Job?>(null) }
     var progress by remember { mutableFloatStateOf(0f) }
+    var problem by remember { mutableStateOf<String?>(null) }
     /** Path of the finished file while a place for it is chosen. Android can end the app behind that choice. */
     var ready by rememberSaveable { mutableStateOf<String?>(null) }
     var isShown by remember { mutableStateOf(true) }
@@ -68,16 +69,18 @@ fun ShareDialog(name: String, lessons: List<Lesson>, onDismiss: () -> Unit) {
     val clips = lessons.sumOf { lesson -> lesson.pages.sumOf { page -> page.elements.count { it is Clip } } }
     val bytes by produceState<Long?>(null, lessons) { value = graph.notebookFile.sizeOf(lessons.map { it.id }) }
 
-    fun start(problem: String, scope: CoroutineScope, task: suspend () -> Unit) {
+    fun start(ifItFails: String, scope: CoroutineScope, task: suspend () -> Unit) {
         progress = 0f
+        problem = null
         work = scope.launch {
             try {
                 task()
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
-                Log.e("Sidebook", problem, failure)
-                notices.show(problem)
+                Log.e("Sidebook", ifItFails, failure)
+                // On a phone held sideways, this dialog would hide a message.
+                if (isShown) problem = ifItFails else notices.show(ifItFails)
             } finally {
                 work = null
             }
@@ -97,7 +100,7 @@ fun ShareDialog(name: String, lessons: List<Lesson>, onDismiss: () -> Unit) {
         val made = ready?.let(::File)
         ready = null
         // It can take minutes, and goes on when a new page takes the place of this dialog.
-        if (uri != null) start("The file could not be saved there", graph.scope) {
+        if (uri != null) start("The file could not be saved there.", graph.scope) {
             // Android can have emptied the cache in the meantime.
             val file = graph.outbox.save(uri, onProgress = { progress = it }) { made?.takeIf { it.exists() } ?: file() }
             notices.show("${file.name} saved")
@@ -133,7 +136,7 @@ fun ShareDialog(name: String, lessons: List<Lesson>, onDismiss: () -> Unit) {
                     "Send",
                     {
                         make { file ->
-                            if (graph.outbox.send(context, file, format.mime)) onDismiss() else notices.show("No app on this device takes files")
+                            if (graph.outbox.send(context, file, format.mime)) onDismiss() else problem = "No app on this device takes files."
                         }
                     },
                     enabled = canMake,
@@ -144,7 +147,12 @@ fun ShareDialog(name: String, lessons: List<Lesson>, onDismiss: () -> Unit) {
         Segmented(
             options = Format.entries,
             selected = format,
-            onSelect = { if (work == null) format = it },
+            onSelect = {
+                if (work == null) {
+                    format = it
+                    problem = null
+                }
+            },
             label = { if (it == Format.Pdf) "PDF" else "Sidebook file" },
         )
         Column(Modifier.padding(top = 16.dp).heightIn(min = 112.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -155,6 +163,7 @@ fun ShareDialog(name: String, lessons: List<Lesson>, onDismiss: () -> Unit) {
                         Box(Modifier.fillMaxHeight().fillMaxWidth(progress.coerceIn(0f, 1f)).background(colors.ink))
                     }
                 }
+                problem != null -> Text(problem.orEmpty(), style = Type.body)
                 format == Format.Sidebook -> {
                     Text("For another phone or tablet with Sidebook. Everything can still be edited there, and clips still play.", style = Type.body)
                     bytes?.let { Text("About ${Formatter.formatShortFileSize(context, it)}", style = Type.bodySoft, color = colors.inkSoft) }
