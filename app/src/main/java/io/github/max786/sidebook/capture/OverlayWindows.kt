@@ -26,6 +26,7 @@ import androidx.savedstate.SavedStateRegistry
 import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
+import io.github.max786.sidebook.R
 import io.github.max786.sidebook.ui.theme.OverlayColors
 import io.github.max786.sidebook.ui.theme.SidebookTheme
 import kotlinx.coroutines.coroutineScope
@@ -44,7 +45,7 @@ class OverlayWindows(
 
     val context: Context = service.createDisplayContext(display).let {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) it.createWindowContext(LayoutParams.TYPE_APPLICATION_OVERLAY, null) else it
-    }
+    }.apply { setTheme(R.style.Theme_Sidebook_Over) }
     private val manager = context.getSystemService(WindowManager::class.java)
     private val owner = OverlayOwner()
     private val views = LinkedHashMap<View, LayoutParams>()
