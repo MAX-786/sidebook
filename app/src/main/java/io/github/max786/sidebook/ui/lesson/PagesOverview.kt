@@ -31,6 +31,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
@@ -183,7 +184,12 @@ internal fun PagesOverview(
                             PagePreview(ref.lessonId, ref.page, Modifier.fillMaxSize().clip(shape))
                         }
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        // It would lie on the numbers of the pages below.
+                        Modifier.alpha(if (isDragged) 0f else 1f),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
                         if (ref.page.flagged) Icon(Icons.FlagOn, "Marked for practice", tint = colors.ink, modifier = Modifier.size(14.dp))
                         Text("${index + 1}", style = Type.labelSmall)
                         ref.page.moment?.positionMs?.let { Text(formatTime(it), style = Type.meta, color = colors.inkSoft) }
