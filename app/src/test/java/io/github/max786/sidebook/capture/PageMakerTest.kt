@@ -127,6 +127,16 @@ class PageMakerTest {
     }
 
     @Test
+    fun `a long name does not end in half an emoji`() {
+        val start = "a".repeat(89)
+        pages.addEmpty(CaptureTarget.NewLesson(piano.id), at("$start🎹 and so on"))
+        assertEquals(listOf(start to 1), titles())
+        val unnamed = pages.addEmpty(CaptureTarget.NewLesson(piano.id), at(null)).lesson
+        pages.addEmpty(CaptureTarget.Into(unnamed.id), at("$start🎻 and so on"))
+        assertEquals(start, notes.lesson(unnamed.id)!!.title)
+    }
+
+    @Test
     fun `without a name the lessons are numbered`() {
         pages.addEmpty(CaptureTarget.NewLesson(piano.id), null)
         pages.addEmpty(CaptureTarget.NewLesson(piano.id), at(null))

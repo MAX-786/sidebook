@@ -38,6 +38,9 @@ fun isNumberedLesson(name: String): Boolean = numbered.matches(name)
 
 private val numbered = Regex("Lesson \\d+")
 
+/** The beginning of a name that is too long, without half an emoji at its end. */
+fun String.shortened(length: Int): String = take(length).let { if (it.lastOrNull()?.isHighSurrogate() == true) it.dropLast(1) else it }
+
 /** For example "Unit 2 in Piano". */
 fun Library.placeOf(lesson: Lesson): String {
     val notebook = notebook(lesson.notebookId) ?: return ""

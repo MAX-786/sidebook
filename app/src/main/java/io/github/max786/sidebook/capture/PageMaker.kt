@@ -18,6 +18,7 @@ import io.github.max786.sidebook.data.VideoSource
 import io.github.max786.sidebook.data.isNumberedLesson
 import io.github.max786.sidebook.data.newId
 import io.github.max786.sidebook.data.nextLessonName
+import io.github.max786.sidebook.data.shortened
 import io.github.max786.sidebook.data.writeJpeg
 import io.github.max786.sidebook.ink.PageGeometry
 import kotlinx.coroutines.Dispatchers
@@ -120,7 +121,7 @@ class PageMaker(
             val isUnnamed = known != null && !known.isKnown && isNumberedLesson(lesson.title)
             notes.updateLesson(lesson.id, Touch.Details) {
                 it.copy(
-                    title = if (isUnnamed) title.take(LONGEST_NAME) else it.title,
+                    title = if (isUnnamed) title.shortened(LONGEST_NAME) else it.title,
                     source = (it.source ?: VideoSource()).copy(title = title, app = moment.app),
                 )
             }
@@ -138,7 +139,7 @@ class PageMaker(
     private fun newLesson(library: Library, notebookId: String, sectionId: String?, title: String?, moment: Moment?): Lesson {
         // Without a name for now, which sets it apart from a lesson that the user made and named.
         val source = VideoSource(title = title, app = title?.let { moment?.app })
-        return notes.addLesson(notebookId, title?.take(LONGEST_NAME) ?: library.nextLessonName(notebookId), source, sectionId)
+        return notes.addLesson(notebookId, title?.shortened(LONGEST_NAME) ?: library.nextLessonName(notebookId), source, sectionId)
     }
 
     private companion object {

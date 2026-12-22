@@ -19,6 +19,7 @@ import android.util.Log
 import androidx.core.content.FileProvider
 import io.github.max786.sidebook.MainActivity
 import io.github.max786.sidebook.data.NotesRepository
+import io.github.max786.sidebook.data.shortened
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -152,6 +153,6 @@ class Outbox(
         /** A name that every file system and messenger accepts. */
         fun fileName(name: String): String =
             name.map { if (it.isISOControl() || it in "\\/:*?\"<>|") ' ' else it }.joinToString("")
-                .replace(Regex("\\s+"), " ").trim(' ', '.').take(80).trim().ifEmpty { "Notes" }
+                .replace(Regex("\\s+"), " ").trim(' ', '.').shortened(80).trim().ifEmpty { "Notes" }
     }
 }
