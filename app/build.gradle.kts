@@ -52,6 +52,11 @@ android {
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
             signingConfig = signingConfigs.findByName("release")
         }
+        // For downloads. Without the access to the playing video, because Google Play Protect does not let
+        // browsers and messengers install an app that asks for it.
+        create("basic") {
+            initWith(getByName("release"))
+        }
     }
 
     testOptions {

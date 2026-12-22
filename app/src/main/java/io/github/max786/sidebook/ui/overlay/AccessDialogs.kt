@@ -94,7 +94,7 @@ fun AskForAccess(switch: AccessSwitch, onClose: () -> Unit) {
     }
     fun open(page: Intent) {
         isAway = true
-        if (context.openSettings(page)) return
+        if (context.tryToOpen(page)) return
         notices.show("Open Android's settings and look for Sidebook under apps")
         onClose()
     }
@@ -106,8 +106,8 @@ fun AskForAccess(switch: AccessSwitch, onClose: () -> Unit) {
     )
 }
 
-/** Some makers leave a settings page out. Returns false then. */
-fun Context.openSettings(intent: Intent): Boolean = try {
+/** Returns false when nothing can show this. Some makers leave out a page of the settings. */
+fun Context.tryToOpen(intent: Intent): Boolean = try {
     startActivity(intent)
     true
 } catch (_: ActivityNotFoundException) {

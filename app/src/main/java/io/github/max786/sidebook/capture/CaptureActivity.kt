@@ -21,7 +21,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.max786.sidebook.graph
 import io.github.max786.sidebook.ui.overlay.AccessDialog
 import io.github.max786.sidebook.ui.overlay.AccessSwitch
-import io.github.max786.sidebook.ui.overlay.openSettings
+import io.github.max786.sidebook.ui.overlay.tryToOpen
 import io.github.max786.sidebook.ui.theme.SidebookTheme
 import io.github.max786.sidebook.ui.theme.colors
 import kotlinx.coroutines.CompletableDeferred
@@ -151,12 +151,12 @@ class CaptureActivity : ComponentActivity() {
     private fun openTabSettings() {
         isInSettings = true
         comeBackWhenAllowed()
-        openSettings(Access.tabSettings(this))
+        tryToOpen(Access.tabSettings(this))
     }
 
     private fun openAppSettings() {
         isInSettings = true
-        openSettings(Access.appSettings(this))
+        tryToOpen(Access.appSettings(this))
     }
 
     /** The settings do not close by themselves when the switch is turned on. */

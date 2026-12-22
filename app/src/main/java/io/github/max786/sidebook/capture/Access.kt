@@ -5,6 +5,7 @@ import android.app.NotificationManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Process
@@ -36,6 +37,14 @@ object Access {
 
     /** Android may block both switches for apps that do not come from a store, until the user allows it. */
     val canBeRestricted: Boolean get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+
+    /** False in the build that browsers may install. The app then does without the name and the time of the video. */
+    fun hasVideoSwitch(context: Context): Boolean = try {
+        context.packageManager.getServiceInfo(watcher(context), 0)
+        true
+    } catch (missing: PackageManager.NameNotFoundException) {
+        false
+    }
 
     fun canFindVideo(context: Context): Boolean =
         context.getSystemService(NotificationManager::class.java).isNotificationListenerAccessGranted(watcher(context))

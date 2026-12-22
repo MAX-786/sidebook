@@ -178,7 +178,7 @@ fun LessonScreen(
 
     LaunchedEffect(onReturnToVideo != null) {
         val shown = settings.hintsSeen.count { it.startsWith(VIDEO_HINT) }
-        if (onReturnToVideo == null || shown >= 3 || Access.canFindVideo(context)) return@LaunchedEffect
+        if (onReturnToVideo == null || shown >= 3 || Access.canFindVideo(context) || !Access.hasVideoSwitch(context)) return@LaunchedEffect
         // First let the user see the page, and whatever else there is to say about it.
         delay(4_000)
         graph.settings.update { it.copy(hintsSeen = it.hintsSeen + "$VIDEO_HINT $shown") }

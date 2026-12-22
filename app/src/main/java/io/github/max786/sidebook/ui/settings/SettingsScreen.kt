@@ -2,6 +2,7 @@ package io.github.max786.sidebook.ui.settings
 
 import android.app.StatusBarManager
 import android.content.ComponentName
+import android.content.Intent
 import android.graphics.drawable.Icon
 import android.os.Build
 import androidx.annotation.RequiresApi
@@ -48,6 +49,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.core.net.toUri
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -65,6 +67,7 @@ import io.github.max786.sidebook.graph
 import io.github.max786.sidebook.ink.PageGeometry
 import io.github.max786.sidebook.ui.kit.ButtonKind
 import io.github.max786.sidebook.ui.kit.Icons
+import io.github.max786.sidebook.ui.kit.LocalNotices
 import io.github.max786.sidebook.ui.kit.SbButton
 import io.github.max786.sidebook.ui.kit.SbIconButton
 import io.github.max786.sidebook.ui.kit.SbSlider
@@ -74,8 +77,8 @@ import io.github.max786.sidebook.ui.kit.pressable
 import io.github.max786.sidebook.ui.lesson.PaperPicker
 import io.github.max786.sidebook.ui.overlay.AccessSwitch
 import io.github.max786.sidebook.ui.overlay.AskForAccess
-import io.github.max786.sidebook.ui.overlay.openSettings
 import io.github.max786.sidebook.ui.overlay.tabShape
+import io.github.max786.sidebook.ui.overlay.tryToOpen
 import io.github.max786.sidebook.ui.theme.Theme
 import io.github.max786.sidebook.ui.theme.Type
 
@@ -307,7 +310,7 @@ private fun AccessSection() {
     asksFor?.let { switch -> AskForAccess(switch) { asksFor = null } }
     fun change(switch: AccessSwitch) {
         // What is on already needs no explanation, only the way to turn it off.
-        if (switch.isOn(context)) context.openSettings(switch.page(context)) else asksFor = switch
+        if (switch.isOn(context)) context.tryToOpen(switch.page(context)) else asksFor = switch
     }
     Section("Permissions") {
         val isSharing by capture.isSharing.collectAsStateWithLifecycle()
@@ -328,12 +331,23 @@ private fun AccessSection() {
                 canShowTab,
             ) { change(AccessSwitch.Tab) }
         }
-        ActionRow(
-            "Find my place in the video",
-            "Names lessons after the video, notes the time on each page, and pauses and resumes. Android calls this notification access. Sidebook does not read notifications.",
-            if (canFindVideo) "Allowed" else "Allow",
-            canFindVideo,
-        ) { change(AccessSwitch.Video) }
+        val gains = "Notes the time in the video on each page, keeps all notes on a video in one lesson with its name, and lets a clip start 10 seconds back."
+        if (remember { Access.hasVideoSwitch(context) }) {
+            ActionRow(
+                "Find my place in the video",
+                "$gains Android calls this notification access. Sidebook does not read notifications.",
+                if (canFindVideo) "Allowed" else "Allow",
+                canFindVideo,
+            ) { change(AccessSwitch.Video) }
+        } else {
+            val notices = LocalNotices.current
+            ActionRow(
+                "Find my place in the video",
+                "$gains Only the full version of Sidebook can do this. It is installed over this one, and your notes stay.",
+                "Get it",
+                isDone = true,
+            ) { if (!context.tryToOpen(Intent(Intent.ACTION_VIEW, FULL_VERSION.toUri()))) notices.show(FULL_VERSION) }
+        }
     }
 }
 
@@ -347,3 +361,6 @@ private fun ActionRow(title: String, detail: String, action: String, isDone: Boo
         SbButton(action, onClick, kind = if (isDone) ButtonKind.Quiet else ButtonKind.Primary)
     }
 }
+
+/** Explains the full version and how to install it. */
+private const val FULL_VERSION = "https://github.com/MAX-786/sidebook#the-full-version"
