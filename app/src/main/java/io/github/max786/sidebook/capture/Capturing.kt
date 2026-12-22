@@ -85,7 +85,8 @@ internal class Capturing(private val service: CaptureService, private val graph:
     private val tab = EdgeTab(windows, graph.settings, ::onTap, ::openPanel)
     private val beside = BesideWindow(windows, tab, scope)
     private val landing = LandingWindow(windows, control, graph.settings)
-    private val clips = File(service.cacheDir, "clips")
+    // Not the cache folder: Android empties that when storage gets low, also while a clip is being written into it.
+    private val clips = File(service.noBackupFilesDir, "clips")
 
     private var share: Share? = null
     private var size = windows.screen()
@@ -211,7 +212,12 @@ internal class Capturing(private val service: CaptureService, private val graph:
 
     fun findTab() {
         tab.reset()
-        beside.show(Beside.Words(if (tab.isVisible) "Here it is. Drag it to where it suits you." else "The tab waits at the edge of the screen, for when you are back at the video."))
+        beside.show(
+            Beside.Words(
+                if (tab.isVisible) "Here it is. Drag it to where it suits you."
+                else "The tab waits at the edge of the screen, for when you are back at the video.",
+            ),
+        )
     }
 
     /** Can be called more often than the screen changes. */
@@ -322,7 +328,12 @@ internal class Capturing(private val service: CaptureService, private val graph:
         choosing = choice
         val still = seen.screen.asImageBitmap()
         val window = windows.add(windows.params(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)) {
-            AreaSelector(still, settings.area, onCancel = { choice.complete(null) }, onChosen = { area, record -> choice.complete(Choice(area, record)) })
+            AreaSelector(
+                still,
+                settings.area,
+                onCancel = { choice.complete(null) },
+                onChosen = { area, record -> choice.complete(Choice(area, record)) },
+            )
         }
         val chosen = try {
             choice.await().also {
@@ -406,7 +417,10 @@ internal class Capturing(private val service: CaptureService, private val graph:
                 clips.mkdirs()
                 val recorder = withContext(encoding) {
                     val file = File(clips, "${newId()}.mp4")
-                    ClipRecorder(share.screen, share.projection, service.applicationInfo.uid, region, file, sound == Sound.On, onFailed = { end.complete(Unit) })
+                    ClipRecorder(
+                        share.screen, share.projection, service.applicationInfo.uid, region, file, sound == Sound.On,
+                        onFailed = { end.complete(Unit) },
+                    )
                 }
                 val look = TabLook.Recording(SystemClock.elapsedRealtime(), limitMs, isInClip)
                 tab.look = look
@@ -431,7 +445,9 @@ internal class Capturing(private val service: CaptureService, private val graph:
         tab.look = restingLook()
 
         val recorded = clip
-            ?: return beside.show(Beside.Words(if (clips.usableSpace < LITTLE_SPACE) "The clip could not be recorded. The storage is full." else "The clip could not be recorded."))
+            ?: return beside.show(
+                Beside.Words("The clip could not be recorded." + if (clips.usableSpace < LITTLE_SPACE) " The storage is full." else ""),
+            )
         if (opensPage && settings.pauseVideo) playback.pause()
         val words = when {
             sound == Sound.NotAllowed -> "This clip has no sound. Sidebook needs the permission for the microphone to record it."
