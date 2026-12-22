@@ -60,8 +60,9 @@ fun AccessDialog(switch: AccessSwitch, cameBackWithout: Boolean, onOpenSettings:
         val text: @Composable (String) -> Unit = { Text(it, style = Type.body, color = Theme.colors.inkSoft) }
         when {
             help -> text(
-                "Android blocks this switch for apps that were not installed from a store. To allow it, open the app info, " +
-                    "tap the three dots at the top right and choose \"Allow restricted settings\". Then try again.",
+                "Android blocks this switch for apps that were not installed from a store. Tap the grey switch once, so that Android says so. " +
+                    "Then open the app info, tap the three dots at the top (on some devices the entry is at the bottom of the page) " +
+                    "and choose \"Allow restricted settings\". After that, try again.",
             )
             switch == AccessSwitch.Tab -> {
                 Canvas(Modifier.padding(bottom = 18.dp).width(230.dp).height(144.dp)) { drawVideo(tab = true, touched = false) }
@@ -71,7 +72,8 @@ fun AccessDialog(switch: AccessSwitch, cameBackWithout: Boolean, onOpenSettings:
                 )
             }
             else -> text(
-                "Every page then shows the time in the video, lessons are named after their video, and one tap brings you back to that second.\n\n" +
+                "Every page then shows the time in the video, and one tap brings you back to that second. All notes on a video go to one lesson " +
+                    "with its name, and a clip can start 10 seconds back.\n\n" +
                     "Android calls this notification access and warns that Sidebook could read your notifications. It does not. " +
                     "It only asks the player for the name and the time of the video.",
             )
