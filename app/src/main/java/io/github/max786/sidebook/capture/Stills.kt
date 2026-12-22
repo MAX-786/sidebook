@@ -39,23 +39,43 @@ class Pixels(val width: Int, val height: Int, private val color: (x: Int, y: Int
             if (isStrip(IntRect(0, free.bottom, width, height))) free.bottom else height,
         )
         // The bars on opposite sides are equally wide. Anything beyond that is a dark part of the video.
-        val bar = min(darkRows(0 until height / 3, app), darkRows(height - 1 downTo height - height / 3, app))
+        val even = min(darkRows(0 until height / 3, app), darkRows(height - 1 downTo height - height / 3, app))
+        val bar = max(even, usualBar(height, SHAPES.map { width / it }) { y, along -> isDarkRow(y, app, along..along) })
             .let { if (it >= height * SMALLEST_BAR) it else 0 }
         val top = max(app.top, bar)
         val bottom = min(app.bottom, height - bar)
-        val side = min(darkColumns(0 until width / 3, app, top, bottom), darkColumns(width - 1 downTo width - width / 3, app, top, bottom))
+        val evenSide = min(darkColumns(0 until width / 3, app, top, bottom), darkColumns(width - 1 downTo width - width / 3, app, top, bottom))
+        val side = max(evenSide, usualBar(width, SHAPES.map { height * it }) { x, along -> isDarkColumn(x, app, top, bottom, along..along) })
             .let { if (it >= width * SMALLEST_BAR) it else 0 }
         return IntRect(max(app.left, side), top, min(app.right, width - side), bottom)
     }
 
-    /** How many rows, counted from the first of [rows], are outside of the app or dark from end to end. */
-    private fun darkRows(rows: IntProgression, app: IntRect): Int = rows.takeWhile { y ->
-        y !in app.top until app.bottom || (0..SAMPLES).all { isDark(app.left + it * (app.width - 1) / SAMPLES, y) }
-    }.size
+    /**
+     * How wide the bars are that a video of a usual shape leaves, when it is as long as one of [videos] on a screen of
+     * this [length]. Channels can show a small sign of theirs in the corner of the player. It lies on one of the bars
+     * then, which do not count as dark from end to end.
+     */
+    private fun usualBar(length: Int, videos: List<Float>, isDark: (at: Int, along: Int) -> Boolean): Int {
+        fun isBar(bar: IntRange): Boolean {
+            val lit = (0..SAMPLES).filter { along -> (bar step 4).any { !isDark(it, along) } }
+            return lit.isEmpty() || lit.last() - lit.first() < LARGEST_SIGN
+        }
+        return videos.map { ((length - it) / 2).toInt() }
+            .filter { it >= length * SMALLEST_BAR && isBar(0 until it) && isBar(length - it until length) }
+            .maxOrNull() ?: 0
+    }
 
-    private fun darkColumns(columns: IntProgression, app: IntRect, top: Int, bottom: Int): Int = columns.takeWhile { x ->
-        x !in app.left until app.right || (0..SAMPLES).all { isDark(x, top + it * (bottom - 1 - top) / SAMPLES) }
-    }.size
+    /** How many rows, counted from the first of [rows], are outside of the app or dark from end to end. */
+    private fun darkRows(rows: IntProgression, app: IntRect): Int = rows.takeWhile { isDarkRow(it, app, 0..SAMPLES) }.size
+
+    private fun isDarkRow(y: Int, app: IntRect, samples: IntRange) =
+        y !in app.top until app.bottom || samples.all { isDark(app.left + it * (app.width - 1) / SAMPLES, y) }
+
+    private fun darkColumns(columns: IntProgression, app: IntRect, top: Int, bottom: Int): Int =
+        columns.takeWhile { isDarkColumn(it, app, top, bottom, 0..SAMPLES) }.size
+
+    private fun isDarkColumn(x: Int, app: IntRect, top: Int, bottom: Int, samples: IntRange) =
+        x !in app.left until app.right || samples.all { isDark(x, top + it * (bottom - 1 - top) / SAMPLES) }
 
     /**
      * True for a strip of its own beside the app. Buttons and the line for gestures leave its long edges
@@ -84,6 +104,12 @@ class Pixels(val width: Int, val height: Int, private val color: (x: Int, y: Int
         const val SAMPLES = 60
         const val CORNER = 3
         const val SMALLEST_BAR = 0.015f
+
+        /** Width to height of most videos. */
+        val SHAPES = listOf(16f / 9, 4f / 3, 2f, 1f)
+
+        /** How much of a bar a sign can take, in samples. */
+        const val LARGEST_SIGN = 8
     }
 }
 

@@ -36,6 +36,27 @@ class StillsTest {
     }
 
     @Test
+    fun `the sign of a channel does not keep the bars`() {
+        // A tablet, with the sign half on the bar below the video. Its size is 40 dp.
+        val video = IntRect(0, 80, 2560, 1520)
+        val tablet = Pixels(2560, 1600) { x, y -> if (y in 80 until 1520 || (x in 2456..2536 && y in 1504..1568)) grey else black }
+        assertEquals(video, tablet.withoutBars())
+        // A phone on its side.
+        val phone = Pixels(2340, 1080) { x, y -> if (x in 210 until 2130 || (x in 2204..2308 && y in 952..1038)) grey else black }
+        assertEquals(IntRect(210, 0, 2130, 1080), phone.withoutBars())
+        // An older video, which leaves bars at the sides of a tablet.
+        val old = Pixels(2560, 1600) { x, y -> if (x in 214 until 2346 || (x in 2456..2536 && y in 1504..1568)) grey else black }
+        assertEquals(1600 * 4f / 3, old.withoutBars().width.toFloat(), 2f)
+    }
+
+    @Test
+    fun `words on a dark picture are not taken for a sign`() {
+        // Two lines of a song in white, the lower one where a bar would be.
+        val words = Pixels(2560, 1600) { x, y -> if (x in 900..1660 && (y in 1400..1450 || y in 1530..1580)) grey else black }
+        assertTrue(words.withoutBars().bottom > 1580)
+    }
+
+    @Test
     fun `the bars of the system are cut off`() {
         // An app with a clock above it, and below it a strip with the line for gestures.
         val app = IntRect(0, 48, 2560, 1536)
