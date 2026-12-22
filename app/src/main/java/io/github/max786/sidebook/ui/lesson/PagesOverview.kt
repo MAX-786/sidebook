@@ -27,6 +27,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -55,6 +56,8 @@ import io.github.max786.sidebook.ui.kit.ring
 import io.github.max786.sidebook.ui.theme.Theme
 import io.github.max786.sidebook.ui.theme.Type
 
+private val Side = 28.dp
+
 /** All pages of a lesson. Tap to open one, hold and drag to change the order. */
 @Composable
 internal fun PagesOverview(
@@ -73,6 +76,7 @@ internal fun PagesOverview(
     var draggedBy by remember { mutableStateOf(Offset.Zero) }
     val grid = rememberLazyGridState(initialFirstVisibleItemIndex = pages.indexOfFirst { it.id == currentPageId }.coerceAtLeast(0))
     val haptics = LocalHapticFeedback.current
+    val present by rememberUpdatedState(pages)
     LaunchedEffect(pages) {
         if (dragged == null) {
             order.clear()
@@ -82,7 +86,7 @@ internal fun PagesOverview(
     val shown = if (order.isEmpty()) pages else order
 
     Column(Modifier.fillMaxSize().background(colors.desk).pointerInput(Unit) {}.safeDrawingPadding()) {
-        Row(Modifier.fillMaxWidth().padding(start = 28.dp, end = 12.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().padding(start = Side, end = 12.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(title, style = Type.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(
@@ -96,7 +100,7 @@ internal fun PagesOverview(
         LazyVerticalGrid(
             columns = GridCells.Adaptive(190.dp),
             state = grid,
-            contentPadding = PaddingValues(start = 28.dp, end = 28.dp, top = 20.dp, bottom = 40.dp),
+            contentPadding = PaddingValues(start = Side, end = Side, top = 20.dp, bottom = 40.dp),
             horizontalArrangement = Arrangement.spacedBy(22.dp),
             verticalArrangement = Arrangement.spacedBy(20.dp),
             modifier = Modifier
@@ -105,9 +109,10 @@ internal fun PagesOverview(
                     if (!canReorder) Modifier else Modifier.pointerInput(Unit) {
                         detectDragGesturesAfterLongPress(
                             onDragStart = { position ->
+                                // The grid tells the places of its items without the empty space around all of them.
+                                val inside = position + Offset(-Side.toPx(), grid.layoutInfo.viewportStartOffset.toFloat())
                                 val item = grid.layoutInfo.visibleItemsInfo.firstOrNull {
-                                    Rect(it.offset.toOffset(), Size(it.size.width.toFloat(), it.size.height.toFloat()))
-                                        .contains(position + Offset(0f, grid.layoutInfo.viewportStartOffset.toFloat()))
+                                    Rect(it.offset.toOffset(), Size(it.size.width.toFloat(), it.size.height.toFloat())).contains(inside)
                                 } ?: return@detectDragGesturesAfterLongPress
                                 dragged = item.key as? String
                                 dragStart = item.offset.toOffset()
@@ -126,7 +131,10 @@ internal fun PagesOverview(
                                 }
                                 if (over != null) {
                                     val from = order.indexOfFirst { it.id == id }
-                                    if (from >= 0 && over.index in order.indices) order.add(over.index, order.removeAt(from))
+                                    if (from < 0 || over.index !in order.indices) return@detectDragGesturesAfterLongPress
+                                    // Or the grid would scroll after the page in its first row when that one is moved.
+                                    grid.requestScrollToItem(grid.firstVisibleItemIndex, grid.firstVisibleItemScrollOffset)
+                                    order.add(over.index, order.removeAt(from))
                                 }
                             },
                             onDragEnd = {
@@ -137,7 +145,7 @@ internal fun PagesOverview(
                             onDragCancel = {
                                 dragged = null
                                 order.clear()
-                                order += pages
+                                order += present
                             },
                         )
                     },
