@@ -19,7 +19,7 @@ class MediaWatch : NotificationListenerService()
 class PlayingVideo(private val controller: MediaController) {
     val app: String get() = controller.packageName
     val title: String? get() = controller.metadata?.getText(MediaMetadata.METADATA_KEY_TITLE)?.toString()?.takeIf { it.isNotBlank() }
-    val isPlaying: Boolean get() = controller.playbackState?.state == PlaybackState.STATE_PLAYING
+    val isPlaying: Boolean get() = controller.playbackState?.state.let { it == PlaybackState.STATE_PLAYING || it == PlaybackState.STATE_BUFFERING }
     val canSeek: Boolean get() = ((controller.playbackState?.actions ?: 0) and PlaybackState.ACTION_SEEK_TO) != 0L
 
     /** Null when the app does not say, and during advertisements and live videos, where the time means nothing. */

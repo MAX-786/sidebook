@@ -149,7 +149,7 @@ fun SbChip(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (icon != null) Icon(icon, contentDescription = null, tint = content, modifier = Modifier.size(18.dp))
-        Text(text, style = Type.labelSmall, color = content, maxLines = 1)
+        Text(text, style = Type.labelSmall, color = content, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 

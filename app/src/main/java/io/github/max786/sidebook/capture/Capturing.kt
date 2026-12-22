@@ -478,12 +478,7 @@ internal class Capturing(private val service: CaptureService, private val graph:
     }
 
     fun resumeVideo() {
-        scope.launch {
-            withTimeoutOrNull(2_000) { control.place.first { it != AppPlace.InFront } }
-            // Players ignore the request while their window is still coming back.
-            delay(350)
-            playback.resume()
-        }
+        scope.launch { playback.resumeWhenReady() }
     }
 
     // The end

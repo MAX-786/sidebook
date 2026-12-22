@@ -139,8 +139,11 @@ private fun Screens(host: AppHost, arrivals: Flow<Arrival>) {
     fun back() {
         if (stack.size > 1) stack.removeAt(stack.lastIndex)
     }
+    /** The video is in front again, but Android has not put this app away yet. */
+    var wentBack by remember { mutableStateOf(false) }
     LaunchedEffect(arrivals) {
         arrivals.collect { arrival ->
+            wentBack = false
             // Something opened from outside replaces what was open, with the library behind it.
             stack.clear()
             stack += LibraryDestination
@@ -159,15 +162,16 @@ private fun Screens(host: AppHost, arrivals: Flow<Arrival>) {
         for (i in stack.indices) (stack[i] as? LessonDestination)?.takeIf { it.fromCapture }?.let { stack[i] = it.copy(write = false, fromCapture = false) }
     }
     // Only while there is a tab to go back to.
-    var wentBack by remember { mutableStateOf(false) }
     val returnToVideo: (() -> Unit)? = if (captureTarget == null) null else ({
         if (host.returnToVideo()) wentBack = true else if (stack.lastOrNull() is ClipDestination) endCapture()
     })
-    LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
-        if (!wentBack) return@LifecycleEventEffect
+    // Once the page is out of sight, or when it is wanted again before that.
+    val tidyUp = {
+        if (wentBack) endCapture()
         wentBack = false
-        endCapture()
     }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { tidyUp() }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { tidyUp() }
     val openLesson: (String, String?) -> Unit = { lessonId, pageId -> stack[stack.lastIndex] = LessonDestination(lessonId, pageId) }
     val capture: (String) -> Unit = { lessonId -> host.startCapture(CaptureTarget.Into(lessonId)) }
     val pickDocument = rememberLauncherForActivityResult(OpenFromDownloads) { if (it != null) document = it }

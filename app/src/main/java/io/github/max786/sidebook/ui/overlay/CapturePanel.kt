@@ -195,7 +195,7 @@ private fun Lessons(library: Library, target: CaptureTarget?, onAim: (CaptureTar
     val sectionId = library.notebook(notebookId)?.section(current?.sectionId ?: place?.sectionId)?.id
     val near = library.lessons
         .filter { it.notebookId == notebookId && (sectionId == null || it.sectionId == sectionId) }
-        .sortedByDescending { maxOf(it.editedAt, it.openedAt) }
+        .sortedByDescending { it.usedAt }
         .take(12)
     Column(Modifier.heightIn(max = 330.dp).verticalScroll(rememberScrollState())) {
         Line(Icons.Plus, "New lesson") { onAim(CaptureTarget.NewLesson(notebookId, sectionId)) }

@@ -261,7 +261,7 @@ private fun Shortcuts(
     onDialog: (LibraryDialog) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val last = remember(lessons) { lessons.maxByOrNull { it.openedAt }?.takeIf { it.openedAt > 0 && lessons.size > 1 } }
+    val last = remember(lessons) { lessons.filter { it.pages.isNotEmpty() }.maxByOrNull { it.usedAt }?.takeIf { lessons.size > 1 } }
     val flagged = remember(lessons) { lessons.sumOf { lesson -> lesson.pages.count { it.flagged } } }
     FlowRow(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(9.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
         if (last != null) SbChip("Continue ${last.title}", { actions.onOpenLesson(last.id, null, false) }, Modifier.widthIn(max = 360.dp), icon = Icons.Forward)

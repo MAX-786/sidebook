@@ -41,6 +41,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.toOffset
 import androidx.compose.ui.zIndex
@@ -82,7 +83,7 @@ internal fun PagesOverview(
     Column(Modifier.fillMaxSize().background(colors.desk).pointerInput(Unit) {}.safeDrawingPadding()) {
         Row(Modifier.fillMaxWidth().padding(start = 28.dp, end = 12.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text(title, style = Type.title, maxLines = 1)
+                Text(title, style = Type.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(
                     if (canReorder && pages.size > 1) "Hold a page and drag it to change the order" else "${pages.size} pages",
                     style = Type.meta,

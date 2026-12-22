@@ -164,6 +164,8 @@ class CaptureActivity : ComponentActivity() {
             val last = lesson?.pages?.lastOrNull { it.moment?.positionMs != null }?.moment
             // Only with a link. Without one, the video is most likely the app that was open before.
             if (lesson?.source?.url == null || !VideoLinks.open(this, lesson.source, last)) moveTaskToBack(true)
+            // The tab does not wait until Android has put the app away.
+            graph.capture.appIs(AppPlace.Hidden)
         }
         finish()
     }

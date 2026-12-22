@@ -4,6 +4,7 @@ import android.content.Context
 import android.media.AudioManager
 import android.os.SystemClock
 import android.view.KeyEvent
+import kotlinx.coroutines.delay
 
 /** Pauses the video while notes are written, and lets it go on after that. */
 class Playback(private val context: Context) {
@@ -11,6 +12,9 @@ class Playback(private val context: Context) {
 
     private val audio = context.getSystemService(AudioManager::class.java)
     private var paused: Paused? = null
+
+    /** Was asked to go on, but does not play yet. */
+    private var goingOn: Paused? = null
 
     /** Something is playing that can be heard, as far as this app can tell. */
     val wasHeard: Boolean get() = audio.getStreamVolume(AudioManager.STREAM_MUSIC) > 0 && (paused != null || audio.isMusicActive)
@@ -21,9 +25,14 @@ class Playback(private val context: Context) {
     fun pause() {
         val video = video()
         // Without access to the player, all that can be known is whether something plays.
-        if (!(video?.isPlaying ?: audio.isMusicActive)) return
-        paused = Paused(video?.app, video?.positionMs)
-        if (video != null) video.pause() else press(KeyEvent.KEYCODE_MEDIA_PAUSE)
+        if (video?.isPlaying ?: audio.isMusicActive) {
+            paused = Paused(video?.app, video?.positionMs)
+            if (video != null) video.pause() else press(KeyEvent.KEYCODE_MEDIA_PAUSE)
+        } else {
+            // Either it was just about to go on, or the user has paused it.
+            paused = goingOn
+        }
+        goingOn = null
     }
 
     /**
@@ -33,6 +42,31 @@ class Playback(private val context: Context) {
     fun resume(): Long? {
         val was = paused ?: return null
         paused = null
+        return goOn(was)
+    }
+
+    /**
+     * The same for a player whose window is still coming back. It ignores the request until then, and
+     * nobody tells when that is.
+     */
+    suspend fun resumeWhenReady() {
+        val was = paused ?: return
+        paused = null
+        goingOn = was
+        for ((tries, wait) in WAITS_MS.withIndex()) {
+            delay(wait)
+            // Captured again in the meantime.
+            if (goingOn !== was) return
+            if (tries > 0 && goesOn(was)) break
+            goOn(was)
+        }
+        goingOn = null
+    }
+
+    private fun goesOn(was: Paused): Boolean =
+        was.app?.let { PlayingVideo.find(context, it) }?.isPlaying ?: audio.isMusicActive
+
+    private fun goOn(was: Paused): Long? {
         val video = was.app?.let { PlayingVideo.find(context, it) }
         if (video == null) {
             press(KeyEvent.KEYCODE_MEDIA_PLAY)
@@ -53,5 +87,8 @@ class Playback(private val context: Context) {
 
     private companion object {
         const val REWIND_MS = 3_000L
+
+        /** Close together at first: most windows are back after half a second. */
+        val WAITS_MS = longArrayOf(300, 300, 300, 400, 500, 700, 1_000, 1_500)
     }
 }

@@ -61,6 +61,9 @@ data class Lesson(
     /** Lessons come in the order they were made until the user moves them. */
     val order: Double get() = position ?: createdAt.toDouble()
 
+    /** Tells which lesson the user was at last. Captures also count when the page was not opened. */
+    val usedAt: Long get() = maxOf(editedAt, openedAt)
+
     /** Names of the pictures, clips and stills on the pages. */
     fun mediaNames(): Set<String> = pages.flatMapTo(LinkedHashSet()) { page ->
         page.pictureNames() + page.elements.filterIsInstance<Clip>().map { it.file }

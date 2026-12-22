@@ -208,7 +208,9 @@ class ScreenSource(private val projection: MediaProjection, size: ScreenSize) {
 
     private companion object {
         const val TAG = "Sidebook"
-        const val FIRST_FRAME_MS = 1_500L
+
+        /** Usually a few hundredths of a second. A device that is busy with a video can take seconds. */
+        const val FIRST_FRAME_MS = 6_000L
         const val PAINTED_AFTER_MS = 50L
     }
 }

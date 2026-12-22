@@ -76,6 +76,12 @@ class MainActivity : ComponentActivity(), AppHost {
         tellPlace()
     }
 
+    /** Comes without [onStart] when the app is wanted again before Android has put it away. */
+    override fun onResume() {
+        super.onResume()
+        tellPlace()
+    }
+
     override fun onStop() {
         graph.capture.appIs(AppPlace.Hidden)
         super.onStop()
@@ -103,8 +109,9 @@ class MainActivity : ComponentActivity(), AppHost {
     override fun stopCapture() = graph.capture.stop()
 
     override fun returnToVideo(): Boolean {
-        val leaves = !isInMultiWindowMode
-        if (leaves) moveTaskToBack(true)
+        val leaves = !isInMultiWindowMode && moveTaskToBack(true)
+        // Android calls onStop() when the video app has come to rest, which can take seconds. The tab is wanted now.
+        if (leaves) graph.capture.appIs(AppPlace.Hidden)
         graph.capture.resumeVideo()
         return leaves
     }
