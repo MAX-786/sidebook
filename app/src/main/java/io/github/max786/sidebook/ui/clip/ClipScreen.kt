@@ -28,7 +28,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -65,7 +64,6 @@ import io.github.max786.sidebook.data.formatTenths
 import io.github.max786.sidebook.data.formatTime
 import io.github.max786.sidebook.graph
 import io.github.max786.sidebook.ui.canvas.Viewport
-import io.github.max786.sidebook.ui.kit.ButtonKind
 import io.github.max786.sidebook.ui.kit.ColorDot
 import io.github.max786.sidebook.ui.kit.Divider
 import io.github.max786.sidebook.ui.kit.Icons

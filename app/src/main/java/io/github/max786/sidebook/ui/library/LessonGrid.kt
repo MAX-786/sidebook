@@ -73,7 +73,7 @@ internal fun LessonCard(
     modifier: Modifier = Modifier,
     /** Null while no lessons are being chosen. */
     chosen: Boolean? = null,
-    detail: String = "${countOf(lesson.pages.size, "page")}, ${relativeDay(lesson.editedAt)}",
+    detail: String = "${countOf(lesson.pages.size, "page")}, edited ${dayOf(lesson.editedAt)}",
 ) {
     val colors = Theme.colors
     val touches = remember { MutableInteractionSource() }
@@ -189,10 +189,11 @@ private val weekday = DateTimeFormatter.ofPattern("EEEE", Locale.ENGLISH)
 private val dayOfYear = DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH)
 private val fullDate = DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH)
 
-internal fun relativeDay(ms: Long, today: LocalDate = LocalDate.now(), zone: ZoneId = ZoneId.systemDefault()): String {
+/** For example "yesterday", "Monday" or "3 Oct". */
+internal fun dayOf(ms: Long, today: LocalDate = LocalDate.now(), zone: ZoneId = ZoneId.systemDefault()): String {
     val day = Instant.ofEpochMilli(ms).atZone(zone).toLocalDate()
     return when (val ago = ChronoUnit.DAYS.between(day, today)) {
-        0L -> "edited today"
+        0L -> "today"
         1L -> "yesterday"
         in 2L..6L -> day.format(weekday)
         else -> day.format(if (ago in 7..300) dayOfYear else fullDate)

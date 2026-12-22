@@ -24,6 +24,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -58,7 +59,6 @@ import io.github.max786.sidebook.ink.InkTool
 import io.github.max786.sidebook.ink.PageGeometry
 import io.github.max786.sidebook.ink.bounds
 import io.github.max786.sidebook.ink.brush
-import io.github.max786.sidebook.ui.canvas.Placement
 import io.github.max786.sidebook.ui.canvas.SurfaceTouch
 import io.github.max786.sidebook.ui.canvas.Viewport
 import io.github.max786.sidebook.ui.canvas.WetInkLayer
@@ -112,9 +112,10 @@ fun LessonCanvas(
 
     // Buttons and text fields lie on top of the area that watches for ink, so touches on them
     // never reach it.
-    Box(modifier.fillMaxSize().onSizeChanged { touch.size = it.toSize() }) {
+    Box(modifier.fillMaxSize().clipToBounds().onSizeChanged { touch.size = it.toSize() }) {
         InkArea(touch, spreads, afterLastPage)
-        SelectionBar(model, current, viewport.placement, touch.size, onOpenClip = actions::onOpenClip)
+        val free = Rect(0f, viewport.area.top, touch.size.width, touch.size.height)
+        SelectionBar(model, current, viewport.placement, free, onOpenClip = actions::onOpenClip)
         TextLayer(model, current, viewport, touch.size)
     }
 }

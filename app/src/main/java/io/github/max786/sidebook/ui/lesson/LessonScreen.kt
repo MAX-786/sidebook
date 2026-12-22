@@ -196,13 +196,13 @@ fun LessonScreen(
         val density = LocalDensity.current
         // The page stays where it is when the bar is hidden for a finger that draws.
         val bottomInset = WindowInsets.navigationBarsIgnoringVisibility.asPaddingValues().calculateBottomPadding()
-        val canvasHeight = maxHeight - BarHeight
 
         // The page stays clear of all controls, and in the same place when they come and go.
         val side = if (wide) 68.dp else 14.dp
         val below = bottomInset + if (wide) 18.dp else if (toolsBelow) 128.dp else 72.dp
         val area = with(density) {
-            Rect(side.toPx(), 6.dp.toPx(), (width - side).toPx(), (canvasHeight - below).toPx().coerceAtLeast(60f))
+            val top = (BarHeight + 6.dp).toPx()
+            Rect(side.toPx(), top, (width - side).toPx(), (maxHeight - below).toPx().coerceAtLeast(top + 60f))
         }
         SideEffect { viewport.area = area }
 
@@ -268,7 +268,9 @@ fun LessonScreen(
             }
 
             override fun onEndTapped() {
-                if (!practising) addPage()
+                if (practising) return
+                addPage()
+                model.startWriting()
             }
         }
 
@@ -299,7 +301,8 @@ fun LessonScreen(
         val title = if (practising) "Practice" else lesson?.title.orEmpty()
         val subtitle = if (practising) lesson?.title.orEmpty() else notebook?.name.orEmpty()
 
-        Column(
+        // A page that is zoomed in runs under the bar, and up to the top when the bar is hidden.
+        Box(
             Modifier
                 .fillMaxSize()
                 .focusRequester(focus)
@@ -318,8 +321,91 @@ fun LessonScreen(
                     true
                 },
         ) {
+            LessonCanvas(
+                model, spreads, pager, viewport, settings, actions,
+                Modifier.drawnToTheEdge(model.writing && settings.drawWithFinger),
+            ) {
+                AfterLastPage(viewport, spreads.lastOrNull()?.size ?: Size(842f, 595f), practising, empty = spreads.isEmpty())
+            }
+
+            val atEnd = pager.currentPage >= spreads.size
+            val spreadSize = (spreads.getOrNull(pager.currentPage) ?: spreads.lastOrNull())?.size
+            val base = spreadSize?.let { fit(it, area) }
+            val number = pages.indexOfFirst { it.id == model.currentPageId } + 1
+            val showsTabs = wide && !model.writing && width >= 700.dp
+            if (!showsTabs && pages.isNotEmpty()) {
+                val left = base?.origin?.x ?: area.left
+                val pillWidth = with(density) { 52.dp.toPx() }
+                Fade(
+                    (chrome || model.writing) && !viewport.isZoomed,
+                    modifier = if (wide) {
+                        Modifier
+                            .align(Alignment.TopStart)
+                            .offset { IntOffset((left - pillWidth - 16.dp.toPx()).coerceAtLeast(8.dp.toPx()).roundToInt(), area.top.roundToInt()) }
+                            .height(with(density) { area.height.toDp() })
+                            .wrapContentSize(Alignment.Center)
+                    } else {
+                        Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(bottom = bottomInset + if (toolsBelow) 72.dp else 12.dp)
+                    },
+                ) {
+                    PagePill(
+                        number = number.coerceAtLeast(1),
+                        count = pages.size,
+                        vertical = wide,
+                        onPrevious = if (pager.currentPage > 0) ({ turn(-1) }) else null,
+                        onNext = if (pager.currentPage < spreads.lastIndex) ({ turn(1) }) else null,
+                        onOverview = { overview = true },
+                        paper = (current ?: pages.lastOrNull())?.page?.paper,
+                        onAdd = if (model.writing && !practising) { before, paper ->
+                            model.addPage(after = model.currentPageId, before = before && !model.behindLast, paper = paper)
+                        } else null,
+                    )
+                }
+            }
+            if (showsTabs && base != null) {
+                Fade(
+                    chrome && !viewport.isZoomed,
+                    modifier = Modifier.offset {
+                        IntOffset((base.origin.x + spreadSize.width * base.scale).roundToInt(), (base.origin.y + 22.dp.toPx()).roundToInt())
+                    },
+                ) {
+                    IndexTabs(
+                        numbers = spreads.map { spread -> pages.indexOfFirst { it.id == spread.key } + 1 },
+                        current = pager.currentPage,
+                        flagged = spreads.indices.filterTo(HashSet()) { i -> spreads[i].pages.any { it.ref.page.flagged } },
+                        cover = (notebook?.cover ?: Cover.Slate).color,
+                        height = with(density) { (spreadSize.height * base.scale).toDp() } - 44.dp,
+                        onOpen = { i -> model.show(spreads[i].pages.first().ref.id) },
+                        onOverview = { overview = true },
+                    )
+                }
+            }
+            // The notebook reads on like a book.
+            val next = remember(library, lesson?.id) {
+                if (lesson == null || practising) null
+                else library.lessonsIn(lesson.notebookId).let { all -> all.getOrNull(all.indexOfFirst { it.id == lesson.id } + 1) }
+            }
+            if (next != null) {
+                Fade(
+                    atEnd && !model.writing && !pager.isScrollInProgress,
+                    modifier = Modifier.align(Alignment.TopCenter).offset { IntOffset(0, (area.center.y + 62.dp.toPx()).roundToInt()) },
+                ) {
+                    SbButton("Next: ${next.title}", { onOpenLesson(next.id, next.pages.firstOrNull()?.id) }, Modifier.widthIn(max = 360.dp))
+                }
+            }
+            if (toolsBelow) {
+                ToolGroup(
+                    model, settings.pen, onPen,
+                    compact = true,
+                    modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = bottomInset + 10.dp),
+                )
+            }
             Box(Modifier.height(BarHeight)) {
-                if (model.writing) {
+                // The page below is neither seen nor written on here.
+                val cover = Modifier.background(colors.desk).pointerInput(Unit) { }
+                if (model.writing) Box(cover) {
                     WriteBar(
                         model, title, subtitle, width, settings.pen, onPen,
                         onBack = {
@@ -334,100 +420,19 @@ fun LessonScreen(
                     ) { close -> PageMenu(current?.page, settings.drawWithFinger, writing = true, menuActions, close) }
                 } else {
                     Fade(chrome) {
-                        ReadBar(
-                            title, subtitle, width, current?.page, pages.isNotEmpty(), model.notesHidden,
-                            onBack = onBack,
-                            onTitle = if (practising) null else ({ renaming = true }),
-                            onOpenMoment = { current?.let(openMoment) },
-                            onFlag = { current?.let { model.toggleFlag(it.id) } },
-                            onHideNotes = { model.notesHidden = !model.notesHidden },
-                            onCapture = if (practising || width < CaptureInBar) null else lesson?.let { { onCapture(it.id) } },
-                            onWrite = model::startWriting,
-                        ) { close -> PageMenu(current?.page, settings.drawWithFinger, writing = false, menuActions, close) }
+                        Box(cover) {
+                            ReadBar(
+                                title, subtitle, width, current?.page, pages.isNotEmpty(), model.notesHidden,
+                                onBack = onBack,
+                                onTitle = if (practising) null else ({ renaming = true }),
+                                onOpenMoment = { current?.let(openMoment) },
+                                onFlag = { current?.let { model.toggleFlag(it.id) } },
+                                onHideNotes = { model.notesHidden = !model.notesHidden },
+                                onCapture = if (practising || width < CaptureInBar) null else lesson?.let { { onCapture(it.id) } },
+                                onWrite = model::startWriting,
+                            ) { close -> PageMenu(current?.page, settings.drawWithFinger, writing = false, menuActions, close) }
+                        }
                     }
-                }
-            }
-            Box(Modifier.weight(1f)) {
-                LessonCanvas(
-                    model, spreads, pager, viewport, settings, actions,
-                    Modifier.drawnToTheEdge(model.writing && settings.drawWithFinger),
-                ) {
-                    AfterLastPage(viewport, spreads.lastOrNull()?.size ?: Size(842f, 595f), practising, empty = spreads.isEmpty())
-                }
-
-                val atEnd = pager.currentPage >= spreads.size
-                val spreadSize = (spreads.getOrNull(pager.currentPage) ?: spreads.lastOrNull())?.size
-                val base = spreadSize?.let { fit(it, area) }
-                val number = pages.indexOfFirst { it.id == model.currentPageId } + 1
-                val showsTabs = wide && !model.writing && width >= 700.dp
-                if (!showsTabs && pages.isNotEmpty()) {
-                    val left = base?.origin?.x ?: area.left
-                    val pillWidth = with(density) { 52.dp.toPx() }
-                    Fade(
-                        chrome || model.writing,
-                        modifier = if (wide) {
-                            Modifier
-                                .align(Alignment.TopStart)
-                                .offset { IntOffset((left - pillWidth - 16.dp.toPx()).coerceAtLeast(8.dp.toPx()).roundToInt(), 0) }
-                                .height(with(density) { area.bottom.toDp() })
-                                .wrapContentSize(Alignment.Center)
-                        } else {
-                            Modifier
-                                .align(Alignment.BottomCenter)
-                                .padding(bottom = bottomInset + if (toolsBelow) 72.dp else 12.dp)
-                        },
-                    ) {
-                        PagePill(
-                            number = number.coerceAtLeast(1),
-                            count = pages.size,
-                            vertical = wide,
-                            onPrevious = if (pager.currentPage > 0) ({ turn(-1) }) else null,
-                            onNext = if (pager.currentPage < spreads.lastIndex) ({ turn(1) }) else null,
-                            onOverview = { overview = true },
-                            paper = (current ?: pages.lastOrNull())?.page?.paper,
-                            onAdd = if (model.writing && !practising) { before, paper ->
-                                model.addPage(after = model.currentPageId, before = before && !model.behindLast, paper = paper)
-                            } else null,
-                        )
-                    }
-                }
-                if (showsTabs && !atEnd && base != null) {
-                    Fade(
-                        chrome && !viewport.isZoomed,
-                        modifier = Modifier.offset {
-                            IntOffset((base.origin.x + spreadSize.width * base.scale).roundToInt(), (base.origin.y + 22.dp.toPx()).roundToInt())
-                        },
-                    ) {
-                        IndexTabs(
-                            numbers = spreads.map { spread -> pages.indexOfFirst { it.id == spread.key } + 1 },
-                            current = pager.currentPage,
-                            flagged = spreads.indices.filterTo(HashSet()) { i -> spreads[i].pages.any { it.ref.page.flagged } },
-                            cover = (notebook?.cover ?: Cover.Slate).color,
-                            height = with(density) { (spreadSize.height * base.scale).toDp() } - 44.dp,
-                            onOpen = { i -> model.show(spreads[i].pages.first().ref.id) },
-                            onOverview = { overview = true },
-                        )
-                    }
-                }
-                // The notebook reads on like a book.
-                val next = remember(library, lesson?.id) {
-                    if (lesson == null || practising) null
-                    else library.lessonsIn(lesson.notebookId).let { all -> all.getOrNull(all.indexOfFirst { it.id == lesson.id } + 1) }
-                }
-                if (next != null) {
-                    Fade(
-                        atEnd && !model.writing && !pager.isScrollInProgress,
-                        modifier = Modifier.align(Alignment.TopCenter).offset { IntOffset(0, (area.center.y + 62.dp.toPx()).roundToInt()) },
-                    ) {
-                        SbButton("Next: ${next.title}", { onOpenLesson(next.id, next.pages.firstOrNull()?.id) }, Modifier.widthIn(max = 360.dp))
-                    }
-                }
-                if (toolsBelow) {
-                    ToolGroup(
-                        model, settings.pen, onPen,
-                        compact = true,
-                        modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = bottomInset + 10.dp),
-                    )
                 }
             }
         }

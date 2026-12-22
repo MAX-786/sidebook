@@ -18,6 +18,7 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.concurrent.atomic.AtomicLong
 import java.util.zip.ZipEntry
+import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 
 class NotebookFileTest {
@@ -64,6 +65,38 @@ class NotebookFileTest {
         val restarted = phone.restarted().notes.library.value
         assertEquals(phone.notes.library.value.notebooks, restarted.notebooks)
         assertEquals(phone.notes.library.value.lessons.toSet(), restarted.lessons.toSet())
+    }
+
+    @Test
+    fun `deleted pages are not sent`() {
+        val piano = tablet.notes.addNotebook("Piano", Cover.Navy)
+        val lesson = tablet.lesson(piano.id, "A")
+        val page = lesson.pages.single()
+        tablet.notes.deletePage(lesson.id, page.id)
+        val bytes = tablet.send(lesson)
+        val names = ZipInputStream(bytes.inputStream()).use { zip -> generateSequence { zip.nextEntry }.map { it.name }.toList() }
+        assertEquals(listOf("sidebook.json", "lessons/${lesson.id}/lesson.json"), names)
+        phone.receive(bytes)
+        assertTrue(phone.notes.lesson(lesson.id)!!.removed.isEmpty())
+        assertEquals("They can still be put back here", 1, tablet.notes.lesson(lesson.id)!!.removed.size)
+    }
+
+    @Test
+    fun `what was deleted here can still be put back after a newer version came in`() {
+        val piano = tablet.notes.addNotebook("Piano", Cover.Navy)
+        val lesson = tablet.lesson(piano.id, "A")
+        val page = lesson.pages.single()
+        val before = lesson.mediaNames().associateWith { tablet.text(lesson, it) }
+        tablet.notes.deletePage(lesson.id, page.id)
+        phone.receive(tablet.send(lesson))
+        phone.notes.updateLesson(lesson.id, Touch.Details) { it.copy(title = "A, corrected") }
+        assertEquals(listOf(Change.Newer), tablet.receive(phone.send(lesson)))
+
+        val got = tablet.notes.lesson(lesson.id)!!
+        assertEquals("A, corrected", got.title)
+        assertEquals(listOf(page), got.removed.map { it.page })
+        assertEquals(before, lesson.mediaNames().associateWith { tablet.text(got, it) })
+        for (owner in lesson.inkOwners()) assertEquals("ink of $owner", tablet.notes.inkFile(lesson.id, owner).readText())
     }
 
     @Test

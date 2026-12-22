@@ -136,6 +136,78 @@ class NotesRepositoryTest {
     }
 
     @Test
+    fun `deleted lessons can be put back later, with their notebook`() = runBlocking {
+        val piano = notes.addNotebook("Piano", Cover.Navy)
+        val unit = notes.addSection(piano.id, "Unit 1")
+        val a = device.lesson(piano.id, "A", unit.id)
+        val b = device.lesson(piano.id, "B", unit.id)
+        notes.addLesson(piano.id, "Never used")
+        val before = notes.notebook(piano.id)
+        notes.deleteLessons(listOf(a.id))
+        notes.deleteNotebook(piano.id)
+
+        val again = device.restarted()
+        val found = again.notes.deletedLessons()
+        assertEquals(listOf("B", "A"), found.map { it.lesson.title })
+        assertEquals("picture of A", again.notes.mediaFile(NotesRepository.inTrash(a.id), a.mediaNames().first()).readText())
+        found.forEach(again.notes::restore)
+        again.notes.flush()
+        assertEquals(listOf(before), again.notes.library.value.notebooks)
+        assertEquals(listOf(null to emptyList(), "Unit 1" to listOf("A", "B")), titles(piano.id, again.notes))
+        assertEquals("picture of A", again.text(a, a.mediaNames().first()))
+        assertTrue(again.notes.deletedLessons().isEmpty())
+
+        val later = again.restarted().notes
+        assertEquals(listOf(a, b), later.library.value.lessonsIn(piano.id))
+        assertTrue(later.deletedLessons().isEmpty())
+    }
+
+    @Test
+    fun `deleted pages can be put back, and their files stay as long as that`() = runBlocking {
+        val piano = notes.addNotebook("Piano", Cover.Navy)
+        val lesson = device.lesson(piano.id, "A")
+        val first = lesson.pages.single()
+        val second = Page(newId())
+        notes.addPage(lesson.id, second)
+        notes.deletePage(lesson.id, first.id)
+        notes.deletePage(lesson.id, second.id, keep = false)
+        // Files that nothing uses are removed after a few days, but these are still used.
+        val picture = notes.mediaFile(lesson.id, first.pictureNames().first())
+        val stray = notes.newMediaFile(lesson.id, "jpg").apply { writeText("stray") }
+        listOf(picture, stray).forEach { it.setLastModified(1_700_000_000_000) }
+
+        val again = device.restarted()
+        val now = again.notes.lesson(lesson.id)!!
+        assertEquals(emptyList<Page>(), now.pages)
+        assertEquals(listOf(first), now.removed.map { it.page })
+        Thread.sleep(300)
+        assertTrue(picture.exists())
+        assertFalse(stray.exists())
+        now.removed.forEach { again.notes.restorePage(lesson.id, it.page, it.index) }
+        assertEquals(listOf(first), again.notes.lesson(lesson.id)!!.pages)
+        assertTrue(again.notes.lesson(lesson.id)!!.removed.isEmpty())
+    }
+
+    @Test
+    fun `emptying the trash leaves what other pages use`() = runBlocking {
+        val piano = notes.addNotebook("Piano", Cover.Navy)
+        val gone = device.lesson(piano.id, "Gone")
+        val lesson = device.lesson(piano.id, "Stays")
+        val page = lesson.pages.single()
+        val picture = page.elements.filterIsInstance<Picture>().single()
+        notes.addPage(lesson.id, Page(newId(), elements = listOf(picture)))
+        notes.deletePage(lesson.id, page.id)
+        notes.deleteLessons(listOf(gone.id))
+        assertEquals(1, notes.deletedLessons().size)
+        notes.emptyTrash()
+        assertTrue(notes.deletedLessons().isEmpty())
+        assertTrue(notes.lesson(lesson.id)!!.removed.isEmpty())
+        assertEquals("picture of Stays", device.text(lesson, picture.file))
+        assertFalse(notes.mediaFile(lesson.id, page.elements.filterIsInstance<Clip>().single().file).exists())
+        assertFalse(notes.inkFile(lesson.id, page.id).exists())
+    }
+
+    @Test
     fun `lessons are not lost with the list of notebooks`() {
         val piano = notes.addNotebook("Piano", Cover.Navy)
         device.lesson(piano.id, "A")

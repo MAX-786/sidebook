@@ -48,6 +48,7 @@ import io.github.max786.sidebook.ui.lesson.LessonScreen
 import io.github.max786.sidebook.ui.lesson.PageSource
 import io.github.max786.sidebook.ui.library.LibraryActions
 import io.github.max786.sidebook.ui.library.LibraryScreen
+import io.github.max786.sidebook.ui.settings.DeletedScreen
 import io.github.max786.sidebook.ui.settings.LicencesScreen
 import io.github.max786.sidebook.ui.settings.SettingsScreen
 import io.github.max786.sidebook.ui.share.ImportDialog
@@ -226,10 +227,12 @@ private fun Screens(host: AppHost, arrivals: Flow<Arrival>) {
                 SettingsScreen(
                     onBack = ::back,
                     onLicences = { open(LicencesDestination) },
+                    onDeleted = { open(DeletedDestination) },
                     onImport = import,
                     onBackup = { saveBackup.launch("Sidebook backup ${LocalDate.now()}.${Format.Sidebook.extension}") },
                 )
             }
+            entry<DeletedDestination> { DeletedScreen(onBack = ::back) }
             entry<LicencesDestination> { LicencesScreen(onBack = ::back) }
         },
     )

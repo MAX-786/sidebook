@@ -32,4 +32,7 @@ data class ClipDestination(val lessonId: String, val pageId: String, val clipId:
 data object SettingsDestination : Destination
 
 @Serializable
+data object DeletedDestination : Destination
+
+@Serializable
 data object LicencesDestination : Destination

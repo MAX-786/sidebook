@@ -10,7 +10,7 @@ import io.github.max786.sidebook.ui.clip.lanesOf
 import io.github.max786.sidebook.ui.lesson.PageRef
 import io.github.max786.sidebook.ui.lesson.indexTabs
 import io.github.max786.sidebook.ui.lesson.spreadsFor
-import io.github.max786.sidebook.ui.library.relativeDay
+import io.github.max786.sidebook.ui.library.dayOf
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -86,8 +86,8 @@ class LayoutTest {
     fun `days are named the way people say them`() {
         val zone = ZoneId.of("Asia/Kolkata")
         val today = LocalDate.of(2026, 12, 22)
-        fun day(date: LocalDateTime) = relativeDay(date.atZone(zone).toInstant().toEpochMilli(), today, zone)
-        assertEquals("edited today", day(LocalDateTime.of(2026, 12, 22, 0, 1)))
+        fun day(date: LocalDateTime) = dayOf(date.atZone(zone).toInstant().toEpochMilli(), today, zone)
+        assertEquals("today", day(LocalDateTime.of(2026, 12, 22, 0, 1)))
         assertEquals("yesterday", day(LocalDateTime.of(2026, 12, 21, 23, 59)))
         assertEquals("Friday", day(LocalDateTime.of(2026, 12, 18, 9, 0)))
         assertEquals("15 Dec", day(LocalDateTime.of(2026, 12, 15, 9, 0)))

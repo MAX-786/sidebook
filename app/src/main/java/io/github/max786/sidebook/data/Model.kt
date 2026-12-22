@@ -55,6 +55,8 @@ data class Lesson(
     val position: Double? = null,
     /** When it was last put into another place. */
     val filedAt: Long = 0,
+    /** Pages the user deleted. They are kept for a while and never sent to another device. */
+    val removed: List<RemovedPage> = emptyList(),
 ) {
     /** Lessons come in the order they were made until the user moves them. */
     val order: Double get() = position ?: createdAt.toDouble()
@@ -68,7 +70,17 @@ data class Lesson(
     fun inkOwners(): Set<String> = pages.flatMapTo(LinkedHashSet()) { page ->
         page.elements.filterIsInstance<Clip>().map { it.id } + page.id
     }
+
+    /** With the deleted pages among the others, to find all files that are still needed. */
+    fun withRemoved(): Lesson = copy(pages = pages + removed.map { it.page })
 }
+
+@Serializable
+data class RemovedPage(val page: Page, val index: Int, val deletedAt: Long)
+
+/** What is written down about a deleted lesson, so that it can be put back into its place. */
+@Serializable
+data class DeletedLesson(val lesson: Lesson, val notebook: Notebook?, val deletedAt: Long)
 
 @Serializable
 data class VideoSource(

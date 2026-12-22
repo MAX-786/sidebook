@@ -154,7 +154,10 @@ fun LibraryScreen(capturing: Boolean, actions: LibraryActions) {
         onPractice = { actions.onPractice(notebook.id, it.id) },
         onShare = { section, lessons -> actions.onShare("${notebook.name}, ${section.name}", lessons.map { it.id }) },
         onRename = { dialog = LibraryDialog.RenameSection(notebook.id, it) },
-        onMove = { section, by -> notes.moveSection(notebook.id, section.id, notebook.sections.indexOf(section) + by) },
+        onMove = { section, by ->
+            notes.moveSection(notebook.id, section.id, notebook.sections.indexOf(section) + by)
+            if (!section.folded) goTo = section.id
+        },
         onRemove = {
             val undo = notes.removeSection(notebook.id, it.id)
             notices.show("${it.name} removed", "Undo", onAction = undo)

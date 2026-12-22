@@ -65,7 +65,8 @@ class NotebookFile(private val notes: NotesRepository, private val workFolder: F
             zip.text(INDEX, NotesRepository.json.encodeToString(Index.serializer(), index))
             for ((lesson, list) in files) {
                 val folder = "lessons/${lesson.id}"
-                zip.text("$folder/${NotesRepository.LESSON_FILE}", NotesRepository.json.encodeToString(Lesson.serializer(), lesson))
+                val sent = lesson.copy(removed = emptyList())
+                zip.text("$folder/${NotesRepository.LESSON_FILE}", NotesRepository.json.encodeToString(Lesson.serializer(), sent))
                 // Pictures, clips and ink are packed already. Packing them again only costs time.
                 zip.setLevel(Deflater.NO_COMPRESSION)
                 for (file in list) {
@@ -112,7 +113,7 @@ class NotebookFile(private val notes: NotesRepository, private val workFolder: F
                             if (index.version > VERSION) throw UnreadableFile("This file was made by a newer version of Sidebook. Update the app, then open it again.")
                         }
                         lessonId != null -> {
-                            val lesson = NotesRepository.json.decodeFromString(Lesson.serializer(), zip.readText())
+                            val lesson = NotesRepository.json.decodeFromString(Lesson.serializer(), zip.readText()).copy(removed = emptyList())
                             if (lesson.id == lessonId && lesson.isSafe()) lessons += lesson
                         }
                         // The pattern leaves no room for names that point outside the work folder.
@@ -155,8 +156,10 @@ class NotebookFile(private val notes: NotesRepository, private val workFolder: F
                 Change.Newer -> if (mine != null) {
                     val place = if (isMoved(notes.library.value, incoming.notebooks, mine, theirs)) theirs.placedBy(notebook) else mine
                     val lastPageId = mine.lastPageId?.takeIf { id -> theirs.pages.any { it.id == id } } ?: theirs.lastPageId
-                    // When it was open last and on which page is a matter of this device.
-                    notes.adopt(theirs.placedLike(place).copy(openedAt = mine.openedAt, lastPageId = lastPageId, shared = theirs.shared + theirs.changedAt), folder)
+                    // When it was open last, on which page, and what was deleted is a matter of this device.
+                    val lesson = theirs.placedLike(place)
+                        .copy(openedAt = mine.openedAt, lastPageId = lastPageId, removed = mine.removed, shared = theirs.shared + theirs.changedAt)
+                    notes.adopt(lesson, folder)
                 }
                 Change.Both -> if (mine != null) {
                     val copy = separate(theirs, folder).placedLike(mine)

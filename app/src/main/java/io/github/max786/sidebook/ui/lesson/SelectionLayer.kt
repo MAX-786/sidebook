@@ -18,7 +18,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -88,7 +87,8 @@ internal fun SelectionBar(
     model: LessonModel,
     spread: Spread?,
     placement: Placement,
-    screen: Size,
+    /** Where buttons can be, below the bar at the top. */
+    free: Rect,
     onOpenClip: (PageRef, Clip) -> Unit,
 ) {
     val selection = model.selection ?: return
@@ -102,7 +102,7 @@ internal fun SelectionBar(
     val shape = RoundedCornerShape(15.dp)
     Row(
         Modifier
-            .beside(frame, screen)
+            .beside(frame, free)
             .shadow(10.dp, shape)
             .background(colors.sheet, shape)
             .border(1.dp, colors.line, shape)
@@ -134,18 +134,18 @@ internal fun SelectionBar(
     }
 }
 
-/** Above [frame], or below it when there is no room, and always on the screen. */
-private fun Modifier.beside(frame: Rect, screen: Size) = layout { measurable, _ ->
+/** Above [frame], or below it when there is no room, and always inside [free]. */
+private fun Modifier.beside(frame: Rect, free: Rect) = layout { measurable, _ ->
     val bar = measurable.measure(Constraints())
     val gap = 16.dp.toPx()
     val edge = 8.dp.toPx()
-    val x = (frame.center.x - bar.width / 2).coerceIn(edge, (screen.width - bar.width - edge).coerceAtLeast(edge))
+    val x = (frame.center.x - bar.width / 2).coerceIn(free.left + edge, (free.right - bar.width - edge).coerceAtLeast(free.left + edge))
     val above = frame.top - gap - bar.height
     val below = frame.bottom + gap
     val y = when {
-        above >= edge -> above
-        below + bar.height <= screen.height - edge -> below
+        above >= free.top -> above
+        below + bar.height <= free.bottom - edge -> below
         else -> frame.top + gap
     }
-    layout(bar.width, bar.height) { bar.place(x.roundToInt(), y.roundToInt().coerceAtLeast(0)) }
+    layout(bar.width, bar.height) { bar.place(x.roundToInt(), y.coerceAtLeast(free.top).roundToInt()) }
 }

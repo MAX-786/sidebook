@@ -545,12 +545,10 @@ class LessonModel(
         finishText()
         selection = null
         if (next != null) show(next.id) else currentPageId = null
-        notes.updateLesson(lesson.id) { it.copy(pages = it.pages.filterNot { p -> p.id == pageId }) }
+        // An empty page is not worth keeping.
+        notes.deletePage(lesson.id, pageId, keep = page.elements.isNotEmpty() || inkOf(pageId)?.isEmpty() != true)
         return {
-            notes.updateLesson(lesson.id) {
-                if (it.pages.any { p -> p.id == pageId }) it
-                else it.copy(pages = it.pages.take(index) + page + it.pages.drop(index))
-            }
+            notes.restorePage(lesson.id, page, index)
             show(pageId)
         }
     }

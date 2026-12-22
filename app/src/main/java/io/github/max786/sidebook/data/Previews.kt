@@ -40,9 +40,19 @@ class Previews(
         return withContext(worker) {
             memory[key] ?: try {
                 val file = File(folder, "$key.jpg")
-                val bitmap = (if (file.exists()) BitmapFactory.decodeFile(file.path) else null)
-                    ?: draw(lessonId, page).also { save(it, page, file) }
-                bitmap.asImageBitmap().also { memory.put(key, it) }
+                val known = if (file.exists()) BitmapFactory.decodeFile(file.path) else null
+                if (known != null) return@withContext known.asImageBitmap().also { memory.put(key, it) }
+                val pictures = page.pictureNames().associateWith {
+                    images.load(notes.mediaFile(lessonId, it), LONGEST_SIDE.toInt(), software = true)?.asImageBitmap()
+                }
+                val bitmap = draw(lessonId, page, pictures)
+                val image = bitmap.asImageBitmap()
+                // The files may just be on their way to or from the trash. Then the next try will find them.
+                if (null !in pictures.values) {
+                    save(bitmap, page, file)
+                    memory.put(key, image)
+                }
+                image
             } catch (failure: IOException) {
                 Log.w("Sidebook", "Could not draw a preview", failure)
                 null
@@ -50,14 +60,13 @@ class Previews(
         }
     }
 
-    private suspend fun draw(lessonId: String, page: Page): Bitmap {
+    private suspend fun draw(lessonId: String, page: Page, pictures: Map<String, ImageBitmap?>): Bitmap {
         val scale = LONGEST_SIDE / max(page.width, page.height)
         val bitmap = Bitmap.createBitmap(
             (page.width * scale).roundToInt(),
             (page.height * scale).roundToInt(),
             Bitmap.Config.ARGB_8888,
         )
-        val pictures = page.pictureNames().associateWith { images.load(notes.mediaFile(lessonId, it), LONGEST_SIDE.toInt(), software = true)?.asImageBitmap() }
         val ink = notes.ink(lessonId, page.id)[PAGE_LAYER].orEmpty()
         painter().drawPage(Canvas(bitmap), page, ink, scale) { pictures[it] }
         return bitmap

@@ -56,6 +56,7 @@ import io.github.max786.sidebook.capture.Access
 import io.github.max786.sidebook.capture.CaptureTile
 import io.github.max786.sidebook.data.AfterCapture
 import io.github.max786.sidebook.data.CaptureLayout
+import io.github.max786.sidebook.data.NotesRepository
 import io.github.max786.sidebook.data.Settings
 import io.github.max786.sidebook.data.TapAction
 import io.github.max786.sidebook.data.ThemeChoice
@@ -77,7 +78,7 @@ import io.github.max786.sidebook.ui.theme.Theme
 import io.github.max786.sidebook.ui.theme.Type
 
 @Composable
-fun SettingsScreen(onBack: () -> Unit, onLicences: () -> Unit, onImport: () -> Unit, onBackup: () -> Unit) {
+fun SettingsScreen(onBack: () -> Unit, onLicences: () -> Unit, onDeleted: () -> Unit, onImport: () -> Unit, onBackup: () -> Unit) {
     val context = LocalContext.current
     val store = context.graph.settings
     val settings by store.state.collectAsStateWithLifecycle()
@@ -162,6 +163,13 @@ fun SettingsScreen(onBack: () -> Unit, onLicences: () -> Unit, onImport: () -> U
                     SbButton("Save a backup", onBackup, kind = ButtonKind.Quiet, icon = Icons.Share, enabled = library.lessons.isNotEmpty())
                     SbButton("Open a file", onImport, kind = ButtonKind.Quiet, icon = Icons.Import)
                 }
+                ActionRow(
+                    "Recently deleted",
+                    "Lessons and pages can be put back for ${NotesRepository.KEEP_DELETED_DAYS} days",
+                    "Show",
+                    isDone = true,
+                    onDeleted,
+                )
             }
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text("Sidebook ${BuildConfig.VERSION_NAME}, free and open source", style = Type.meta, color = colors.inkSoft)
