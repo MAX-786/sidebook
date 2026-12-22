@@ -104,6 +104,8 @@ internal class Capturing(private val service: CaptureService, private val graph:
         clips.deleteRecursively()
         scope.launch {
             control.place.collect { place ->
+                // A clip would go on with this app in it, or with the wrong side of a divided screen.
+                endOfClip?.complete(Unit)
                 val isInFront = place == AppPlace.InFront
                 tab.isVisible = !isInFront
                 if (isInFront) {
