@@ -7,11 +7,13 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -161,11 +163,13 @@ private fun NotebookTab(
             .background(notebook.cover.color, shape)
             .then(if (isTarget) Modifier.border(3.dp, Theme.colors.ink, shape) else Modifier)
             .fillMaxWidth()
-            .height(64.dp),
+            .heightIn(min = 64.dp)
+            // Large text makes it taller, and the line at its side reaches all the way down.
+            .height(IntrinsicSize.Min),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.padding(start = 9.dp).width(1.dp).fillMaxHeight().background(Color.White.copy(alpha = 0.32f)))
-        Column(Modifier.padding(start = 9.dp, end = 12.dp)) {
+        Column(Modifier.padding(start = 9.dp, end = 12.dp, top = 6.dp, bottom = 6.dp)) {
             Text(notebook.name, style = Type.name, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(countOf(lessons, "lesson"), style = Type.meta, color = Color.White.copy(alpha = 0.84f), maxLines = 1)
         }

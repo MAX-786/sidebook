@@ -94,7 +94,7 @@ internal fun SectionHeading(
             Text(
                 section.name,
                 style = Type.title,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f, fill = false).padding(start = 8.dp),
             )
