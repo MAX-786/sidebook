@@ -212,12 +212,12 @@ internal class Capturing(private val service: CaptureService, private val graph:
     }
 
     /** With the part of the screen that was chosen, if one is wanted. Asks for it where none was chosen yet. */
-    private fun inMyArea(capture: (Area?) -> Unit) {
-        val area = if (settings.tap == TapAction.Area) myArea() ?: return chooseArea() else null
+    private fun inMyArea(fromBefore: Boolean = false, capture: (Area?) -> Unit) {
+        val area = if (settings.tap == TapAction.Area) areaOf(others()) ?: return chooseArea(fromBefore) else null
         capture(area)
     }
 
-    private fun myArea(): Area? = others().let { settings.areaFor(it.width, it.height) }
+    private fun areaOf(place: IntRect): Area? = settings.areaFor(place.width, place.height, isBelow = place.top > 0)
 
     private fun askForScreen() {
         val target = control.target.value ?: return
@@ -236,7 +236,7 @@ internal class Capturing(private val service: CaptureService, private val graph:
         hasSeen(HOLD_HINT)
         val canGoBack = playback.video()?.canSeek == true
         panel = windows.add(windows.params(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)) {
-            CapturePanel(graph, tab.bounds, windows.area(clearOfCameras = true), tab.onRight, canGoBack, myArea() != null, this, ::closePanel)
+            CapturePanel(graph, tab.bounds, windows.area(clearOfCameras = true), tab.onRight, canGoBack, areaOf(others()) != null, this, ::closePanel)
         }
     }
 
@@ -369,7 +369,7 @@ internal class Capturing(private val service: CaptureService, private val graph:
         choosing = choice
         val still = seen.screen.asImageBitmap()
         val place = seen.others
-        val last = settings.areaFor(place.width, place.height) ?: settings.areas.firstOrNull()?.area
+        val last = areaOf(place) ?: settings.areas.firstOrNull()?.area
         val window = windows.add(windows.params(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)) {
             AreaSelector(
                 still,
@@ -395,7 +395,7 @@ internal class Capturing(private val service: CaptureService, private val graph:
             if (!service.getSystemService(KeyguardManager::class.java).isKeyguardLocked) playback.resume()
             return@alone
         }
-        graph.settings.update { it.withArea(chosen.area, place.width, place.height) }
+        graph.settings.update { it.withArea(chosen.area, place.width, place.height, isBelow = place.top > 0) }
         if (chosen.record) {
             val sound = askForSound() ?: return@alone
             val from = playback.resume()

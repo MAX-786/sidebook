@@ -23,6 +23,15 @@ class SettingsTest {
     }
 
     @Test
+    fun `the upper and the lower one of two apps have an area each`() {
+        val above = Settings().withArea(keys, 1600, 1270)
+        assertNull(above.areaFor(1600, 1270, isBelow = true))
+        val both = above.withArea(sheet, 1600, 1270, isBelow = true)
+        assertEquals(keys, both.areaFor(1600, 1270))
+        assertEquals(sheet, both.areaFor(1600, 1270, isBelow = true))
+    }
+
+    @Test
     fun `the area chosen last takes the place of the one before`() {
         val settings = Settings().withArea(keys, 2560, 1600).withArea(sheet, 2560, 1600)
         assertEquals(sheet, settings.areaFor(2560, 1600))

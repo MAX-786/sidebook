@@ -57,10 +57,10 @@ data class Settings(
     val drawWithFinger: Boolean get() = fingerDraws ?: !penSeen
 
     /** The part that was chosen while the screen, or the side of it with the video, had this size. */
-    fun areaFor(width: Int, height: Int): Area? = areas.firstOrNull { it.isFor(width, height) }?.area
+    fun areaFor(width: Int, height: Int, isBelow: Boolean = false): Area? = areas.firstOrNull { it.isFor(width, height, isBelow) }?.area
 
-    fun withArea(area: Area, width: Int, height: Int): Settings =
-        copy(areas = (listOf(ChosenArea(width, height, area)) + areas.filterNot { it.isFor(width, height) }).take(MOST_AREAS))
+    fun withArea(area: Area, width: Int, height: Int, isBelow: Boolean = false): Settings =
+        copy(areas = (listOf(ChosenArea(width, height, area, isBelow)) + areas.filterNot { it.isFor(width, height, isBelow) }).take(MOST_AREAS))
 }
 
 /** Enough for a device in both directions, with the screen divided in a few ways. */
@@ -84,9 +84,16 @@ data class Area(val left: Float, val top: Float, val right: Float, val bottom: F
 
 /** A turned device or a divided screen shows the video in another place, so an [area] counts only where it was chosen. */
 @Serializable
-data class ChosenArea(val width: Int, val height: Int, val area: Area) {
+data class ChosenArea(
+    val width: Int,
+    val height: Int,
+    val area: Area,
+    /** In the lower one of two apps. The upper one is as high, but its video begins below the status bar. */
+    val isBelow: Boolean = false,
+) {
     /** The line between two apps does not always stop at quite the same place. */
-    fun isFor(width: Int, height: Int): Boolean = abs(width - this.width) <= this.width / 40 && abs(height - this.height) <= this.height / 40
+    fun isFor(width: Int, height: Int, isBelow: Boolean): Boolean =
+        isBelow == this.isBelow && abs(width - this.width) <= this.width / 40 && abs(height - this.height) <= this.height / 40
 }
 
 @Serializable
