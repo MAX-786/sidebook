@@ -63,11 +63,23 @@ class PageGeometryTest {
         for (size in listOf(12f, 18f, 26f, 40f)) {
             val height = PageGeometry.lineHeight(ruled = true, size)
             assertEquals("line height of $size", 0f, height % PageGeometry.RULE, 0.001f)
-            val top = PageGeometry.snapToRules(200f, height)
+            val top = PageGeometry.snapToRules(200f, height, page())
             // The foot of the letters is a little above the end of the line.
             val foot = top + height - 7f
             assertEquals("text of size $size", 0f, (foot - PageGeometry.FIRST_RULE) % PageGeometry.RULE, 0.001f)
         }
+    }
+
+    @Test
+    fun `below the last line, typed text goes on that line`() {
+        for ((landscape, last) in listOf(true to 540f, false to 810f)) {
+            val page = page(landscape = landscape)
+            assertEquals(last, PageGeometry.rules(page).last())
+            for (y in listOf(last - 1f, last + 1f, page.height, page.height + 40f)) {
+                assertEquals("$y of ${page.height}", last - 30f + 7f, PageGeometry.snapToRules(y, 30f, page), 0.001f)
+            }
+        }
+        assertEquals("above the first one", PageGeometry.FIRST_RULE - 30f + 7f, PageGeometry.snapToRules(-20f, 30f, page()), 0.001f)
     }
 
     @Test

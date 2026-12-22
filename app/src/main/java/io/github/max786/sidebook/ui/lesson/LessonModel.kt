@@ -2,11 +2,11 @@ package io.github.max786.sidebook.ui.lesson
 
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
@@ -14,16 +14,17 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.unit.IntSize
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import io.github.max786.sidebook.AppGraph
 import io.github.max786.sidebook.data.Clip
 import io.github.max786.sidebook.data.Element
 import io.github.max786.sidebook.data.Frame
 import io.github.max786.sidebook.data.Lesson
 import io.github.max786.sidebook.data.Library
+import io.github.max786.sidebook.data.NotesRepository
 import io.github.max786.sidebook.data.NotesRepository.Touch
 import io.github.max786.sidebook.data.Page
 import io.github.max786.sidebook.data.Paper
 import io.github.max786.sidebook.data.Picture
+import io.github.max786.sidebook.data.Settings
 import io.github.max786.sidebook.data.TextBox
 import io.github.max786.sidebook.data.newId
 import io.github.max786.sidebook.ink.InkStroke
@@ -33,7 +34,9 @@ import io.github.max786.sidebook.ink.bounds
 import io.github.max786.sidebook.ink.erasePart
 import io.github.max786.sidebook.ink.isInside
 import io.github.max786.sidebook.ink.isTouchedBy
+import io.github.max786.sidebook.ink.rect
 import io.github.max786.sidebook.ink.surrounds
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import java.io.File
 
@@ -66,26 +69,35 @@ data class Selection(
         )
 }
 
-/** Text being typed. It is put on the page when typing ends. */
+/** Text being typed. */
 @Immutable
 data class TextEdit(val pageId: String, val box: TextBox, val field: TextFieldState)
 
 /**
- * The open pages and everything done to them. Ink is kept here while pages are open; every change
- * goes to the repository at once, so nothing has to be saved.
+ * The open pages and everything done to them. Ink is kept here while pages are open. Every change goes to
+ * the repository at once, only text waits until typing pauses or ends: see [saveText] and [finishText].
  */
 @Stable
 class LessonModel(
-    private val graph: AppGraph,
+    private val notes: NotesRepository,
+    private val settings: () -> Settings,
+    /** Goes on when the screen closes, so that no ink is lost that still waits for its page to be read. */
+    private val appScope: CoroutineScope,
+    private val heightOf: (box: TextBox, ruled: Boolean) -> Float,
     val source: PageSource,
     openAt: String?,
     startWriting: Boolean,
 ) : ViewModel() {
-    private val notes = graph.notes
-    private val ink = mutableStateMapOf<String, List<InkStroke>>()
+    private val ink = HashMap<String, MutableState<List<InkStroke>?>>()
     private val undone = mutableStateListOf<Edit>()
     private val done = mutableStateListOf<Edit>()
     private var gestureStart: Pair<String, Content>? = null
+
+    /** What the page held when typing began. */
+    private var beforeTyping: List<Element> = emptyList()
+
+    /** The clips of the pages that were changed here, each as it was last seen, even when it is on no page now. */
+    private val clips = HashMap<String, Clip>()
 
     var tool by mutableStateOf(Tool.Pen)
         private set
@@ -117,8 +129,8 @@ class LessonModel(
     var jumps by mutableIntStateOf(0)
         private set
 
-    val canUndo: Boolean get() = done.isNotEmpty()
-    val canRedo: Boolean get() = undone.isNotEmpty()
+    val canUndo: Boolean get() = done.any { find(it.pageId) != null }
+    val canRedo: Boolean get() = undone.any { find(it.pageId) != null }
 
     // What is open
 
@@ -152,13 +164,23 @@ class LessonModel(
     }
 
     /** Null while the ink is being read. */
-    fun inkOf(pageId: String): List<InkStroke>? = ink[pageId]
+    fun inkOf(pageId: String): List<InkStroke>? = inkState(pageId).value
+
+    /** One for each page, so that a stroke on one page does not draw the ink of the others again. */
+    private fun inkState(pageId: String): MutableState<List<InkStroke>?> = ink.getOrPut(pageId) { mutableStateOf(null) }
 
     suspend fun loadInk(ref: PageRef) {
-        if (ref.id in ink) return
+        val state = inkState(ref.id)
+        if (state.value != null) return
         val loaded = notes.ink(ref.lessonId, ref.id)[PAGE_LAYER].orEmpty()
-        // Ink written while the file was being read is already in the map.
-        if (ref.id !in ink) ink[ref.id] = loaded
+        // Somebody else may have read it in the meantime, and more been written since.
+        if (state.value == null) state.value = loaded
+    }
+
+    /** From now on the page counts as used, so that a capture does not take its place. */
+    fun use(pageId: String) {
+        val ref = find(pageId) ?: return
+        if (ref.page.isUntouched) notes.updatePage(ref.lessonId, pageId) { it }
     }
 
     /** Remembers the page, to go on there next time. */
@@ -213,76 +235,74 @@ class LessonModel(
 
     fun addStrokes(pageId: String, strokes: List<InkStroke>) {
         if (strokes.isEmpty()) return
-        if (pageId in ink) {
-            edit(pageId) { it.copy(ink = it.ink + strokes) }
-        } else {
-            // The page's ink is still being read. Never write a file that lacks it.
-            viewModelScope.launch {
-                find(pageId)?.let { loadInk(it) }
-                edit(pageId) { it.copy(ink = it.ink + strokes) }
-            }
+        val add = { edit(pageId) { it.copy(ink = it.ink.orEmpty() + strokes) } }
+        if (inkOf(pageId) != null) return add()
+        // The page's ink is still being read. Never write a file that lacks it.
+        appScope.launch {
+            loadInk(find(pageId) ?: return@launch)
+            add()
         }
     }
 
     /** Several small changes that undo as one, such as one sweep of the eraser. */
     fun beginGesture(pageId: String) {
         val ref = find(pageId) ?: return
-        gestureStart = pageId to Content(ref.page.elements, ink[pageId] ?: return)
+        // Nothing can be erased while the ink is still being read.
+        if (inkOf(pageId) != null) gestureStart = pageId to contentOf(ref.page)
     }
 
     fun erase(pageId: String, from: Offset, to: Offset, radius: Float, whole: Boolean) {
-        val before = ink[pageId] ?: return
+        if (gestureStart?.first != pageId) return
+        val before = inkOf(pageId) ?: return
         val after = if (whole) {
             before.filterNot { it.isTouchedBy(from, to, radius) }
         } else {
             before.flatMap { it.erasePart(from, to, radius) }
         }
-        if (after.size != before.size || after.indices.any { after[it] !== before[it] }) ink[pageId] = after
+        if (after.size != before.size || after.indices.any { after[it] !== before[it] }) inkState(pageId).value = after
     }
 
     fun endGesture() {
         val (pageId, before) = gestureStart ?: return
         gestureStart = null
         val ref = find(pageId) ?: return
-        val after = Content(ref.page.elements, ink[pageId] ?: return)
+        val after = contentOf(ref.page)
         if (after == before) return
-        notes.saveInk(ref.lessonId, pageId, mapOf(PAGE_LAYER to after.ink))
+        notes.saveInk(ref.lessonId, pageId, mapOf(PAGE_LAYER to after.ink.orEmpty()))
         notes.updatePage(ref.lessonId, pageId) { it }
-        remember(Edit(ref.lessonId, pageId, before, after))
+        remember(Edit(pageId, before, after))
     }
 
     // Selecting
 
     fun selectInside(placed: PlacedPage, loop: List<Offset>, bounds: Rect) {
         val page = placed.ref.page
-        val strokes = ink[page.id].orEmpty().filter { it.isInside(loop, bounds) }
+        val strokes = inkOf(page.id).orEmpty().filter { it.isInside(loop, bounds) }
         val elements = page.elements.filter { element ->
-            val center = Offset(element.frame.x + element.frame.width / 2, element.frame.y + element.frame.height / 2)
+            val frame = element.frame.rect
             // Notes around a picture often loop across it. Pictures are picked by surrounding them fully.
-            if (element is TextBox) bounds.contains(center) && loop.surrounds(center.x, center.y)
-            else bounds.contains(Offset(element.frame.x, element.frame.y)) && bounds.contains(Offset(element.frame.right, element.frame.bottom))
+            if (element is TextBox) bounds.contains(frame.center) && loop.surrounds(frame.center.x, frame.center.y)
+            else bounds.contains(frame.topLeft) && bounds.contains(frame.bottomRight)
         }
         select(page.id, strokes, elements)
     }
 
-    /** Selects what lies under a tap: typed text, ink, then pictures. */
     /** The text at [point] on a page. Small text also answers to a touch that lands a little beside it. */
     fun textAt(placed: PlacedPage, point: Offset): TextBox? =
-        find(placed.ref.id)?.page?.elements.orEmpty().filterIsInstance<TextBox>().lastOrNull {
-            Rect(it.frame.x, it.frame.y, it.frame.right, it.frame.bottom).inflate(6f).contains(point)
-        }
+        find(placed.ref.id)?.page?.elements.orEmpty().filterIsInstance<TextBox>().lastOrNull { it.frame.rect.inflate(6f).contains(point) }
 
+    /** Selects what lies under a tap: typed text, ink, then pictures. */
     fun selectAt(placed: PlacedPage, point: Offset, reach: Float): Boolean {
         val page = placed.ref.page
         val text = textAt(placed, point)
         if (text != null) return select(page.id, emptyList(), listOf(text))
-        val stroke = ink[page.id].orEmpty().lastOrNull { it.isTouchedBy(point, point, reach) }
+        val stroke = inkOf(page.id).orEmpty().lastOrNull { it.isTouchedBy(point, point, reach) }
         if (stroke != null) return select(page.id, listOf(stroke), emptyList())
         val picture = page.elements.lastOrNull { it.frame.contains(point.x, point.y) }
         if (picture != null) {
             // What was written on a picture moves with it.
             val frame = picture.frame
-            val onIt = ink[page.id].orEmpty().filter { frame.contains(it.bounds.center.x, it.bounds.center.y) }
+            val onIt = inkOf(page.id).orEmpty().filter { frame.contains(it.bounds.center.x, it.bounds.center.y) }
             return select(page.id, onIt, listOf(picture))
         }
         selection = null
@@ -290,7 +310,7 @@ class LessonModel(
     }
 
     private fun select(pageId: String, strokes: List<InkStroke>, elements: List<Element>): Boolean {
-        val rects = strokes.map { it.bounds } + elements.map { Rect(it.frame.x, it.frame.y, it.frame.right, it.frame.bottom) }
+        val rects = strokes.map { it.bounds } + elements.map { it.frame.rect }
         selection = if (rects.isEmpty()) null else Selection(
             pageId = pageId,
             strokes = strokes.toSet(),
@@ -323,7 +343,7 @@ class LessonModel(
         val ruled = page.paper == Paper.Ruled
         val snaps = ruled && picked.strokes.isEmpty() && picked.elementIds.size == 1
         edit(picked.pageId) { content ->
-            Content(
+            content.copy(
                 elements = content.elements.map { element ->
                     if (element.id !in picked.elementIds) return@map element
                     val frame = Frame(
@@ -334,9 +354,9 @@ class LessonModel(
                     )
                     if (element !is TextBox) return@map element.withFrame(frame)
                     val box = element.copy(frame = frame, size = element.size * scale)
-                    fitText(if (snaps) onRule(box) else box, ruled)
+                    fitText(if (snaps) onRule(box, page) else box, ruled)
                 },
-                ink = content.ink.map { moved[it] ?: it },
+                ink = content.ink?.map { moved[it] ?: it },
             )
         }
         selectAgain(picked.copy(strokes = moved.values.toSet()))
@@ -351,9 +371,9 @@ class LessonModel(
     fun deleteSelection() {
         val picked = selection ?: return
         edit(picked.pageId) { content ->
-            Content(
+            content.copy(
                 elements = content.elements.filterNot { it.id in picked.elementIds },
-                ink = content.ink.filterNot { it in picked.strokes },
+                ink = content.ink?.filterNot { it in picked.strokes },
             )
         }
         selection = null
@@ -361,11 +381,22 @@ class LessonModel(
 
     fun duplicateSelection() {
         val picked = selection ?: return
-        val page = find(picked.pageId)?.page ?: return
-        val strokes = inkOf(picked.pageId).orEmpty().filter { it in picked.strokes }.map { it.transformed(1f, 14f, 14f) }
-        val elements = page.elements.filter { it.id in picked.elementIds }.map { copyOf(it).let { copy -> copy.withFrame(copy.frame.offset(14f, 14f)) } }
-        edit(picked.pageId) { Content(it.elements + elements, it.ink + strokes) }
-        select(picked.pageId, strokes, elements)
+        val ref = find(picked.pageId) ?: return
+        val strokes = inkOf(ref.id).orEmpty().filter { it in picked.strokes }.map { it.transformed(1f, 14f, 14f) }
+        val originals = ref.page.elements.filter { it.id in picked.elementIds }
+        val copies = originals.map { copyOf(it).withFrame(it.frame.offset(14f, 14f)) }
+        viewModelScope.launch {
+            copyInkOfClips(ref.lessonId, originals, copies)
+            edit(ref.id) { it.copy(elements = it.elements + copies, ink = it.ink?.plus(strokes)) }
+            select(ref.id, strokes, copies)
+        }
+    }
+
+    /** Marks on a clip live in a file named after the clip, so a copied clip needs its own. */
+    private suspend fun copyInkOfClips(lessonId: String, originals: List<Element>, copies: List<Element>) {
+        originals.zip(copies).forEach { (from, to) ->
+            if (from is Clip) notes.saveInk(lessonId, to.id, notes.ink(lessonId, from.id))
+        }
     }
 
     fun recolorSelection(color: Int) {
@@ -373,9 +404,9 @@ class LessonModel(
         val changed = HashMap<InkStroke, InkStroke>()
         picked.strokes.forEach { changed[it] = it.recolored(color) }
         edit(picked.pageId) { content ->
-            Content(
+            content.copy(
                 elements = content.elements.map { if (it is TextBox && it.id in picked.elementIds) it.copy(color = color) else it },
-                ink = content.ink.map { changed[it] ?: it },
+                ink = content.ink?.map { changed[it] ?: it },
             )
         }
         selection = picked.copy(strokes = changed.values.toSet())
@@ -394,20 +425,17 @@ class LessonModel(
     fun editTextAt(placed: PlacedPage, point: Offset) {
         val page = placed.ref.page
         val typed = editing?.box?.id
-        if (typed != null) finishText()
+        finishText()
         val present = textAt(placed, point)
         // The first tap outside only ends typing.
         if (typed != null && (present == null || present.id == typed)) return
-        selection = null
-        if (present != null) {
-            editing = TextEdit(page.id, present, TextFieldState(present.text))
-            return
-        }
-        val pen = graph.settings.value.pen
+        if (present != null) return startTyping(page.id, present)
+        val pen = settings().pen
         val ruled = page.paper == Paper.Ruled
         val lineHeight = PageGeometry.lineHeight(ruled, pen.textSize)
         val x = point.x.coerceIn(PageGeometry.MARGIN / 2, page.width - 80f)
-        val top = if (ruled) PageGeometry.snapToRules(point.y, lineHeight) else (point.y - lineHeight / 2).coerceAtLeast(0f)
+        val top = if (ruled) PageGeometry.snapToRules(point.y, lineHeight, page)
+        else (point.y - lineHeight / 2).coerceAtMost(page.height - lineHeight).coerceAtLeast(0f)
         // Text beside a picture stops at the margin, text to its left stops at the picture.
         val right = page.elements
             .filter { (it is Picture || it is Clip) && it.frame.x > x && point.y in it.frame.y..it.frame.bottom }
@@ -420,23 +448,19 @@ class LessonModel(
             color = pen.color,
             hand = pen.textHand,
         )
-        editing = TextEdit(page.id, box, TextFieldState())
+        startTyping(page.id, box)
     }
 
-    /** Changes the look or the width of the text being typed, or of the selected text. */
+    private fun startTyping(pageId: String, box: TextBox) {
+        use(pageId)
+        selection = null
+        beforeTyping = find(pageId)?.page?.elements ?: return
+        editing = TextEdit(pageId, box, TextFieldState(box.text))
+    }
+
+    /** Changes the look or the width of the text being typed. */
     fun styleText(change: (TextBox) -> TextBox) {
-        editing?.let {
-            editing = it.copy(box = change(it.box))
-            return
-        }
-        val picked = selection ?: return
-        val ruled = find(picked.pageId)?.page?.paper == Paper.Ruled
-        edit(picked.pageId) { content ->
-            content.copy(elements = content.elements.map {
-                if (it is TextBox && it.id in picked.elementIds) fitText(change(it), ruled) else it
-            })
-        }
-        selectAgain(picked)
+        editing = editing?.let { it.copy(box = change(it.box)) }
     }
 
     /** Moves the text being typed. */
@@ -444,47 +468,55 @@ class LessonModel(
         val typed = editing ?: return
         val page = find(typed.pageId)?.page ?: return
         val frame = typed.box.frame.offset(by.x, by.y)
-        val back = PageGeometry.backOnPage(Rect(frame.x, frame.y, frame.right, frame.bottom), page)
+        val back = PageGeometry.backOnPage(frame.rect, page)
         editing = typed.copy(box = typed.box.copy(frame = frame.offset(back.x, back.y)))
     }
 
     /** Lets go of the text being typed. On ruled paper it settles on a line. */
     fun dropText() {
         val typed = editing ?: return
-        if (find(typed.pageId)?.page?.paper == Paper.Ruled) editing = typed.copy(box = onRule(typed.box))
+        val page = find(typed.pageId)?.page ?: return
+        if (page.paper == Paper.Ruled) editing = typed.copy(box = onRule(typed.box, page))
     }
 
-    private fun onRule(box: TextBox): TextBox {
+    private fun onRule(box: TextBox, page: Page): TextBox {
         val lineHeight = PageGeometry.lineHeight(true, box.size)
-        return box.copy(frame = box.frame.copy(y = PageGeometry.snapToRules(box.frame.y + lineHeight * 0.6f, lineHeight)))
+        val y = PageGeometry.snapToRules(box.frame.y + lineHeight - PageGeometry.RULE * 0.4f, lineHeight, page)
+        return box.copy(frame = box.frame.copy(y = y))
     }
 
     fun editSelectedText() {
         val box = selectedElement() as? TextBox ?: return
         val pageId = selection?.pageId ?: return
         tool = Tool.Text
-        selection = null
-        editing = TextEdit(pageId, box, TextFieldState(box.text))
+        startTyping(pageId, box)
     }
 
-    fun finishText() {
-        val edit = editing ?: return
-        editing = null
-        val ref = find(edit.pageId) ?: return
-        val box = fitText(edit.box.copy(text = edit.field.text.toString().trimEnd()), ref.page.paper == Paper.Ruled)
-        edit(edit.pageId) { content ->
-            val others = content.elements.filterNot { it.id == box.id }
-            when {
-                box.text.isBlank() -> content.copy(elements = others)
-                content.elements.any { it.id == box.id } ->
-                    content.copy(elements = content.elements.map { if (it.id == box.id) box else it })
-                else -> content.copy(elements = others + box)
-            }
+    /** Puts what was typed so far on the page, so that it is safe whatever happens to the app. Typing goes on. */
+    fun saveText() {
+        val typed = editing ?: return
+        val ref = find(typed.pageId) ?: return
+        val present = ref.page.elements
+        val box = fitText(typed.box.copy(text = typed.field.text.toString().trimEnd()), ref.page.paper == Paper.Ruled)
+        val elements = when {
+            box.text.isBlank() -> present.filterNot { it.id == box.id }
+            present.any { it.id == box.id } -> present.map { if (it.id == box.id) box else it }
+            else -> present + box
         }
+        if (elements != present) apply(ref, contentOf(ref.page).copy(elements = elements))
     }
 
-    private fun fitText(box: TextBox, ruled: Boolean): TextBox =
-        box.copy(frame = box.frame.copy(height = graph.painter.heightOf(box, ruled)))
+    /** Ends typing. For Undo it is one step, however often the text was saved on the way. */
+    fun finishText() {
+        val typed = editing ?: return
+        saveText()
+        editing = null
+        val after = contentOf(find(typed.pageId)?.page ?: return)
+        val before = after.copy(elements = beforeTyping)
+        if (after != before) remember(Edit(typed.pageId, before, after))
+    }
+
+    private fun fitText(box: TextBox, ruled: Boolean): TextBox = box.copy(frame = box.frame.copy(height = heightOf(box, ruled)))
 
     // Pages
 
@@ -496,11 +528,11 @@ class LessonModel(
             id = newId(),
             width = model?.width ?: Page.A4_LONG,
             height = model?.height ?: Page.A4_SHORT,
-            paper = paper ?: model?.paper ?: graph.settings.value.paper,
+            paper = paper ?: model?.paper ?: settings().paper,
             createdAt = time,
             editedAt = time,
         )
-        ink[page.id] = emptyList()
+        inkState(page.id).value = emptyList()
         val index = lesson.pages.indexOfFirst { it.id == after }
         if (before && index == 0) {
             notes.updateLesson(lesson.id) { it.copy(pages = listOf(page) + it.pages) }
@@ -512,23 +544,22 @@ class LessonModel(
     }
 
     fun duplicatePage(pageId: String) {
+        finishText()
         val ref = find(pageId) ?: return
         viewModelScope.launch {
             loadInk(ref)
+            val strokes = inkOf(pageId).orEmpty()
             val time = System.currentTimeMillis()
             val copy = ref.page.copy(
                 id = newId(),
                 elements = ref.page.elements.map { copyOf(it) },
                 flagged = false,
                 createdAt = time,
-                editedAt = time,
+                // When there is only ink on a page, nothing but these times tells that it was used.
+                editedAt = if (strokes.isEmpty()) time else time + 1,
             )
-            // Marks on a clip live in a file named after the clip, so a copied clip needs its own.
-            ref.page.elements.zip(copy.elements).forEach { (from, to) ->
-                if (from is Clip) notes.saveInk(ref.lessonId, to.id, notes.ink(ref.lessonId, from.id))
-            }
-            val strokes = ink[pageId].orEmpty()
-            ink[copy.id] = strokes
+            copyInkOfClips(ref.lessonId, ref.page.elements, copy.elements)
+            inkState(copy.id).value = strokes
             notes.addPage(ref.lessonId, copy, pageId)
             notes.saveInk(ref.lessonId, copy.id, mapOf(PAGE_LAYER to strokes))
             show(copy.id)
@@ -537,12 +568,13 @@ class LessonModel(
 
     /** Removes a page and returns a function that brings it back. */
     fun deletePage(pageId: String): (() -> Unit)? {
+        // First of all, so that the text comes back with the page.
+        finishText()
         val lesson = lessonOf(pageId) ?: return null
         val index = lesson.pages.indexOfFirst { it.id == pageId }
         if (index < 0) return null
         val page = lesson.pages[index]
         val next = lesson.pages.getOrNull(index + 1) ?: lesson.pages.getOrNull(index - 1)
-        finishText()
         selection = null
         if (next != null) show(next.id) else currentPageId = null
         // An empty page is not worth keeping.
@@ -571,17 +603,26 @@ class LessonModel(
     }
 
     fun setPaper(pageId: String, paper: Paper) {
-        val ref = find(pageId) ?: return
-        notes.updatePage(ref.lessonId, pageId) { it.copy(paper = paper) }
+        finishText()
+        val page = find(pageId)?.page ?: return
+        if (paper == page.paper) return
+        val ruled = paper == Paper.Ruled
+        edit(pageId) { content ->
+            // The lines of typed text are as far apart as those of the paper, and stand on them.
+            val elements = content.elements.map { if (it is TextBox) fitText(if (ruled) onRule(it, page) else it, ruled) else it }
+            content.copy(elements = elements, paper = paper)
+        }
+        selection?.let(::selectAgain)
     }
 
     fun turnPage(pageId: String) {
-        val ref = find(pageId) ?: return
-        notes.updatePage(ref.lessonId, pageId) { it.copy(width = it.height, height = it.width) }
+        finishText()
+        edit(pageId) { it.copy(width = it.height, height = it.width) }
     }
 
     /** Adds an image from the user's photos. */
     fun addPicture(pageId: String, file: File, size: IntSize) {
+        finishText()
         val ref = find(pageId) ?: return
         val picture = Picture(newId(), PageGeometry.place(ref.page, size.width, size.height), file.name)
         edit(pageId) { it.copy(elements = it.elements + picture) }
@@ -589,48 +630,63 @@ class LessonModel(
         select(pageId, emptyList(), listOf(picture))
     }
 
-    fun clearInk(pageId: String) = edit(pageId) { it.copy(ink = emptyList()) }
+    fun clearInk(pageId: String) = edit(pageId) { content -> content.copy(ink = content.ink?.let { emptyList() }) }
 
-    fun hasInk(pageId: String): Boolean = !ink[pageId].isNullOrEmpty()
+    fun hasInk(pageId: String): Boolean = !inkOf(pageId).isNullOrEmpty()
 
     // Undo
 
     fun undo() {
-        finishText()
-        val edit = done.removeLastOrNull() ?: return
+        // What was typed stays until this is asked for once more.
+        if (editing != null) return finishText()
+        val edit = done.takeLastStep() ?: return
         undone += edit
-        restore(edit, edit.before)
+        restore(edit.pageId, edit.before)
     }
 
     fun redo() {
         finishText()
-        val edit = undone.removeLastOrNull() ?: return
+        val edit = undone.takeLastStep() ?: return
         done += edit
-        restore(edit, edit.after)
+        restore(edit.pageId, edit.after)
     }
 
-    private fun restore(edit: Edit, content: Content) {
+    /** Steps on a page that was deleted stay where they are. The page may come back. */
+    private fun MutableList<Edit>.takeLastStep(): Edit? {
+        val index = indexOfLast { find(it.pageId) != null }
+        return if (index < 0) null else removeAt(index)
+    }
+
+    private fun restore(pageId: String, content: Content) {
+        val ref = find(pageId) ?: return
         selection = null
-        val ref = find(edit.pageId) ?: return
-        currentPageId = edit.pageId
+        // Nothing changes behind the user's back.
+        if (behindLast || currentPageId != pageId) show(pageId)
         apply(ref, content)
     }
 
+    private fun contentOf(page: Page) = Content(page.elements, page.paper, page.width, page.height, inkOf(page.id))
+
     private fun edit(pageId: String, change: (Content) -> Content) {
         val ref = find(pageId) ?: return
-        val before = Content(ref.page.elements, ink[pageId] ?: return)
+        val before = contentOf(ref.page)
         val after = change(before)
         if (after == before) return
         apply(ref, after)
-        remember(Edit(ref.lessonId, pageId, before, after))
+        remember(Edit(pageId, before, after))
     }
 
     private fun apply(ref: PageRef, content: Content) {
-        if (content.ink !== ink[ref.id]) {
-            ink[ref.id] = content.ink
+        if (content.ink != null && content.ink != inkOf(ref.id)) {
+            inkState(ref.id).value = content.ink
             notes.saveInk(ref.lessonId, ref.id, mapOf(PAGE_LAYER to content.ink))
         }
-        notes.updatePage(ref.lessonId, ref.id) { it.copy(elements = content.elements) }
+        // The notes on a clip, its loop and its speed are changed on a screen of its own, and are not taken back here.
+        ref.page.elements.forEach { if (it is Clip) clips[it.id] = it }
+        val elements = content.elements.map { if (it is Clip) (clips[it.id] ?: it).withFrame(it.frame) else it }
+        notes.updatePage(ref.lessonId, ref.id) {
+            it.copy(elements = elements, paper = content.paper, width = content.width, height = content.height)
+        }
     }
 
     private fun remember(edit: Edit) {
@@ -649,9 +705,16 @@ class LessonModel(
         is TextBox -> element.copy(id = newId())
     }
 
-    private data class Content(val elements: List<Element>, val ink: List<InkStroke>)
+    /** What can be changed on a page. The ink is null while it is being read: then it is not part of the change. */
+    private data class Content(
+        val elements: List<Element>,
+        val paper: Paper,
+        val width: Float,
+        val height: Float,
+        val ink: List<InkStroke>?,
+    )
 
-    private class Edit(val lessonId: String, val pageId: String, val before: Content, val after: Content)
+    private class Edit(val pageId: String, val before: Content, val after: Content)
 
     private companion object {
         const val MAX_HISTORY = 100

@@ -54,8 +54,8 @@ fun InkTool.brush(color: Int, size: Float): Brush {
         InkTool.Pen -> color or OPAQUE
         InkTool.Highlighter -> Color.argb(HIGHLIGHTER_ALPHA, Color.red(color), Color.green(color), Color.blue(color))
     }
-    // Small enough that curves stay smooth when the page is zoomed in or printed.
-    val epsilon = (size / 40f).coerceIn(0.012f, 0.05f)
+    // Small enough that curves stay smooth when the page is zoomed in or printed. The library takes none that is larger than the line.
+    val epsilon = (size / 40f).coerceIn(0.012f, 0.05f).coerceAtMost(size)
     return Brush.createWithColorIntArgb(family, tint, size, epsilon)
 }
 

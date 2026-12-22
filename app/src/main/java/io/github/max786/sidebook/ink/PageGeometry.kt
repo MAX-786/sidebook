@@ -11,6 +11,8 @@ import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
 
+val Frame.rect: Rect get() = Rect(x, y, right, bottom)
+
 /** Distances on a page, in points. */
 object PageGeometry {
     const val MARGIN = 28f
@@ -104,10 +106,11 @@ object PageGeometry {
         return Offset(back(bounds.left, bounds.right, page.width), back(bounds.top, bounds.bottom, page.height))
     }
 
-    /** The top of a line of typed text whose letters stand on the rule nearest to [y]. */
-    fun snapToRules(y: Float, lineHeight: Float): Float {
-        val line = ceil((y - FIRST_RULE) / RULE).coerceAtLeast(0f)
-        return FIRST_RULE + line * RULE - lineHeight + BASELINE_GAP
+    /** The top of a line of typed text whose letters stand on the rule below [y], or on the last one of the [page]. */
+    fun snapToRules(y: Float, lineHeight: Float, page: Page): Float {
+        val last = rules(page).lastOrNull() ?: FIRST_RULE
+        val rule = (FIRST_RULE + ceil((y - FIRST_RULE) / RULE) * RULE).coerceIn(FIRST_RULE, last)
+        return rule - lineHeight + BASELINE_GAP
     }
 
     /** Height of one line of typed text, so that it sits on the rules of ruled paper. */
