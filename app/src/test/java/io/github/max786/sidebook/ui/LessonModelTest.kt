@@ -1,6 +1,8 @@
 package io.github.max786.sidebook.ui
 
 import androidx.compose.foundation.text.input.insert
+import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.runtime.snapshots.SnapshotStateObserver
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import io.github.max786.sidebook.Device
@@ -14,6 +16,7 @@ import io.github.max786.sidebook.data.Page
 import io.github.max786.sidebook.data.Paper
 import io.github.max786.sidebook.data.Settings
 import io.github.max786.sidebook.data.TextBox
+import io.github.max786.sidebook.ink.InkStroke
 import io.github.max786.sidebook.ink.PageGeometry
 import io.github.max786.sidebook.ui.lesson.LessonModel
 import io.github.max786.sidebook.ui.lesson.PageSource
@@ -77,6 +80,22 @@ class LessonModelTest {
         editTextAt(placed(id), at)
         type(words)
         finishText()
+    }
+
+    @Test
+    fun `a page is drawn again once its ink was read, however fast that was`() = runBlocking {
+        val lesson = device.lesson(piano.id, "Lesson 1")
+        val model = open(lesson)
+        val ref = model.pages(notes.library.value).single()
+        val drawn = mutableListOf<List<InkStroke>?>()
+        val screen = SnapshotStateObserver { it() }
+        fun draw() = screen.observeReads(ref.id, { _: String -> drawn += model.inkOf(ref.id) }) { drawn += model.inkOf(ref.id) }
+        screen.start()
+        draw()
+        model.loadInk(ref)
+        Snapshot.sendApplyNotifications()
+        screen.stop()
+        assertEquals(listOf(null, emptyList<InkStroke>()), drawn)
     }
 
     @Test

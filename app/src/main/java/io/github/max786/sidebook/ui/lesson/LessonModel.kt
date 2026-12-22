@@ -9,6 +9,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.unit.IntSize
@@ -174,7 +175,11 @@ class LessonModel(
         if (state.value != null) return
         val loaded = notes.ink(ref.lessonId, ref.id)[PAGE_LAYER].orEmpty()
         // Somebody else may have read it in the meantime, and more been written since.
-        if (state.value == null) state.value = loaded
+        if (state.value != null) return
+        // Drawing the page made this state a moment ago. Compose keeps quiet about changes to what is as new as
+        // that, and the page would go on being shown without its ink.
+        Snapshot.notifyObjectsInitialized()
+        state.value = loaded
     }
 
     /** From now on the page counts as used, so that a capture does not take its place. */
