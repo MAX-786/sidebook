@@ -142,9 +142,9 @@ fun LibraryScreen(
     }
 
     fun file(ids: List<String>, notebookId: String, sectionId: String?, before: String?): () -> Unit {
-        // By itself the list would follow the lesson at its top to the new place.
+        // By itself the list would follow the lesson at its top to the new place, or hide what is put in front of it.
         val top = grid.layoutInfo.visibleItemsInfo.firstOrNull { it.index == grid.firstVisibleItemIndex }?.key
-        if (ids.any { it == top }) grid.requestScrollToItem(grid.firstVisibleItemIndex, grid.firstVisibleItemScrollOffset)
+        if (top == before || ids.any { it == top }) grid.requestScrollToItem(grid.firstVisibleItemIndex, grid.firstVisibleItemScrollOffset)
         return notes.fileLessons(ids, notebookId, sectionId, before)
     }
 
