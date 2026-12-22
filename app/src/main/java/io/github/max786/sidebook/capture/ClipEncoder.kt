@@ -20,9 +20,10 @@ internal enum class Track { Picture, Sound }
 
 /**
  * Writes the mp4 file. It can only be started when the formats of picture and sound are both known,
- * so whatever arrives before that waits in memory.
+ * so whatever arrives before that waits in memory. When it cannot be written, because the storage is
+ * full for example, [onBroken] is called and the rest is dropped. The encoders must not get stuck then.
  */
-internal class ClipFile(file: File, private var expectsSound: Boolean) {
+internal class ClipFile(file: File, private var expectsSound: Boolean, private val onBroken: () -> Unit) {
     private class Early(val track: Track, val data: ByteBuffer, val info: BufferInfo)
 
     private val muxer = MediaMuxer(file.path, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
@@ -32,6 +33,7 @@ internal class ClipFile(file: File, private var expectsSound: Boolean) {
     private val early = ArrayList<Early>()
     private var started = false
     private var closed = false
+    private var broken = false
 
     @Synchronized
     fun setFormat(track: Track, format: MediaFormat) {
@@ -47,17 +49,19 @@ internal class ClipFile(file: File, private var expectsSound: Boolean) {
     }
 
     private fun startIfReady() {
-        if (started || closed || Track.Picture !in formats || (expectsSound && Track.Sound !in formats)) return
-        for ((track, format) in formats) ids[track] = muxer.addTrack(format)
-        muxer.start()
-        started = true
+        if (started || closed || broken || Track.Picture !in formats || (expectsSound && Track.Sound !in formats)) return
+        orBreak {
+            for ((track, format) in formats) ids[track] = muxer.addTrack(format)
+            muxer.start()
+            started = true
+        }
         for (sample in early) put(sample.track, sample.data, sample.info)
         early.clear()
     }
 
     @Synchronized
     fun write(track: Track, data: ByteBuffer, info: BufferInfo) {
-        if (closed) return
+        if (closed || broken) return
         if (started) return put(track, data, info)
         val part = data.duplicate()
         part.position(info.offset)
@@ -68,18 +72,29 @@ internal class ClipFile(file: File, private var expectsSound: Boolean) {
     }
 
     private fun put(track: Track, data: ByteBuffer, info: BufferInfo) {
-        val id = ids[track] ?: return
+        val id = ids[track]
+        if (id == null || broken) return
         // A single step back in time would make the whole file unreadable.
         val time = maxOf(info.presentationTimeUs, (lastUs[track] ?: -1L) + 1)
         lastUs[track] = time
-        muxer.writeSampleData(id, data, BufferInfo().apply { set(info.offset, info.size, time, info.flags) })
+        orBreak { muxer.writeSampleData(id, data, BufferInfo().apply { set(info.offset, info.size, time, info.flags) }) }
+    }
+
+    private inline fun orBreak(write: () -> Unit) {
+        try {
+            write()
+        } catch (failure: Exception) {
+            Log.w("Sidebook", "A clip cannot be written", failure)
+            broken = true
+            onBroken()
+        }
     }
 
     /** Call when both encoders are done. Returns false when the file cannot be used. */
     @Synchronized
     fun finish(endUs: Long): Boolean {
         closed = true
-        val isGood = started && runCatching {
+        val isGood = started && !broken && runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 // Gives the last picture its length. Without this it lasts as long as the one before.
                 val end = maxOf(endUs, (lastUs[Track.Picture] ?: 0L) + 1)
@@ -109,7 +124,9 @@ internal class PictureEncoder(regionWidth: Int, regionHeight: Int, private val f
         try {
             val abilities = codec.codecInfo.getCapabilitiesForType(MIME)
             val video = checkNotNull(abilities.videoCapabilities)
-            plan = ClipPlan.of(regionWidth, regionHeight, video.widthAlignment, video.heightAlignment) { w, h ->
+            plan = ClipPlan.of(
+                regionWidth, regionHeight, video.widthAlignment, video.heightAlignment, video.supportedWidths.lower, video.supportedHeights.lower,
+            ) { w, h ->
                 video.areSizeAndRateSupported(w, h, FRAMES_PER_SECOND.toDouble())
             } ?: throw IOException("$regionWidth x $regionHeight cannot be recorded on this device")
             configure(abilities)

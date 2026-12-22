@@ -30,7 +30,9 @@ class MainActivity : ComponentActivity(), AppHost {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         splash.setKeepOnScreenCondition { !graph.notes.library.value.loaded }
-        if (savedInstanceState == null) handle(intent)
+        // From the list of recent apps, Android repeats what the app was opened for a long time ago.
+        val isRepeated = intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
+        if (savedInstanceState == null && !isRepeated) handle(intent)
         setContent { SidebookRoot(this) }
     }
 

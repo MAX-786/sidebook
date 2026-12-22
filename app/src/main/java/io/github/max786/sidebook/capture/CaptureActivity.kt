@@ -24,6 +24,7 @@ import io.github.max786.sidebook.ui.overlay.AccessSwitch
 import io.github.max786.sidebook.ui.overlay.openSettings
 import io.github.max786.sidebook.ui.theme.SidebookTheme
 import io.github.max786.sidebook.ui.theme.colors
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.serialization.json.Json
 
 /**
@@ -38,11 +39,12 @@ class CaptureActivity : ComponentActivity() {
     /** The user has been to the settings, but the switch is still off. */
     private var cameBackWithout by mutableStateOf(false)
     private var isInSettings = false
+    private var soundAnswer: CompletableDeferred<SoundAnswer>? = null
     private var tabWatch: AppOpsManager.OnOpChangedListener? = null
 
     private val askForNotifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) { next() }
     private val askForSound = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        graph.capture.answerSound(granted)
+        soundAnswer?.complete(if (granted) SoundAnswer.Allowed else SoundAnswer.Refused)
         finish()
     }
     private val askForScreen = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
@@ -68,11 +70,30 @@ class CaptureActivity : ComponentActivity() {
                 }
             }
         }
+        if (asksForSound) soundAnswer = graph.capture.soundAnswer
         if (savedInstanceState != null) {
             asksForTab = savedInstanceState.getBoolean(EXTRA_TAB)
             return
         }
-        if (intent.action == SOUND) askForSound.launch(Manifest.permission.RECORD_AUDIO) else next()
+        when {
+            !asksForSound -> next()
+            // Nobody waits for the answer any more: the clip has begun without sound.
+            soundAnswer == null -> finish()
+            else -> askForSound.launch(Manifest.permission.RECORD_AUDIO)
+        }
+    }
+
+    private val asksForSound get() = intent.action == SOUND
+
+    override fun onStart() {
+        super.onStart()
+        graph.capture.questionIsSeen()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        // Android's own question lies above this without stopping it. So the user has left, and would not find the way back.
+        if (asksForSound && !isChangingConfigurations) finishAndRemoveTask()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -150,8 +171,8 @@ class CaptureActivity : ComponentActivity() {
 
     override fun onDestroy() {
         tabWatch?.let { getSystemService(AppOpsManager::class.java).stopWatchingMode(it) }
-        // Closed without an answer, by going back for example.
-        if (isFinishing && intent.action == SOUND) graph.capture.answerSound(false)
+        // Does nothing when there was an answer.
+        if (isFinishing) soundAnswer?.complete(SoundAnswer.Left)
         super.onDestroy()
     }
 
@@ -175,6 +196,9 @@ class CaptureActivity : ComponentActivity() {
         private const val EXTRA_TAB = "asks for tab"
         private const val NOTIFICATIONS = "notifications"
 
+        /** Without what may still lie there from the last time. */
+        private const val ON_ITS_OWN = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
+
         /** [fromApp]: started from a screen of the app, which then has to make room for the video. */
         fun start(context: Context, target: CaptureTarget, fromApp: Boolean = false): Intent =
             Intent(context, CaptureActivity::class.java)
@@ -182,13 +206,15 @@ class CaptureActivity : ComponentActivity() {
                 .putExtra(EXTRA_FROM_APP, fromApp)
                 .addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION or Intent.FLAG_ACTIVITY_NO_USER_ACTION)
 
+        /** The same from the tab or a notification, while another app is in front. */
+        internal fun startFromOutside(context: Context, target: CaptureTarget): Intent = start(context, target).addFlags(ON_ITS_OWN)
+
         /** When Android did not let the tab appear, although the screen was shared. */
-        internal fun askForTab(context: Context, target: CaptureTarget): Intent =
-            start(context, target).putExtra(EXTRA_TAB, true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        internal fun askForTab(context: Context, target: CaptureTarget): Intent = startFromOutside(context, target).putExtra(EXTRA_TAB, true)
 
         internal fun askForSound(context: Context): Intent =
             Intent(context, CaptureActivity::class.java)
                 .setAction(SOUND)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION or Intent.FLAG_ACTIVITY_NO_USER_ACTION)
+                .addFlags(ON_ITS_OWN or Intent.FLAG_ACTIVITY_NO_ANIMATION or Intent.FLAG_ACTIVITY_NO_USER_ACTION)
     }
 }

@@ -1,6 +1,8 @@
 package io.github.max786.sidebook.capture
 
+import android.content.ComponentCallbacks
 import android.content.Context
+import android.content.res.Configuration
 import android.graphics.PixelFormat
 import android.hardware.display.DisplayManager
 import android.os.Build
@@ -33,7 +35,11 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.resume
 
 /** Windows above other apps, with Compose in them. Only for the main thread. */
-class OverlayWindows(service: Context) {
+class OverlayWindows(
+    service: Context,
+    /** The screen was turned, for example. By now, everything here has the new measures. */
+    private val onScreenChanged: () -> Unit,
+) {
     private val display: Display = service.getSystemService(DisplayManager::class.java).getDisplay(Display.DEFAULT_DISPLAY)
 
     val context: Context = service.createDisplayContext(display).let {
@@ -42,6 +48,16 @@ class OverlayWindows(service: Context) {
     private val manager = context.getSystemService(WindowManager::class.java)
     private val owner = OverlayOwner()
     private val views = LinkedHashMap<View, LayoutParams>()
+    private val changes = object : ComponentCallbacks {
+        override fun onConfigurationChanged(newConfig: Configuration) = context.mainExecutor.execute(onScreenChanged)
+
+        @Deprecated("Android does not call this any more")
+        override fun onLowMemory() = Unit
+    }
+
+    init {
+        context.registerComponentCallbacks(changes)
+    }
 
     /** The whole screen, turned the way it is held now. */
     fun screen(): ScreenSize {
@@ -134,6 +150,7 @@ class OverlayWindows(service: Context) {
     }
 
     fun close() {
+        context.unregisterComponentCallbacks(changes)
         for (view in views.keys.toList()) remove(view)
         owner.close()
     }

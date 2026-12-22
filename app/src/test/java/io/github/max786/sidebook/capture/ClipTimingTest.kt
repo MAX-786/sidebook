@@ -12,15 +12,15 @@ class ClipTimingTest {
 
     @Test
     fun `a part of the screen keeps its pixels, spare ones are cut off`() {
-        assertEquals(ClipPlan(1600, 1000, 1600, 1000), ClipPlan.of(1600, 1000, 2, 2, anything))
-        assertEquals(ClipPlan(1600, 1002, 1600, 1002), ClipPlan.of(1601, 1003, 2, 2, anything))
-        assertEquals(ClipPlan(1600, 992, 1600, 992), ClipPlan.of(1601, 1003, 16, 16, anything))
+        assertEquals(ClipPlan(1600, 1000, 1600, 1000), ClipPlan.of(1600, 1000, 2, 2, isSupported = anything))
+        assertEquals(ClipPlan(1600, 1002, 1600, 1002), ClipPlan.of(1601, 1003, 2, 2, isSupported = anything))
+        assertEquals(ClipPlan(1600, 992, 1600, 992), ClipPlan.of(1601, 1003, 16, 16, isSupported = anything))
     }
 
     @Test
     fun `whole screens shrink to what every decoder can play, and keep their shape`() {
         for ((width, height) in listOf(2560 to 1600, 2800 to 1752, 2000 to 1200, 2960 to 1848, 1600 to 2560, 1080 to 2400)) {
-            val plan = ClipPlan.of(width, height, 2, 2, anything)!!
+            val plan = ClipPlan.of(width, height, 2, 2, isSupported = anything)!!
             assertTrue("$plan", (plan.width + 15) / 16 * ((plan.height + 15) / 16) <= 8192)
             assertTrue("$plan", plan.cropWidth <= width && plan.cropHeight <= height)
             assertEquals(1.0, plan.cropWidth.toDouble() / plan.width / (plan.cropHeight.toDouble() / plan.height), 0.002)
@@ -28,9 +28,23 @@ class ClipTimingTest {
     }
 
     @Test
+    fun `a narrow strip grows to what the encoder takes`() {
+        val isLarge = { width: Int, height: Int -> width >= 128 && height >= 128 }
+        // The keys of a piano on a tablet with few pixels.
+        assertEquals(ClipPlan(1200, 96, 1608, 128), ClipPlan.of(1200, 96, 2, 2, 128, 128, isLarge))
+        for ((width, height, step) in listOf(Triple(1280, 85, 2), Triple(90, 700, 16), Triple(99, 99, 2), Triple(64, 1700, 8))) {
+            val plan = ClipPlan.of(width, height, step, step, 128, 128, isLarge)!!
+            assertTrue("$plan", isLarge(plan.width, plan.height) && plan.cropWidth <= width && plan.cropHeight <= height)
+            assertEquals(1.0, plan.cropWidth.toDouble() / plan.width / (plan.cropHeight.toDouble() / plan.height), 0.02)
+        }
+        // Nothing changes for what is large enough.
+        assertEquals(ClipPlan(1600, 1000, 1600, 1000), ClipPlan.of(1600, 1000, 2, 2, 128, 128, isLarge))
+    }
+
+    @Test
     fun `an encoder that refuses everything is not a crash`() {
         assertNull(ClipPlan.of(1600, 1000, 2, 2) { _, _ -> false })
-        assertNull(ClipPlan.of(1, 1, 2, 2, anything))
+        assertNull(ClipPlan.of(1, 1, 2, 2, isSupported = anything))
     }
 
     @Test

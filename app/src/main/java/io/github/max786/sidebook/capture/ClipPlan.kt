@@ -1,5 +1,6 @@
 package io.github.max786.sidebook.capture
 
+import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -12,12 +13,21 @@ data class ClipPlan(val cropWidth: Int, val cropHeight: Int, val width: Int, val
 
         /**
          * The largest size that the encoder accepts. As long as nothing has to shrink, spare pixels are
-         * cut off instead of being squeezed in, so text and notes stay as sharp as on the screen.
+         * cut off instead of being squeezed in, so text and notes stay as sharp as on the screen. A strip
+         * that is smaller than [leastWidth] or [leastHeight] is made larger.
          */
-        fun of(width: Int, height: Int, alignWidth: Int, alignHeight: Int, isSupported: (Int, Int) -> Boolean): ClipPlan? {
+        fun of(
+            width: Int,
+            height: Int,
+            alignWidth: Int,
+            alignHeight: Int,
+            leastWidth: Int = 0,
+            leastHeight: Int = 0,
+            isSupported: (Int, Int) -> Boolean,
+        ): ClipPlan? {
             val stepX = max(2, alignWidth)
             val stepY = max(2, alignHeight)
-            for (percent in 100 downTo 10) {
+            for (percent in maxOf(100, percentFor(width, leastWidth, stepX), percentFor(height, leastHeight, stepY)) downTo 10) {
                 val w = width * percent / 100 / stepX * stepX
                 val h = height * percent / 100 / stepY * stepY
                 if (w == 0 || h == 0) return null
@@ -27,6 +37,10 @@ data class ClipPlan(val cropWidth: Int, val cropHeight: Int, val width: Int, val
             }
             return null
         }
+
+        /** How much [size] has to grow to be [least], which is a multiple of [step] in the file. */
+        private fun percentFor(size: Int, least: Int, step: Int): Int =
+            if (size <= 0) 100 else ceil((least + step - 1) / step * step * 100.0 / size).toInt()
 
         /** About 30 MB a minute at 1600x1000 with sound, less when little moves. */
         fun bitrate(width: Int, height: Int, framesPerSecond: Int): Int =

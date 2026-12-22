@@ -2,6 +2,7 @@ package io.github.max786.sidebook.capture
 
 import android.Manifest
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.unit.IntRect
@@ -11,6 +12,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** Where this app is on the screen. */
 enum class AppPlace {
@@ -23,11 +25,23 @@ enum class AppPlace {
     InFront,
 }
 
+/** What became of the question whether the sound of a clip may be recorded. */
+internal enum class SoundAnswer {
+    Allowed,
+    Refused,
+
+    /** The user went somewhere else and left the question open. */
+    Left,
+
+    /** The device did not let the question appear. */
+    NotAsked,
+}
+
 /** What the screens of the app and [CaptureService] know about each other. Only for the main thread. */
 class CaptureControl(private val settings: SettingsStore) {
     private val aim = MutableStateFlow<CaptureTarget?>(null)
     private val sharing = MutableStateFlow(false)
-    private var soundAnswer: CompletableDeferred<Boolean>? = null
+    private var questionSeen = CompletableDeferred<Unit>()
     private val awaiting = MutableStateFlow<String?>(null)
     private var pictureOnPage = CompletableDeferred<Rect>()
 
@@ -102,20 +116,42 @@ class CaptureControl(private val settings: SettingsStore) {
         aim.value = null
     }
 
-    /** True when the sound of a clip may be recorded. Android asks the user the first time. */
-    internal suspend fun askForSound(context: Context): Boolean {
-        if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) return true
-        val answer = CompletableDeferred<Boolean>()
-        soundAnswer = answer
-        context.startActivity(CaptureActivity.askForSound(context))
-        val isGranted = answer.await()
-        // The question took the player out of its full screen. It needs a moment to get back.
-        delay(700)
-        return isGranted
+    /**
+     * Opens a [question] of [CaptureActivity] from the background. False when it does not appear: some
+     * makers, Xiaomi for example, silently refuse that.
+     */
+    internal suspend fun ask(context: Context, question: Intent): Boolean {
+        val seen = CompletableDeferred<Unit>()
+        questionSeen = seen
+        context.startActivity(question)
+        return withTimeoutOrNull(SEEN_MS) { seen.await() } != null
     }
 
-    internal fun answerSound(granted: Boolean) {
-        soundAnswer?.complete(granted)
-        soundAnswer = null
+    internal fun questionIsSeen() {
+        questionSeen.complete(Unit)
+    }
+
+    /** Set while somebody waits for it. */
+    internal var soundAnswer: CompletableDeferred<SoundAnswer>? = null
+        private set
+
+    /** Android asks the user the first time. */
+    internal suspend fun askForSound(context: Context): SoundAnswer {
+        if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) return SoundAnswer.Allowed
+        val answer = CompletableDeferred<SoundAnswer>()
+        soundAnswer = answer
+        try {
+            if (!ask(context, CaptureActivity.askForSound(context))) return SoundAnswer.NotAsked
+            return answer.await().also {
+                // The question took the player out of its full screen. It needs a moment to get back.
+                if (it != SoundAnswer.Left) delay(700)
+            }
+        } finally {
+            soundAnswer = null
+        }
+    }
+
+    private companion object {
+        const val SEEN_MS = 3_000L
     }
 }

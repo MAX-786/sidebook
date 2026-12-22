@@ -70,14 +70,18 @@ class EdgeTab(
     /** The place of the tab on the screen, including the room around it that can be touched. */
     val bounds: IntRect get() = IntRect(params.x, params.y, params.x + width, params.y + height)
 
-    /** Puts the tab where the settings say. Call this after the screen was turned, too. */
-    fun place() {
+    /** Puts the tab where the settings say. Call this after the screen was turned, too. False when it is there already. */
+    fun place(): Boolean {
         snap?.cancel()
         onRight = settings.value.tabOnRight
         val area = area()
-        params.y = area.top + (settings.value.tabPosition * travel(area)).roundToInt()
-        params.x = restingX(area, params.y)
+        val y = area.top + (settings.value.tabPosition * travel(area)).roundToInt()
+        val x = restingX(area, y)
+        if (params.x == x && params.y == y) return false
+        params.x = x
+        params.y = y
         if (container.isAttachedToWindow) windows.place(container) {}
+        return true
     }
 
     /** Back to where it was at first, for a tab that got lost. */

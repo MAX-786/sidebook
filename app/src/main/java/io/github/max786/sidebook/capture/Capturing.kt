@@ -1,6 +1,6 @@
 package io.github.max786.sidebook.capture
 
-import android.content.Intent
+import android.app.KeyguardManager
 import android.graphics.Bitmap
 import android.media.projection.MediaProjection
 import android.os.Handler
@@ -35,7 +35,9 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -71,11 +73,13 @@ internal class Capturing(private val service: CaptureService, private val graph:
 
     private class Choice(val area: Area, val record: Boolean)
 
+    private enum class Sound { On, Off, NotAllowed }
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val encoding = Dispatchers.IO.limitedParallelism(1)
     private val control = graph.capture
     private val settings get() = graph.settings.value
-    private val windows = OverlayWindows(service)
+    private val windows = OverlayWindows(service, ::screenChanged)
     private val playback = Playback(service)
     private val pages = PageMaker(graph.notes, { settings }, graph.images::keep)
     private val tab = EdgeTab(windows, graph.settings, ::onTap, ::openPanel)
@@ -106,6 +110,10 @@ internal class Capturing(private val service: CaptureService, private val graph:
                     explainOnce()
                 }
             }
+        }
+        scope.launch {
+            // Chosen in the settings, while the tab is there already.
+            graph.settings.state.map { it.tabOnRight }.distinctUntilChanged().collect { if (it != tab.onRight) tab.place() }
         }
     }
 
@@ -180,7 +188,11 @@ internal class Capturing(private val service: CaptureService, private val graph:
 
     private fun askForScreen() {
         val target = control.target.value ?: return
-        service.startActivity(CaptureActivity.start(service, target).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        scope.launch {
+            if (control.ask(service, CaptureActivity.startFromOutside(service, target))) return@launch
+            service.offerToGoOn(target)
+            beside.show(Beside.Words("This device did not let the question appear. Go on from the notification."))
+        }
     }
 
     private fun openPanel() {
@@ -199,13 +211,14 @@ internal class Capturing(private val service: CaptureService, private val graph:
 
     fun findTab() {
         tab.reset()
-        beside.show(Beside.Words("Here it is. Drag it to where it suits you."))
+        beside.show(Beside.Words(if (tab.isVisible) "Here it is. Drag it to where it suits you." else "The tab waits at the edge of the screen, for when you are back at the video."))
     }
 
+    /** Can be called more often than the screen changes. */
     fun screenChanged() {
         val now = windows.screen()
+        if (!tab.place() && now == size) return
         closePanel()
-        tab.place()
         if (now == size) return
         size = now
         landing.end()
@@ -238,7 +251,7 @@ internal class Capturing(private val service: CaptureService, private val graph:
         closePanel()
         alone {
             val moment = playback.video()?.moment()
-            playback.pause()
+            if (settings.pauseVideo) playback.pause()
             open(pages.addEmpty(target(), moment))
         }
     }
@@ -287,7 +300,13 @@ internal class Capturing(private val service: CaptureService, private val graph:
         if (kept == null) {
             landing.end()
             // What was seen cannot be kept, but the place in the video can.
-            open(pages.addEmpty(target(), moment), "The screen was black. This app may not allow screenshots, so here is an empty page.")
+            val made = pages.addEmpty(target(), moment)
+            if (opensPage) {
+                open(made, "The screen was black. This app may not allow screenshots, so here is an empty page.")
+            } else {
+                aim(made)
+                beside.show(Beside.Words("The screen was black. This app may not allow screenshots, so an empty page was added."))
+            }
         } else {
             landing.keep(kept.part)
             val words = if (kept.isDoubtful) "Is the picture black? Then this app does not allow screenshots." else null
@@ -316,21 +335,25 @@ internal class Capturing(private val service: CaptureService, private val graph:
             windows.remove(window)
         }
         if (chosen == null) {
-            playback.resume()
+            // Locking the screen ends this, too. Then nothing may begin to play.
+            if (!service.getSystemService(KeyguardManager::class.java).isKeyguardLocked) playback.resume()
             return@alone
         }
         graph.settings.update { it.copy(area = chosen.area) }
         if (chosen.record) {
+            val sound = askForSound() ?: return@alone
             val from = playback.resume()
-            record(chosen.area, if (from != null) moment?.copy(positionMs = from) else moment)
+            record(chosen.area, if (from != null) moment?.copy(positionMs = from) else moment, sound)
         } else {
+            // It was only paused to choose.
+            if (!opensPage || !settings.pauseVideo) playback.resume()
             keepPicture(seen, chosen.area, moment)
-            if (!opensPage) playback.resume()
         }
     }
 
     private fun recordClip(area: Area?, fromBefore: Boolean) = alone {
         closePanel()
+        val sound = askForSound() ?: return@alone
         val video = playback.video()
         val moment = video?.moment()
         val position = moment?.positionMs
@@ -340,19 +363,32 @@ internal class Capturing(private val service: CaptureService, private val graph:
                 video.play()
                 // Players need a moment to show the new place.
                 delay(500)
-                record(area, moment.copy(positionMs = from))
+                record(area, moment.copy(positionMs = from), sound)
                 return@alone
             }
         }
-        record(area, moment)
+        record(area, moment, sound)
     }
 
-    private suspend fun record(area: Area?, moment: Moment?) {
-        val withSound = settings.clipSound && control.askForSound(service)
-        if (settings.clipSound && !withSound) {
-            // Asking again before every clip would be a nuisance. The switch in the settings asks again.
-            graph.settings.update { it.copy(clipSound = false) }
+    /** Comes before the place in the video is read, because the video can run on behind the question. Null when nothing is to be recorded. */
+    private suspend fun askForSound(): Sound? {
+        if (!settings.clipSound) return Sound.Off
+        return when (control.askForSound(service)) {
+            SoundAnswer.Allowed -> Sound.On
+            SoundAnswer.NotAsked -> Sound.NotAllowed
+            SoundAnswer.Refused -> {
+                // Asking again before every clip would be a nuisance. The switch in the settings asks again.
+                graph.settings.update { it.copy(clipSound = false) }
+                Sound.Off
+            }
+            SoundAnswer.Left -> {
+                beside.show(Beside.Words("Nothing was recorded, because the question about the sound was left open."))
+                null
+            }
         }
+    }
+
+    private suspend fun record(area: Area?, moment: Moment?, sound: Sound) {
         val seen = look() ?: return
         val share = share ?: return
         val region = withContext(Dispatchers.Default) { if (seen.isBlack()) null else seen.part(area) }
@@ -369,7 +405,8 @@ internal class Capturing(private val service: CaptureService, private val graph:
             try {
                 clips.mkdirs()
                 val recorder = withContext(encoding) {
-                    ClipRecorder(share.screen, share.projection, service.applicationInfo.uid, region, File(clips, "${newId()}.mp4"), withSound)
+                    val file = File(clips, "${newId()}.mp4")
+                    ClipRecorder(share.screen, share.projection, service.applicationInfo.uid, region, file, sound == Sound.On, onFailed = { end.complete(Unit) })
                 }
                 val look = TabLook.Recording(SystemClock.elapsedRealtime(), limitMs, isInClip)
                 tab.look = look
@@ -393,14 +430,15 @@ internal class Capturing(private val service: CaptureService, private val graph:
         outline?.let(windows::remove)
         tab.look = restingLook()
 
-        val recorded = clip ?: return beside.show(Beside.Words("The clip could not be recorded."))
+        val recorded = clip
+            ?: return beside.show(Beside.Words(if (clips.usableSpace < LITTLE_SPACE) "The clip could not be recorded. The storage is full." else "The clip could not be recorded."))
         if (opensPage && settings.pauseVideo) playback.pause()
-        val isSilent = withSound && !recorded.hasSound && playback.wasHeard
-        present(
-            pages.addClip(target(), recorded, moment),
-            recorded.poster,
-            if (isSilent) "This clip has no sound. The app may not allow recording it." else null,
-        )
+        val words = when {
+            sound == Sound.NotAllowed -> "This clip has no sound. Sidebook needs the permission for the microphone to record it."
+            sound == Sound.On && !recorded.hasSound && playback.wasHeard -> "This clip has no sound. The app may not allow recording it."
+            else -> null
+        }
+        present(pages.addClip(target(), recorded, moment), recorded.poster, words)
     }
 
     private fun outline(region: IntRect): View {
@@ -483,7 +521,7 @@ internal class Capturing(private val service: CaptureService, private val graph:
             Beside.Saved(small(picture).asImageBitmap(), "Page $number", words ?: lesson.title) {
                 beside.close()
                 alone {
-                    playback.pause()
+                    if (settings.pauseVideo) playback.pause()
                     open(made)
                 }
             },
@@ -550,5 +588,6 @@ internal class Capturing(private val service: CaptureService, private val graph:
         const val HINT_MS = 7_000L
         const val BACK_MS = 10_000L
         const val OPEN_MS = 1_500L
+        const val LITTLE_SPACE = 20_000_000L
     }
 }
