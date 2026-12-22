@@ -56,7 +56,6 @@ fun Popover(
     open: Boolean,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
-    focusable: Boolean = true,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val visible = remember { MutableTransitionState(false) }
@@ -71,7 +70,7 @@ fun Popover(
     Popup(
         popupPositionProvider = position,
         onDismissRequest = onDismiss,
-        properties = PopupProperties(focusable = focusable),
+        properties = PopupProperties(focusable = true),
     ) {
         val reducedMotion = LocalReducedMotion.current
         val transition = rememberTransition(visible, label = "popover")

@@ -25,6 +25,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -61,7 +62,6 @@ fun TabFace(look: TabLook, isHeld: Boolean, onRight: Boolean, opacity: Float) {
         if (isSlim) snap() else tween(170, easing = EaseOutStrong),
         label = "tab opacity",
     )
-    val shape = if (onRight) RoundedCornerShape(topStart = 14.dp, bottomStart = 14.dp) else RoundedCornerShape(topEnd = 14.dp, bottomEnd = 14.dp)
     Box(Modifier.fillMaxSize(), contentAlignment = if (onRight) Alignment.CenterEnd else Alignment.CenterStart) {
         Box(
             Modifier
@@ -74,7 +74,7 @@ fun TabFace(look: TabLook, isHeld: Boolean, onRight: Boolean, opacity: Float) {
                         look is TabLook.Asleep -> Color(0xFF6B7279)
                         else -> colors.signal
                     },
-                    shape,
+                    tabShape(onRight),
                 )
                 .clipToBounds(),
             contentAlignment = Alignment.Center,
@@ -88,6 +88,10 @@ fun TabFace(look: TabLook, isHeld: Boolean, onRight: Boolean, opacity: Float) {
         }
     }
 }
+
+/** Round towards the middle of the screen, straight along its edge. */
+internal fun tabShape(onRight: Boolean): Shape =
+    if (onRight) RoundedCornerShape(topStart = 14.dp, bottomStart = 14.dp) else RoundedCornerShape(topEnd = 14.dp, bottomEnd = 14.dp)
 
 @Composable
 private fun Running(look: TabLook.Recording) {

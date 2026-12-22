@@ -75,6 +75,7 @@ import io.github.max786.sidebook.ui.lesson.PaperPicker
 import io.github.max786.sidebook.ui.overlay.AccessSwitch
 import io.github.max786.sidebook.ui.overlay.AskForAccess
 import io.github.max786.sidebook.ui.overlay.openSettings
+import io.github.max786.sidebook.ui.overlay.tabShape
 import io.github.max786.sidebook.ui.theme.Theme
 import io.github.max786.sidebook.ui.theme.Type
 
@@ -248,15 +249,13 @@ private fun LayoutPicker(selected: CaptureLayout, onPick: (CaptureLayout) -> Uni
 /** The tab as it will look over a video. */
 @Composable
 private fun TabSample(opacity: Float, onRight: Boolean) {
-    val radius = 13.dp
     Box(Modifier.size(112.dp, 68.dp).background(Color(0xFF20252A), RoundedCornerShape(10.dp))) {
-        val shape = if (onRight) RoundedCornerShape(topStart = radius, bottomStart = radius) else RoundedCornerShape(topEnd = radius, bottomEnd = radius)
         Box(
             Modifier
                 .align(if (onRight) Alignment.CenterEnd else Alignment.CenterStart)
                 .alpha(opacity)
                 .size(16.dp, 46.dp)
-                .background(Theme.colors.signal, shape),
+                .background(Theme.colors.signal, tabShape(onRight)),
         )
     }
 }
