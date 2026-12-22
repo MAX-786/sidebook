@@ -50,7 +50,8 @@ class Arrivals {
         }
     }
 
-    fun stopReceiving() {
-        receiver = null
+    /** The screens of a closed window can go away after those of a new one have come. Then this changes nothing. */
+    fun stopReceiving(receiver: (Arrival) -> Unit) {
+        if (this.receiver === receiver) this.receiver = null
     }
 }

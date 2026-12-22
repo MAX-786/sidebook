@@ -29,6 +29,9 @@ import kotlinx.coroutines.withTimeoutOrNull
 class MainActivity : ComponentActivity(), AppHost {
     private val edge by lazy { EdgeBesidePen(window.decorView) }
 
+    /** The questions before capturing are on their way. A second tap would ask them twice. */
+    private var isStarting = false
+
     override fun onCreate(savedInstanceState: Bundle?) {
         val splash = installSplashScreen()
         enableEdgeToEdge()
@@ -76,11 +79,12 @@ class MainActivity : ComponentActivity(), AppHost {
     /** Comes without [onStart] when the app is wanted again before Android has put it away. */
     override fun onResume() {
         super.onResume()
+        isStarting = false
         tellPlace()
     }
 
     override fun onStop() {
-        graph.capture.appIs(AppPlace.Hidden)
+        graph.capture.appIs(AppPlace.Hidden, by = this)
         super.onStop()
         // An app that is swiped away ends right after this, a second later at most. So there is no use in waiting longer.
         val written = graph.scope.launch(Dispatchers.IO) { graph.notes.flush() }
@@ -92,7 +96,7 @@ class MainActivity : ComponentActivity(), AppHost {
         if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) tellPlace()
     }
 
-    private fun tellPlace() = graph.capture.appIs(if (isInMultiWindowMode) AppPlace.BesideOthers else AppPlace.InFront, ::place)
+    private fun tellPlace() = graph.capture.appIs(if (isInMultiWindowMode) AppPlace.BesideOthers else AppPlace.InFront, by = this, ::place)
 
     private fun place(): IntRect {
         val view = window.decorView
@@ -103,6 +107,8 @@ class MainActivity : ComponentActivity(), AppHost {
     override fun startCapture(target: CaptureTarget) {
         // Beside the video there is no need to make room for it first.
         if (isInMultiWindowMode && graph.capture.captureNow(target)) return
+        if (isStarting) return
+        isStarting = true
         startActivity(CaptureActivity.start(this, target, fromApp = true))
     }
 

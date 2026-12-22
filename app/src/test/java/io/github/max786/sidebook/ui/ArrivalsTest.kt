@@ -17,13 +17,26 @@ class ArrivalsTest {
         val arrivals = Arrivals()
         val shown = mutableListOf<Arrival>()
         arrivals.send(page)
-        arrivals.receive { shown += it }
+        val screens = { arrival: Arrival -> shown += arrival }
+        arrivals.receive(screens)
         assertEquals(listOf<Arrival>(page), shown)
 
         // The screens are made anew, for example after another font size was chosen.
-        arrivals.stopReceiving()
+        arrivals.stopReceiving(screens)
         arrivals.receive { shown += it }
         assertEquals(listOf<Arrival>(page), shown)
+    }
+
+    @Test
+    fun `screens that go away late leave the new ones alone`() {
+        val arrivals = Arrivals()
+        val shown = mutableListOf<String>()
+        val closed = { _: Arrival -> shown += "closed" }
+        arrivals.receive(closed)
+        arrivals.receive { shown += "new" }
+        arrivals.stopReceiving(closed)
+        arrivals.sendAhead(page)
+        assertEquals(listOf("new"), shown)
     }
 
     @Test

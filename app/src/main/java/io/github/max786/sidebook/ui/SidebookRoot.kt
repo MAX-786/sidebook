@@ -145,7 +145,7 @@ private fun Screens(host: AppHost) {
     /** Goes up with everything that is opened from outside. */
     var arrived by remember { mutableIntStateOf(0) }
     DisposableEffect(graph) {
-        graph.arrivals.receive { arrival ->
+        val receiver = { arrival: Arrival ->
             wentBack = false
             // A page that arrives is there to be written on, so no dialog may lie over it.
             sharing = null
@@ -161,7 +161,8 @@ private fun Screens(host: AppHost) {
                 (arrival as? Arrival.Places)?.words?.let { notices.show(it) }
             }
         }
-        onDispose(graph.arrivals::stopReceiving)
+        graph.arrivals.receive(receiver)
+        onDispose { graph.arrivals.stopReceiving(receiver) }
     }
     /** Leaves the page to read, with nothing left over from the capture. */
     fun endCapture() {

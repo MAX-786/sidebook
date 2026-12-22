@@ -64,7 +64,20 @@ class CaptureControl(private val settings: SettingsStore) {
     /** Android lets the app see the screen at the moment. */
     val isSharing: StateFlow<Boolean> = sharing.asStateFlow()
 
-    fun appIs(where: AppPlace, window: () -> IntRect? = { null }) {
+    /** The activity that is on the screen. */
+    private var shown: Any? = null
+
+    /**
+     * [by] is the activity that says so. When the app is closed and opened again at once, the old one can be
+     * put away after the new one has appeared. That does not hide the new one.
+     */
+    fun appIs(where: AppPlace, by: Any? = null, window: () -> IntRect? = { null }) {
+        if (where != AppPlace.Hidden) {
+            shown = by
+        } else if (by != null) {
+            if (by !== shown) return
+            shown = null
+        }
         this.window = window
         place.value = where
     }
