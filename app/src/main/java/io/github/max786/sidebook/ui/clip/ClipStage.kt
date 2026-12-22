@@ -31,6 +31,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.AwaitPointerEventScope
@@ -117,7 +118,7 @@ internal fun ClipStage(
             for (mark in clip.marks) {
                 key(mark.id) {
                     Fade(mark.id in shown && !model.notesHidden) {
-                        Note(mark, model.ink?.get(mark.id).orEmpty(), placement, typing = model.editing?.box?.id)
+                        Note(mark, model.ink?.get(mark.id).orEmpty(), video, placement, typing = model.editing?.box?.id)
                     }
                 }
             }
@@ -178,7 +179,7 @@ private fun Video(clip: Clip, player: ClipPlayer, poster: ImageBitmap?, viewport
 }
 
 @Composable
-private fun Note(mark: Mark, ink: List<InkStroke>, placement: Placement, typing: String?) {
+private fun Note(mark: Mark, ink: List<InkStroke>, video: Size, placement: Placement, typing: String?) {
     val painter = LocalContext.current.graph.painter
     Canvas(Modifier.fillMaxSize()) {
         withTransform({
@@ -187,7 +188,7 @@ private fun Note(mark: Mark, ink: List<InkStroke>, placement: Placement, typing:
         }) {
             with(painter) {
                 drawTexts(mark.texts, onVideo = true, except = typing)
-                drawInk(ink, placement.scale)
+                clipRect(0f, 0f, video.width, video.height) { drawInk(ink, placement.scale) }
             }
         }
     }

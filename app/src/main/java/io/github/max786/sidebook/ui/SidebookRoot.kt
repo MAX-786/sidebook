@@ -1,6 +1,9 @@
 package io.github.max786.sidebook.ui
 
+import android.content.Context
+import android.content.Intent
 import android.net.Uri
+import android.provider.DocumentsContract
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.EnterTransition
@@ -70,6 +73,14 @@ private val stackSaver = listSaver<SnapshotStateList<Destination>, String>(
     save = { stack -> stack.map { Json.encodeToString(Destination.serializer(), it) } },
     restore = { saved -> saved.map { Json.decodeFromString(Destination.serializer(), it) }.toMutableStateList() },
 )
+
+/** Android's list of recent files leaves out types it does not know, so the choice starts where files from others end up. */
+private object OpenFromDownloads : ActivityResultContracts.OpenDocument() {
+    private val downloads = DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", "primary:Download")
+
+    override fun createIntent(context: Context, input: Array<String>): Intent =
+        super.createIntent(context, input).putExtra(DocumentsContract.EXTRA_INITIAL_URI, downloads)
+}
 
 /** Something that was opened from outside the app. */
 sealed interface Arrival {
@@ -157,7 +168,7 @@ private fun Screens(host: AppHost, arrivals: Flow<Arrival>) {
     }
     val openLesson: (String, String?) -> Unit = { lessonId, pageId -> stack[stack.lastIndex] = LessonDestination(lessonId, pageId) }
     val capture: (String) -> Unit = { lessonId -> host.startCapture(CaptureTarget.Into(lessonId)) }
-    val pickDocument = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { if (it != null) document = it }
+    val pickDocument = rememberLauncherForActivityResult(OpenFromDownloads) { if (it != null) document = it }
     val saveBackup = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(Format.Sidebook.mime)) { uri ->
         if (uri != null) scope.launch {
             notices.show("Saving the backup")

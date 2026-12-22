@@ -121,6 +121,26 @@ class WetInkTest {
     }
 
     @Test
+    fun a_stroke_beside_its_sheet_is_not_kept() {
+        assertNull(
+            write { wet ->
+                // Below the page, which ends 640 pixels from the top.
+                wet.down(Point(0, 200f, 700f))
+                wet.follow(event(MotionEvent.ACTION_MOVE, Point(8, 260f, 700f)))
+                wet.follow(event(MotionEvent.ACTION_UP, Point(16, 300f, 690f)))
+                wet.finish()
+            },
+        )
+        val written = write { wet ->
+            wet.down(Point(0, 200f, 700f))
+            wet.follow(event(MotionEvent.ACTION_MOVE, Point(8, 200f, 630f)))
+            wet.follow(event(MotionEvent.ACTION_UP, Point(16, 200f, 600f)))
+            wet.finish()
+        }
+        assertNotNull(written)
+    }
+
+    @Test
     fun a_dot_is_a_stroke_and_the_next_one_starts_anew() {
         val second = write { wet ->
             wet.down(Point(0, 200f, 200f))

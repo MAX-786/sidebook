@@ -33,6 +33,7 @@ import io.github.max786.sidebook.graph
 import io.github.max786.sidebook.ink.InkStroke
 import io.github.max786.sidebook.ink.InkTool
 import io.github.max786.sidebook.ink.PagePainter
+import io.github.max786.sidebook.ink.bounds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -108,7 +109,7 @@ class WetInk(private val view: View, private val viewport: Viewport, private val
         return !isLifted
     }
 
-    /** The finished stroke, in points from the corner of its sheet. */
+    /** The finished stroke, in points from the corner of its sheet. Null when none of it is on the sheet. */
     fun finish(): InkStroke? {
         val tool = tool
         if (tool == null || !isWriting) return null
@@ -119,6 +120,10 @@ class WetInk(private val view: View, private val viewport: Viewport, private val
         stroke.finishInput()
         stroke.updateShape()
         val written = InkStroke(tool, stroke.toImmutable())
+        if (!written.bounds.overlaps(Rect(Offset.Zero, sheet.size))) {
+            this.tool = null
+            return null
+        }
         if (tool == InkTool.Highlighter) {
             // Twice the same highlight would be darker. A page draws a new stroke in the same frame.
             this.tool = null

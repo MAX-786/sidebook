@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
@@ -22,6 +21,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -182,11 +182,12 @@ fun ClipScreen(
             ) {
                 SbIconButton(Icons.Back, "Back", onBack)
                 Column(Modifier.weight(1f).padding(horizontal = 6.dp)) {
-                    Text("Clip, ${formatTime(clip.durationMs + 500)}", style = Type.name, maxLines = 1)
+                    Text("Clip, ${formatTime(clip.durationMs + 500)}", style = Type.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(lesson?.title.orEmpty(), style = Type.meta, color = colors.inkSoft, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 if (!compact) ClipTools(model, settings.pen, onPen)
-                Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+                // The tools are in the middle where there is room for that, else the name gets shorter.
+                Row(if (width >= 860.dp) Modifier.weight(1f) else Modifier, horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
                     SbIconButton(Icons.Undo, "Undo", model::undo, enabled = model.canUndo || model.editing != null)
                     SbIconButton(Icons.Redo, "Redo", model::redo, enabled = model.canRedo)
                     ClipMenu(model, clip) { onShareClip(file, lesson?.title.orEmpty()) }
@@ -216,21 +217,24 @@ fun ClipScreen(
                     .background(colors.sheet, RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp))
                     .padding(start = 18.dp, end = 18.dp, top = 6.dp, bottom = bottom + if (short) 8.dp else 16.dp),
             ) {
-                PlayRow(model, clip, player, compact)
+                PlayRow(model, clip, player, compact, namesOptions = width >= 900.dp)
                 ClipTimeline(
                     model, clip, player, file, poster,
                     stripHeight = if (short) 38.dp else 58.dp,
                     mostLanes = if (short) 1 else 3,
                     modifier = Modifier.padding(top = 8.dp),
                 )
-                if (compact) NoteOptions(model, clip, Modifier.padding(top = 10.dp))
+                // Its place is always there, because the picture above must not move under the pen.
+                if (compact) Box(Modifier.padding(top = 8.dp).height(48.dp), contentAlignment = Alignment.CenterStart) {
+                    NoteOptions(model, clip, isNamed = width >= 460.dp)
+                }
             }
         }
     }
 }
 
 @Composable
-private fun PlayRow(model: ClipModel, clip: Clip, player: ClipPlayer, compact: Boolean) {
+private fun PlayRow(model: ClipModel, clip: Clip, player: ClipPlayer, compact: Boolean, namesOptions: Boolean) {
     val colors = Theme.colors
     Row(Modifier.fillMaxWidth().height(56.dp), verticalAlignment = Alignment.CenterVertically) {
         if (!compact) SbIconButton(Icons.StepBack, "One frame back", { player.step(-1) }, tint = colors.inkSoft)
@@ -249,8 +253,7 @@ private fun PlayRow(model: ClipModel, clip: Clip, player: ClipPlayer, compact: B
             selected = player.loop != null,
             icon = Icons.Loop,
         )
-        Spacer(Modifier.weight(1f))
-        if (!compact) NoteOptions(model, clip)
+        if (!compact) Box(Modifier.weight(1f).padding(start = 12.dp), contentAlignment = Alignment.CenterEnd) { NoteOptions(model, clip, namesOptions) }
     }
 }
 
@@ -284,24 +287,24 @@ private fun speedName(speed: Float): String = if (speed == 1f) "1x" else "${spee
 
 /** How long the selected note stays on the picture. */
 @Composable
-private fun NoteOptions(model: ClipModel, clip: Clip, modifier: Modifier = Modifier) {
+private fun NoteOptions(model: ClipModel, clip: Clip, isNamed: Boolean) {
     val mark = clip.marks.firstOrNull { it.id == model.selectedId }
     val colors = Theme.colors
     if (mark == null) {
         if (clip.marks.isEmpty()) {
-            Text("Stop where it matters and write on the picture", style = Type.meta, color = colors.inkSoft, maxLines = 1, modifier = modifier)
+            Text("Stop where it matters and write on the picture", style = Type.meta, color = colors.inkSoft, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         return
     }
-    Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text("Show this note", style = Type.labelSmall, color = colors.inkSoft, maxLines = 1)
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (isNamed) Text("Show this note", style = Type.labelSmall, color = colors.inkSoft, maxLines = 1)
         val seconds = (mark.endMs - mark.startMs + 50) / 100 / 10f
         Segmented(
             options = listOf(false, true),
             selected = mark.whole,
             onSelect = { model.setWhole(mark.id, it) },
             label = { whole -> if (whole) "Whole clip" else "${if (seconds % 1f == 0f) seconds.toInt() else seconds} seconds" },
-            modifier = Modifier.width(236.dp),
+            modifier = Modifier.weight(1f, fill = false).widthIn(max = 236.dp),
         )
         SbIconButton(Icons.Trash, "Delete this note", { model.deleteMark(mark.id) }, tint = colors.inkSoft)
     }

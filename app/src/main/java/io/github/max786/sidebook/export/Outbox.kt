@@ -2,6 +2,7 @@ package io.github.max786.sidebook.export
 
 import android.content.ActivityNotFoundException
 import android.content.ClipData
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.graphics.pdf.PdfRenderer
@@ -16,6 +17,7 @@ import android.print.PrintDocumentInfo
 import android.print.PrintManager
 import android.util.Log
 import androidx.core.content.FileProvider
+import io.github.max786.sidebook.MainActivity
 import io.github.max786.sidebook.data.NotesRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -72,7 +74,9 @@ class Outbox(
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         intent.clipData = ClipData.newRawUri(file.name, uri)
         return try {
-            from.startActivity(Intent.createChooser(intent, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            // The app opens such files itself, but nobody sends one from here to here.
+            val itself = arrayOf(ComponentName(from, MainActivity::class.java))
+            from.startActivity(Intent.createChooser(intent, null).putExtra(Intent.EXTRA_EXCLUDE_COMPONENTS, itself).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             true
         } catch (failure: ActivityNotFoundException) {
             Log.w("Sidebook", "Nothing on this device takes files", failure)

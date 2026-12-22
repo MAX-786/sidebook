@@ -144,6 +144,7 @@ internal fun OpenNotebook(
             maxWidth >= 380.dp && lessons.size > 3 -> 2
             else -> 1
         }
+        val isNarrow = columns > 1 && maxWidth < 500.dp
         SideEffect { drag.stacked = columns == 1 }
         val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + if (choice == null) 40.dp else 110.dp
         val padding = PaddingValues(start = side, end = side, top = if (roomy) 26.dp else 18.dp, bottom = bottom)
@@ -200,6 +201,7 @@ internal fun OpenNotebook(
                                     lesson, lessonActions, menuOf == lesson.id, { onMenu(if (it) lesson.id else null) },
                                     onOpen = { if (choice == null) actions.onOpenLesson(lesson.id, null, false) else onChoice(choice.toggle(lesson.id)) },
                                     chosen = choice?.let { lesson.id in it.lessonIds },
+                                    detail = sizeAndDay(lesson, isNarrow),
                                     modifier = Modifier.animateItem().liftable(drag, lesson.id),
                                 )
                             }

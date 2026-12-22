@@ -75,7 +75,7 @@ internal fun LessonCard(
     modifier: Modifier = Modifier,
     /** Null while no lessons are being chosen. */
     chosen: Boolean? = null,
-    detail: String = "${countOf(lesson.pages.size, "page")}, edited ${dayOf(lesson.editedAt)}",
+    detail: String,
 ) {
     val colors = Theme.colors
     val touches = remember { MutableInteractionSource() }
@@ -189,6 +189,10 @@ internal fun LiveDot() {
 private val weekday = DateTimeFormatter.ofPattern("EEEE", Locale.ENGLISH)
 private val dayOfYear = DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH)
 private val fullDate = DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH)
+
+/** "6 pages, edited today". Two cards beside each other on a phone have no room for "edited". */
+internal fun sizeAndDay(lesson: Lesson, isNarrow: Boolean): String =
+    "${countOf(lesson.pages.size, "page")}, ${if (isNarrow) "" else "edited "}${dayOf(lesson.editedAt)}"
 
 /** For example "yesterday", "Monday" or "3 Oct". */
 internal fun dayOf(ms: Long, today: LocalDate = LocalDate.now(), zone: ZoneId = ZoneId.systemDefault()): String {

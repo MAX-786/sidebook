@@ -3,6 +3,7 @@ package io.github.max786.sidebook.ui.library
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -44,27 +45,39 @@ import io.github.max786.sidebook.ui.theme.Theme
 import io.github.max786.sidebook.ui.theme.Type
 import io.github.max786.sidebook.ui.theme.color
 
+/** The covers to choose from, in one row or in two rows of the same length. */
 @Composable
 fun CoverPicker(selected: Cover, onPick: (Cover) -> Unit, modifier: Modifier = Modifier) {
-    FlowRow(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        for (cover in Cover.entries) {
-            val shape = RoundedCornerShape(topStart = 7.dp, bottomStart = 7.dp, topEnd = 3.dp, bottomEnd = 3.dp)
-            Box(
-                Modifier
-                    .semantics {
-                        contentDescription = cover.name
-                        this.selected = cover == selected
-                    }
-                    .pressable(shape, role = Role.RadioButton, pressedScale = 0.92f) { onPick(cover) }
-                    .background(cover.color, shape)
-                    .size(width = 42.dp, height = 52.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                if (cover == selected) Icon(Icons.Check, null, tint = Color.White, modifier = Modifier.size(22.dp))
+    BoxWithConstraints(modifier) {
+        val all = Cover.entries.size
+        val fits = (maxWidth + CoverGap) / (CoverWidth + CoverGap) >= all
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(CoverGap),
+            verticalArrangement = Arrangement.spacedBy(CoverGap),
+            maxItemsInEachRow = if (fits) all else (all + 1) / 2,
+        ) {
+            for (cover in Cover.entries) {
+                val shape = RoundedCornerShape(topStart = 7.dp, bottomStart = 7.dp, topEnd = 3.dp, bottomEnd = 3.dp)
+                Box(
+                    Modifier
+                        .semantics {
+                            contentDescription = cover.name
+                            this.selected = cover == selected
+                        }
+                        .pressable(shape, role = Role.RadioButton, pressedScale = 0.92f) { onPick(cover) }
+                        .background(cover.color, shape)
+                        .size(width = CoverWidth, height = 52.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (cover == selected) Icon(Icons.Check, null, tint = Color.White, modifier = Modifier.size(22.dp))
+                }
             }
         }
     }
 }
+
+private val CoverWidth = 42.dp
+private val CoverGap = 8.dp
 
 /** Makes a notebook, or changes the name and cover of one. */
 @Composable
