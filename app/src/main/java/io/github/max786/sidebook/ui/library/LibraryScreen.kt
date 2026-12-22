@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -125,6 +126,12 @@ fun LibraryScreen(
     /** Every search begins at the top. */
     val results = rememberSaveable(query == null, saver = LazyGridState.Saver) { LazyGridState() }
     val grid = if (query == null) places.getOrPut(notebook.id) { LazyGridState() } else results
+    DisposableEffect(notebook.id) {
+        onDispose {
+            // A list holds on to what it showed last, pictures included. Of a closed one only the place is needed.
+            places.computeIfPresent(notebook.id) { _, left -> LazyGridState(left.firstVisibleItemIndex, left.firstVisibleItemScrollOffset) }
+        }
+    }
     val notices = LocalNotices.current
 
     fun search(text: String?) {
