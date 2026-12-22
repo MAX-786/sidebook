@@ -138,7 +138,8 @@ internal fun OpenNotebook(
     val entries = remember(groups) {
         buildList {
             add(Entry.Top)
-            if (lessons.isEmpty() && notebook.sections.isEmpty()) add(Entry.HowTo) else add(Entry.Shortcuts)
+            if (lessons.isEmpty() && notebook.sections.isEmpty()) add(Entry.HowTo)
+            add(Entry.Shortcuts)
             for (group in groups) {
                 val section = group.section
                 if (section != null) {
