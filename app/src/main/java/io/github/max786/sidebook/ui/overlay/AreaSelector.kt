@@ -47,8 +47,8 @@ import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.max
+import androidx.compose.ui.unit.roundToIntRect
 import androidx.compose.ui.unit.toRect
-import io.github.max786.sidebook.data.Area
 import io.github.max786.sidebook.ui.kit.Icons
 import io.github.max786.sidebook.ui.kit.pressable
 import io.github.max786.sidebook.ui.theme.Theme
@@ -65,11 +65,14 @@ private val REACH = 30.dp
 @Composable
 fun AreaSelector(
     still: ImageBitmap,
-    last: Area?,
+    /** The part that was chosen the last time. */
+    last: IntRect?,
+    /** All of the screen, or the side of it with the video. */
+    place: IntRect,
     /** The part of the screen that the bars of the system leave free. A touch on them goes to them. */
     safeArea: IntRect,
     onCancel: () -> Unit,
-    onChosen: (Area, record: Boolean) -> Unit,
+    onChosen: (IntRect, record: Boolean) -> Unit,
 ) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val density = LocalDensity.current
@@ -83,9 +86,13 @@ fun AreaSelector(
         val roomBelow = with(density) { fromBottom.toPx() } + buttonsHeight + gap
         val smallest = with(density) { 64.dp.toPx() }
         var frame by remember(screen) {
-            val start = last ?: Area(0.2f, 0.16f, 0.8f, min(0.8f, 1f - roomBelow / screen.height))
-            val chosen = Rect(start.left * screen.width, start.top * screen.height, start.right * screen.width, start.bottom * screen.height)
-            mutableStateOf(chosen.atLeast(smallest, screen))
+            val start = last?.toRect() ?: Rect(
+                left = place.left + 0.2f * place.width,
+                top = place.top + 0.16f * place.height,
+                right = place.left + 0.8f * place.width,
+                bottom = min(place.top + 0.8f * place.height, screen.height - roomBelow),
+            )
+            mutableStateOf(start.atLeast(smallest, screen))
         }
         var isMoving by remember { mutableStateOf(false) }
         KeepBackAway(frame)
@@ -114,7 +121,7 @@ fun AreaSelector(
             drawImage(still, dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt()))
             around(frame)
         }
-        val area = Area(frame.left / screen.width, frame.top / screen.height, frame.right / screen.width, frame.bottom / screen.height)
+        val area = frame.roundToIntRect()
         val atTop = frame.bottom > screen.height - roomBelow && frame.top > roomAbove
         val alpha by animateFloatAsState(if (isMoving) 0f else 1f, tween(if (isMoving) 90 else 160))
         // On a phone held upright they do not fit beside each other.

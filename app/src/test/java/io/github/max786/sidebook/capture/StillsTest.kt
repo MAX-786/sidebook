@@ -186,11 +186,22 @@ class StillsTest {
     }
 
     @Test
-    fun `an area fits every screen`() {
-        assertEquals(IntRect(256, 160, 1280, 800), Area(0.1f, 0.1f, 0.5f, 0.5f).on(2560, 1600))
-        assertEquals(IntRect(160, 256, 800, 1280), Area(0.1f, 0.1f, 0.5f, 0.5f).on(1600, 2560))
+    fun `an area is a part of the place it was chosen in`() {
+        val area = Area(0.1f, 0.1f, 0.5f, 0.5f)
+        assertEquals(IntRect(256, 160, 1280, 800), area.on(IntRect(0, 0, 2560, 1600)))
+        val side = IntRect(1293, 0, 2560, 1600)
+        assertEquals(IntRect(1420, 160, 1927, 800), area.on(side))
         // Never empty, and never over the edge.
-        val dot = Area(0.999f, 0.999f, 1f, 1f).on(1000, 1000)
-        assertTrue("$dot", dot.width >= 48 && dot.height >= 48 && dot.right <= 1000 && dot.bottom <= 1000)
+        val dot = Area(0.999f, 0.999f, 1f, 1f).on(IntRect(100, 200, 1100, 1200))
+        assertTrue("$dot", dot.width >= 48 && dot.height >= 48 && dot.right <= 1100 && dot.bottom <= 1200)
+    }
+
+    @Test
+    fun `what was chosen comes back as the same part`() {
+        val side = IntRect(1293, 0, 2560, 1600)
+        for (part in listOf(IntRect(1420, 160, 1927, 800), side, IntRect(1293, 1500, 1400, 1600))) assertEquals(part, part.areaOn(side).on(side))
+        // The frame can reach over to the own side of the screen, or lie there altogether.
+        assertEquals(IntRect(1293, 160, 1927, 800), IntRect(1000, 160, 1927, 800).areaOn(side).on(side))
+        assertEquals(side, IntRect(100, 160, 900, 800).areaOn(side).on(side))
     }
 }

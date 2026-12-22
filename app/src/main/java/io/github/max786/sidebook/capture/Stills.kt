@@ -152,11 +152,22 @@ fun IntRect.beside(window: IntRect, divider: Int): IntRect {
     return if (rest.width < SMALLEST || rest.height < SMALLEST) this else rest
 }
 
-/** This area on a screen of the given size. */
-fun Area.on(width: Int, height: Int): IntRect {
-    val x = (left * width).roundToInt().coerceIn(0, width - SMALLEST)
-    val y = (top * height).roundToInt().coerceIn(0, height - SMALLEST)
-    return IntRect(x, y, (right * width).roundToInt().coerceIn(x + SMALLEST, width), (bottom * height).roundToInt().coerceIn(y + SMALLEST, height))
+/** This area in a [place] on the screen. */
+fun Area.on(place: IntRect): IntRect {
+    val x = (left * place.width).roundToInt().coerceIn(0, place.width - SMALLEST)
+    val y = (top * place.height).roundToInt().coerceIn(0, place.height - SMALLEST)
+    val right = (right * place.width).roundToInt().coerceIn(x + SMALLEST, place.width)
+    val bottom = (bottom * place.height).roundToInt().coerceIn(y + SMALLEST, place.height)
+    return IntRect(x, y, right, bottom).translate(place.topLeft)
+}
+
+/** The other way round. What lies outside of [place] is left out, and all of it is meant when nothing is left. */
+fun IntRect.areaOn(place: IntRect): Area {
+    val part = intersect(place).translate(-place.topLeft)
+    if (part.width < SMALLEST || part.height < SMALLEST) return Area(0f, 0f, 1f, 1f)
+    val width = place.width.toFloat()
+    val height = place.height.toFloat()
+    return Area(part.left / width, part.top / height, part.right / width, part.bottom / height)
 }
 
 fun Bitmap.cut(part: IntRect): Bitmap =

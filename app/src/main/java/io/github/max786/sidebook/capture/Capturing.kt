@@ -187,13 +187,16 @@ internal class Capturing(private val service: CaptureService, private val graph:
         }
         beside.close()
         if (share == null) return askForScreen()
-        val area = settings.area
-        when {
-            settings.tap == TapAction.WholeScreen -> takePicture(null)
-            area != null -> takePicture(area)
-            else -> chooseArea()
-        }
+        inMyArea(::takePicture)
     }
+
+    /** With the part of the screen that was chosen, if one is wanted. Asks for it where none was chosen yet. */
+    private fun inMyArea(capture: (Area?) -> Unit) {
+        val area = if (settings.tap == TapAction.Area) myArea() ?: return chooseArea() else null
+        capture(area)
+    }
+
+    private fun myArea(): Area? = others().let { settings.areaFor(it.width, it.height) }
 
     private fun askForScreen() {
         val target = control.target.value ?: return
@@ -212,7 +215,7 @@ internal class Capturing(private val service: CaptureService, private val graph:
         hasSeen(HOLD_HINT)
         val canGoBack = playback.video()?.canSeek == true
         panel = windows.add(windows.params(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)) {
-            CapturePanel(graph, tab.bounds, windows.area(clearOfCameras = true), tab.onRight, canGoBack, this, onClose = ::closePanel)
+            CapturePanel(graph, tab.bounds, windows.area(clearOfCameras = true), tab.onRight, canGoBack, myArea() != null, this, ::closePanel)
         }
     }
 
@@ -263,12 +266,11 @@ internal class Capturing(private val service: CaptureService, private val graph:
 
     override fun onAim(target: CaptureTarget) = control.aimAt(target)
 
-    override fun onScreenshot() = onceShared { takePicture(if (settings.tap == TapAction.Area) settings.area else null) }
+    override fun onScreenshot() = onceShared { inMyArea(::takePicture) }
 
     override fun onChooseArea() = onceShared(::chooseArea)
 
-    override fun onRecord(fromBefore: Boolean) =
-        onceShared { recordClip(if (settings.tap == TapAction.Area) settings.area else null, fromBefore) }
+    override fun onRecord(fromBefore: Boolean) = onceShared { inMyArea { recordClip(it, fromBefore) } }
 
     override fun onWrite() {
         closePanel()
@@ -344,13 +346,16 @@ internal class Capturing(private val service: CaptureService, private val graph:
         val choice = CompletableDeferred<Choice?>()
         choosing = choice
         val still = seen.screen.asImageBitmap()
+        val place = seen.others
+        val last = settings.areaFor(place.width, place.height) ?: settings.areas.firstOrNull()?.area
         val window = windows.add(windows.params(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)) {
             AreaSelector(
                 still,
-                settings.area,
+                last?.on(place),
+                place,
                 windows.area(clearOfCameras = true),
                 onCancel = { choice.complete(null) },
-                onChosen = { area, record -> choice.complete(Choice(area, record)) },
+                onChosen = { part, record -> choice.complete(Choice(part.areaOn(place), record)) },
             )
         }
         val chosen = try {
@@ -368,7 +373,7 @@ internal class Capturing(private val service: CaptureService, private val graph:
             if (!service.getSystemService(KeyguardManager::class.java).isKeyguardLocked) playback.resume()
             return@alone
         }
-        graph.settings.update { it.copy(area = chosen.area) }
+        graph.settings.update { it.withArea(chosen.area, place.width, place.height) }
         if (chosen.record) {
             val sound = askForSound() ?: return@alone
             val from = playback.resume()
@@ -504,7 +509,7 @@ internal class Capturing(private val service: CaptureService, private val graph:
     }
 
     /** The screen without the tab. Other apps are in the part [others], and the bars of the system left [free]. */
-    private class Seen(val screen: Bitmap, private val others: IntRect, free: IntRect) {
+    private class Seen(val screen: Bitmap, val others: IntRect, free: IntRect) {
         private val video = others.intersect(free)
 
         fun isBlack(share: Float = 0.999f) = screen.pixels(video).isBlack(share)
@@ -512,8 +517,8 @@ internal class Capturing(private val service: CaptureService, private val graph:
         /** Null when there is nothing to keep. */
         fun keep(area: Area?): Kept? = if (isBlack()) null else part(area).let { Kept(it, screen.cut(it), isBlack(share = 0.97f)) }
 
-        /** [area] as it was chosen, or all of the screen. */
-        fun chosen(area: Area?): IntRect = area?.on(screen.width, screen.height) ?: IntRect(0, 0, screen.width, screen.height)
+        /** [area] as it was chosen, or all there is of other apps. */
+        fun chosen(area: Area?): IntRect = area?.on(others) ?: others
 
         /** The same without the bars around the video. [goesOn]: more is still to come there. */
         fun part(area: Area?, goesOn: Boolean = false): IntRect =

@@ -13,6 +13,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import java.io.File
 import java.io.IOException
+import kotlin.math.abs
 
 @Serializable
 data class Settings(
@@ -22,8 +23,8 @@ data class Settings(
     val pauseVideo: Boolean = true,
     val clipSound: Boolean = true,
     val clipSeconds: Int = 60,
-    /** The part of the screen chosen last, as fractions of its width and height. */
-    val area: Area? = null,
+    /** The parts of the screen that were chosen, the last one first. */
+    val areas: List<ChosenArea> = emptyList(),
     /** The lesson that was captured into last. */
     val captureLessonId: String? = null,
     /** Another video gets a lesson of its own. Works when the app may find the playing video. */
@@ -54,7 +55,16 @@ data class Settings(
     val hintsSeen: Set<String> = emptySet(),
 ) {
     val drawWithFinger: Boolean get() = fingerDraws ?: !penSeen
+
+    /** The part that was chosen while the screen, or the side of it with the video, had this size. */
+    fun areaFor(width: Int, height: Int): Area? = areas.firstOrNull { it.isFor(width, height) }?.area
+
+    fun withArea(area: Area, width: Int, height: Int): Settings =
+        copy(areas = (listOf(ChosenArea(width, height, area)) + areas.filterNot { it.isFor(width, height) }).take(MOST_AREAS))
 }
+
+/** Enough for a device in both directions, with the screen divided in a few ways. */
+private const val MOST_AREAS = 8
 
 @Serializable
 enum class TapAction { WholeScreen, Area }
@@ -68,9 +78,16 @@ enum class CaptureLayout { NotesBeside, NotesBelow, FullPage }
 @Serializable
 enum class ThemeChoice { System, Light, Dark }
 
-/** Fractions of the screen, so an area still fits when the screen is a different size. */
+/** Fractions of a width and a height. */
 @Serializable
 data class Area(val left: Float, val top: Float, val right: Float, val bottom: Float)
+
+/** A turned device or a divided screen shows the video in another place, so an [area] counts only where it was chosen. */
+@Serializable
+data class ChosenArea(val width: Int, val height: Int, val area: Area) {
+    /** The line between two apps does not always stop at quite the same place. */
+    fun isFor(width: Int, height: Int): Boolean = abs(width - this.width) <= this.width / 40 && abs(height - this.height) <= this.height / 40
+}
 
 @Serializable
 data class PenSettings(

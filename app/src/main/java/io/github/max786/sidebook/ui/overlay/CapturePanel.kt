@@ -73,6 +73,8 @@ fun CapturePanel(
     safeArea: IntRect,
     onRight: Boolean,
     canGoBack: Boolean,
+    /** A part of the screen was chosen, for the way the device is held now. */
+    hasArea: Boolean,
     actions: OverlayActions,
     onClose: () -> Unit,
 ) {
@@ -138,7 +140,7 @@ fun CapturePanel(
                     selected = settings.tap,
                     onSelect = { choice ->
                         graph.settings.update { it.copy(tap = choice) }
-                        if (choice == TapAction.Area && settings.area == null) actions.onChooseArea()
+                        if (choice == TapAction.Area && !hasArea) actions.onChooseArea()
                     },
                     label = { if (it == TapAction.WholeScreen) "Whole screen" else "My area" },
                     modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = 2.dp, bottom = 8.dp),
@@ -159,7 +161,7 @@ fun CapturePanel(
                         }
                     }
                 }
-                val area = if (settings.area == null) "Choose an area" else "Change my area"
+                val area = if (hasArea) "Change my area" else "Choose an area"
                 val write = "Write without capture"
                 val stop = "Stop capturing"
                 if (isLow) {
