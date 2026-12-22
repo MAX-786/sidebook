@@ -91,13 +91,7 @@ class CaptureService : Service() {
     internal fun updateNotification() = notifications.notify(RUNNING, runningNotification())
 
     private fun runningNotification(): Notification {
-        val target = graph.capture.target.value
-        val library = graph.notes.library.value
-        val name = when (target) {
-            is CaptureTarget.Into -> library.lesson(target.lessonId)?.title
-            is CaptureTarget.NewLesson -> library.notebook(target.notebookId)?.name
-            null -> null
-        }
+        val name = graph.notes.library.value.nameOf(graph.capture.target.value)
         return NotificationCompat.Builder(this, runningChannel())
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(if (name == null) "Ready to capture" else "Capturing into $name")

@@ -35,6 +35,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -92,6 +93,7 @@ internal class Capturing(private val service: CaptureService, private val graph:
     private var size = windows.screen()
     private var panel: View? = null
     private var work: Job? = null
+    private var asking: Job? = null
     private var recording: Job? = null
     private var choosing: CompletableDeferred<Choice?>? = null
     private var endOfClip: CompletableDeferred<Unit>? = null
@@ -115,6 +117,12 @@ internal class Capturing(private val service: CaptureService, private val graph:
         scope.launch {
             // Chosen in the settings, while the tab is there already.
             graph.settings.state.map { it.tabOnRight }.distinctUntilChanged().collect { if (it != tab.onRight) tab.place() }
+        }
+        scope.launch {
+            // Another lesson can be chosen in the app as well, and a lesson can get another name.
+            combine(control.target, graph.notes.library) { target, library -> library.nameOf(target) }
+                .distinctUntilChanged()
+                .collect { service.updateNotification() }
         }
     }
 
@@ -189,7 +197,9 @@ internal class Capturing(private val service: CaptureService, private val graph:
 
     private fun askForScreen() {
         val target = control.target.value ?: return
-        scope.launch {
+        // A second tap can come before the question is there.
+        if (asking?.isActive == true) return
+        asking = scope.launch {
             if (control.ask(service, CaptureActivity.startFromOutside(service, target))) return@launch
             service.offerToGoOn(target)
             beside.show(Beside.Words("This device did not let the question appear. Go on from the notification."))
@@ -241,10 +251,7 @@ internal class Capturing(private val service: CaptureService, private val graph:
 
     // What the panel offers
 
-    override fun onAim(target: CaptureTarget) {
-        control.aimAt(target)
-        service.updateNotification()
-    }
+    override fun onAim(target: CaptureTarget) = control.aimAt(target)
 
     override fun onScreenshot() = onceShared { takePicture(if (settings.tap == TapAction.Area) settings.area else null) }
 
