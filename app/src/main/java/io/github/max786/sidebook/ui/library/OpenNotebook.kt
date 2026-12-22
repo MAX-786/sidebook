@@ -6,14 +6,18 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.add
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
@@ -33,14 +37,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import io.github.max786.sidebook.capture.CaptureTarget
 import io.github.max786.sidebook.data.Hit
@@ -142,7 +150,7 @@ internal fun OpenNotebook(
         }
     }
     BoxWithConstraints(Modifier.fillMaxSize().onGloballyPositioned { drag.area = it.boundsInRoot() }) {
-        val roomy = maxWidth >= 640.dp
+        val roomy = maxWidth >= 640.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
         val columns = when {
             maxWidth >= 860.dp -> 3
             maxWidth >= 500.dp -> 2
@@ -151,8 +159,10 @@ internal fun OpenNotebook(
         }
         val isNarrow = columns > 1 && maxWidth < 500.dp
         SideEffect { drag.stacked = columns == 1 }
-        val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + if (choice == null) 40.dp else 110.dp
-        val padding = PaddingValues(start = side, end = side, top = if (roomy) 26.dp else 18.dp, bottom = bottom)
+        // The last results of a search can be scrolled up from behind the keyboard.
+        val padding = WindowInsets.navigationBars.union(WindowInsets.ime).only(WindowInsetsSides.Bottom)
+            .add(WindowInsets(side, if (roomy) 26.dp else 18.dp, side, if (choice == null) 40.dp else 110.dp))
+            .asPaddingValues()
         // A list of its own for each, so nothing moves from one notebook over to the next.
         key(grid) {
             LazyVerticalGrid(
@@ -326,15 +336,14 @@ private fun Header(
     }
 
     @Composable
-    fun Buttons(modifier: Modifier = Modifier) {
-        SbButton("New lesson", { onDialog(LibraryDialog.NewLesson(notebook.id, section?.id)) }, modifier, kind = ButtonKind.Quiet, icon = Icons.Plus)
+    fun Buttons() {
+        SbButton("New lesson", { onDialog(LibraryDialog.NewLesson(notebook.id, section?.id)) }, kind = ButtonKind.Quiet, icon = Icons.Plus)
         if (capturing) {
-            SbButton("Stop capturing", actions.onStopCapture, modifier, kind = ButtonKind.Quiet, icon = Icons.Stop)
+            SbButton("Stop capturing", actions.onStopCapture, kind = ButtonKind.Quiet, icon = Icons.Stop)
         } else {
             SbButton(
                 "Start capturing",
                 { actions.onStartCapture(CaptureTarget.NewLesson(notebook.id, section?.id)) },
-                modifier,
                 kind = ButtonKind.Capture,
                 icon = Icons.Capture,
             )
@@ -363,9 +372,25 @@ private fun Header(
             IconButtons()
             if (roomy) Row(Modifier.padding(start = 8.dp), horizontalArrangement = Arrangement.spacedBy(9.dp)) { Buttons() }
         }
-        if (!roomy) {
-            Row(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(9.dp)) { Buttons(Modifier.weight(1f)) }
-        }
+        if (!roomy) TwoButtons(Modifier.padding(top = 16.dp)) { Buttons() }
+    }
+}
+
+/** Two buttons beside each other, as equal as their texts allow, or below each other where there is no room for both. */
+@Composable
+private fun TwoButtons(modifier: Modifier = Modifier, content: @Composable () -> Unit) = Layout(content, modifier) { (first, second), constraints ->
+    val gap = 9.dp.roundToPx()
+    val width = constraints.maxWidth
+    val least = first.maxIntrinsicWidth(Constraints.Infinity)
+    val most = width - gap - second.maxIntrinsicWidth(Constraints.Infinity)
+    val isBeside = least <= most
+    val part = if (isBeside) ((width - gap) / 2).coerceIn(least, most) else width
+    val one = first.measure(Constraints.fixedWidth(part))
+    val other = second.measure(Constraints.fixedWidth(if (isBeside) width - gap - part else width))
+    val at = if (isBeside) IntOffset(part + gap, 0) else IntOffset(0, one.height + gap)
+    layout(width, at.y + other.height) {
+        one.place(0, 0)
+        other.place(at)
     }
 }
 

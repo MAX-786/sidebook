@@ -273,7 +273,8 @@ fun LibraryScreen(
                         .fillMaxSize()
                         .padding(top = 14.dp)
                         .clip(RoundedCornerShape(topStart = 18.dp))
-                        .background(colors.sheet),
+                        .background(colors.sheet)
+                        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.End)),
                 ) {
                     Box(Modifier.width(10.dp).fillMaxHeight().background(notebook.cover.color))
                     Pages()

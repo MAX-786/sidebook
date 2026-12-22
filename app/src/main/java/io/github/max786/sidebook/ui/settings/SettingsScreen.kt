@@ -11,6 +11,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -159,7 +160,7 @@ fun SettingsScreen(onBack: () -> Unit, onLicences: () -> Unit, onDeleted: () -> 
                     style = Type.body,
                     color = colors.inkSoft,
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     SbButton("Save a backup", onBackup, kind = ButtonKind.Quiet, icon = Icons.Share, enabled = library.lessons.isNotEmpty())
                     SbButton("Open a file", onImport, kind = ButtonKind.Quiet, icon = Icons.Import)
                 }
@@ -199,7 +200,7 @@ private fun Choice(title: String, content: @Composable () -> Unit) {
 @Composable
 private fun LayoutPicker(selected: CaptureLayout, onPick: (CaptureLayout) -> Unit) {
     val colors = Theme.colors
-    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         for (layout in CaptureLayout.entries) {
             val name = when (layout) {
                 CaptureLayout.NotesBeside -> "Room beside it"
