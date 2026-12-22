@@ -90,7 +90,7 @@ object VideoLinks {
 
     /** Works while the player still has the video open. */
     private fun goOn(context: Context, app: String, title: String, positionMs: Long?): Boolean {
-        val video = PlayingVideo.find(context, app)?.takeIf { it.app == app && VideoSource(title = title).isNamed(it.title.orEmpty()) } ?: return false
+        val video = PlayingVideo.find(context, app)?.takeIf { VideoSource(title = title).isNamed(it.title.orEmpty()) } ?: return false
         if (positionMs != null && !video.seekTo(positionMs)) return false
         if (!start(context, context.packageManager.getLaunchIntentForPackage(app) ?: return false)) return false
         video.play()

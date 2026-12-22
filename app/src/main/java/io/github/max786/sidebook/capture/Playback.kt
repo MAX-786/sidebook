@@ -5,10 +5,14 @@ import android.media.AudioManager
 import android.os.SystemClock
 import android.view.KeyEvent
 import kotlinx.coroutines.delay
+import kotlin.math.abs
 
 /** Pauses the video while notes are written, and lets it go on after that. */
 class Playback(private val context: Context) {
-    private class Paused(val app: String?, val positionMs: Long?)
+    private class Paused(val app: String?, val positionMs: Long?) {
+        /** The video has not been touched since. Without access to the player, nobody can tell. */
+        fun isStill(video: PlayingVideo?) = app == video?.app && abs((positionMs ?: 0) - (video?.positionMs ?: 0)) < STILL_MS
+    }
 
     private val audio = context.getSystemService(AudioManager::class.java)
     private var paused: Paused? = null
@@ -29,8 +33,8 @@ class Playback(private val context: Context) {
             paused = Paused(video?.app, video?.positionMs)
             if (video != null) video.pause() else press(KeyEvent.KEYCODE_MEDIA_PAUSE)
         } else {
-            // Either it was just about to go on, or the user has paused it.
-            paused = goingOn
+            // It was just about to go on, or was paused here for the capture before. If neither, the user has paused it.
+            paused = goingOn ?: paused?.takeIf { it.isStill(video) }
         }
         goingOn = null
     }
@@ -64,14 +68,15 @@ class Playback(private val context: Context) {
     }
 
     private fun goesOn(was: Paused): Boolean =
-        was.app?.let { PlayingVideo.find(context, it) }?.isPlaying ?: audio.isMusicActive
+        if (was.app == null) audio.isMusicActive else PlayingVideo.find(context, was.app)?.isPlaying == true
 
     private fun goOn(was: Paused): Long? {
-        val video = was.app?.let { PlayingVideo.find(context, it) }
-        if (video == null) {
+        if (was.app == null) {
             press(KeyEvent.KEYCODE_MEDIA_PLAY)
             return null
         }
+        // Some players are closed while they are out of sight. Whatever else could play is not what was paused.
+        val video = PlayingVideo.find(context, was.app) ?: return null
         if (video.isPlaying) return video.positionMs
         val from = was.positionMs?.let { (it - REWIND_MS).coerceAtLeast(0) }?.takeIf(video::seekTo)
         video.play()
@@ -87,6 +92,9 @@ class Playback(private val context: Context) {
 
     private companion object {
         const val REWIND_MS = 3_000L
+
+        /** Players are not exact about the place where they stopped. */
+        const val STILL_MS = 2_000L
 
         /** Close together at first: most windows are back after half a second. */
         val WAITS_MS = longArrayOf(300, 300, 300, 400, 500, 700, 1_000, 1_500)

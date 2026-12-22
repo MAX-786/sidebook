@@ -1,6 +1,7 @@
 package io.github.max786.sidebook.capture
 
 import android.content.Context
+import android.media.AudioManager
 import android.media.MediaMetadata
 import android.media.session.MediaController
 import android.media.session.MediaSessionManager
@@ -50,7 +51,7 @@ class PlayingVideo(private val controller: MediaController) {
     }
 
     companion object {
-        /** Null without permission, or when no other app has a player open. */
+        /** The player of [app], or of whichever app plays. Null without permission, or when it cannot be told. */
         fun find(context: Context, app: String? = null): PlayingVideo? {
             if (!Access.canFindVideo(context)) return null
             val sessions = try {
@@ -59,9 +60,14 @@ class PlayingVideo(private val controller: MediaController) {
                 // Switched off a moment ago.
                 return null
             }.filter { it.packageName != context.packageName }
-            val session = sessions.firstOrNull { it.packageName == app }
-                ?: sessions.firstOrNull { it.playbackState?.state == PlaybackState.STATE_PLAYING }
-                ?: sessions.firstOrNull()
+            fun playerIn(state: Int) = sessions.firstOrNull { it.playbackState?.state == state }
+            val session = when {
+                app != null -> sessions.firstOrNull { it.packageName == app }
+                else -> playerIn(PlaybackState.STATE_PLAYING)
+                    ?: playerIn(PlaybackState.STATE_BUFFERING)
+                    // What can be heard comes from an app without a session. A player that rests in another app is not it.
+                    ?: if (context.getSystemService(AudioManager::class.java).isMusicActive) null else sessions.firstOrNull()
+            }
             return session?.let(::PlayingVideo)
         }
     }
