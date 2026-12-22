@@ -150,6 +150,8 @@ class EdgeTab(
             layoutParams = ViewGroup.LayoutParams(this@EdgeTab.width, this@EdgeTab.height)
             isClickable = true
             isLongClickable = true
+            // No keyboard gets here, but with one Android would mark the tab in grey.
+            focusable = View.NOT_FOCUSABLE
             contentDescription = "Sidebook. Tap to capture, hold for more."
             // Only screen readers get here, because touches are handled below.
             setOnLongClickListener {
