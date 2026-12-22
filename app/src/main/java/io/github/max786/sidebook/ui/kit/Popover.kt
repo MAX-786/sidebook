@@ -34,6 +34,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
@@ -83,6 +85,7 @@ fun Popover(
         val shade = if (colors.isDark) Color.Black.copy(alpha = 0.8f) else colors.ink.copy(alpha = 0.3f)
         Column(
             modifier
+                .then(if (open) Modifier else Modifier.withoutTouch())
                 .graphicsLayer {
                     alpha = progress
                     if (!reducedMotion) {
@@ -100,6 +103,13 @@ fun Popover(
                 .widthIn(min = 210.dp, max = 340.dp),
             content = content,
         )
+    }
+}
+
+/** For what is on its way out. A second tap would do the same thing again. */
+private fun Modifier.withoutTouch() = pointerInput(Unit) {
+    awaitPointerEventScope {
+        while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
     }
 }
 

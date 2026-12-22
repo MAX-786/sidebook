@@ -46,7 +46,10 @@ class Notices {
     }
 }
 
-internal class Notice(val text: String, val action: String?, val forMs: Long, val onAction: () -> Unit)
+internal class Notice(val text: String, val action: String?, val forMs: Long, val onAction: () -> Unit) {
+    /** Its action happens only once. */
+    var isUsed = false
+}
 
 val LocalNotices = staticCompositionLocalOf { Notices() }
 
@@ -98,8 +101,12 @@ fun NoticeHost(notices: Notices, modifier: Modifier = Modifier) {
                         modifier = Modifier
                             .padding(start = 8.dp)
                             .pressable(RoundedCornerShape(12.dp)) {
-                                notices.current = null
-                                item.onAction()
+                                // While it moves out it can still be touched, also for a second time.
+                                if (!item.isUsed) {
+                                    item.isUsed = true
+                                    if (notices.current === item) notices.current = null
+                                    item.onAction()
+                                }
                             }
                             .background(colors.sheet.copy(alpha = 0.16f), RoundedCornerShape(12.dp))
                             .padding(horizontal = 16.dp, vertical = 11.dp),
