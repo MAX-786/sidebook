@@ -18,6 +18,7 @@ import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import io.github.max786.sidebook.data.Clip
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
@@ -73,6 +74,8 @@ private suspend fun readFrames(file: File, clip: Clip, count: Int, onFrame: susp
             }
             if (frame != null) onFrame(i, frame)
         }
+    } catch (cancelled: CancellationException) {
+        throw cancelled
     } catch (failure: RuntimeException) {
         // The still of the clip stays in place of its frames.
         Log.w("Sidebook", "Could not read frames of ${file.name}", failure)
