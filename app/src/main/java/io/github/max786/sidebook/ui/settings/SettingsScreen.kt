@@ -122,7 +122,8 @@ fun SettingsScreen(onBack: () -> Unit, onLicences: () -> Unit, onDeleted: () -> 
                 )
                 SwitchRow(
                     "A lesson for every video", settings.lessonPerVideo, { on -> set { it.copy(lessonPerVideo = on) } },
-                    detail = "When the next video of a playlist starts, its notes go to a lesson of their own",
+                    detail = "When the next video of a playlist starts, its notes go to a lesson of their own" +
+                        if (isOn(AccessSwitch.Video)) "" else ". This needs \"Find my place in the video\" below.",
                 )
                 SwitchRow("Record clips with sound", settings.clipSound, { on -> set { it.copy(clipSound = on) } })
                 Choice("Longest clip") {
@@ -286,17 +287,22 @@ private fun QuickButton() {
     }
 }
 
+/** The present state of a switch in Android's settings. It may have changed whenever the user comes back. */
+@Composable
+private fun isOn(switch: AccessSwitch): Boolean {
+    val context = LocalContext.current
+    var isOn by remember { mutableStateOf(switch.isOn(context)) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { isOn = switch.isOn(context) }
+    return isOn
+}
+
 /** What Android has to allow, with its present state. */
 @Composable
 private fun AccessSection() {
     val context = LocalContext.current
     val capture = context.graph.capture
-    var canShowTab by remember { mutableStateOf(Access.canShowTab(context)) }
-    var canFindVideo by remember { mutableStateOf(Access.canFindVideo(context)) }
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
-        canShowTab = Access.canShowTab(context)
-        canFindVideo = Access.canFindVideo(context)
-    }
+    val canShowTab = isOn(AccessSwitch.Tab)
+    val canFindVideo = isOn(AccessSwitch.Video)
     var asksFor by rememberSaveable { mutableStateOf<AccessSwitch?>(null) }
     asksFor?.let { switch -> AskForAccess(switch) { asksFor = null } }
     fun change(switch: AccessSwitch) {
