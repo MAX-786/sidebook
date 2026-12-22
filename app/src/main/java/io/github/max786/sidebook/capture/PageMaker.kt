@@ -54,7 +54,7 @@ class PageMaker(
             Clip(newId(), frame, file.name, save(lesson, clip.poster), clip.durationMs, clip.width, clip.height, clip.hasSound)
         }
 
-    fun addEmpty(target: CaptureTarget, moment: Moment?): NewPage {
+    suspend fun addEmpty(target: CaptureTarget, moment: Moment?): NewPage {
         val (lesson, isNew) = lessonFor(target, moment)
         val time = now()
         val page = Page(newId(), paper = settings().paper, moment = moment, createdAt = time, editedAt = time)
@@ -69,8 +69,6 @@ class PageMaker(
         height: Int,
         element: suspend (Lesson, Frame) -> Element,
     ): NewPage? {
-        // The tab can be used right after a start, while a large library is still being read.
-        notes.ready()
         val (lesson, isNew) = lessonFor(target, moment)
         val (pageWidth, pageHeight, frame) = PageGeometry.captureLayout(settings().layout, width, height)
         val content = try {
@@ -102,8 +100,9 @@ class PageMaker(
      * The lesson for a capture, and whether it had to be made. All notes on a video stay together: when
      * another one plays than the lesson is about, they go to the lesson of that video, next to this one.
      */
-    fun lessonFor(target: CaptureTarget, moment: Moment?): Pair<Lesson, Boolean> {
-        val library = notes.library.value
+    private suspend fun lessonFor(target: CaptureTarget, moment: Moment?): Pair<Lesson, Boolean> {
+        // The tab can be used right after a start, while a large library is still being read.
+        val library = notes.ready()
         // Without a position it can be an advertisement. Its name must not become the name of a lesson.
         val title = moment?.title?.takeIf { moment.positionMs != null }
         val lesson = (target as? CaptureTarget.Into)?.let { library.lesson(it.lessonId) }

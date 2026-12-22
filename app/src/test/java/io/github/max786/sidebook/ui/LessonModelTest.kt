@@ -19,6 +19,7 @@ import io.github.max786.sidebook.ui.lesson.LessonModel
 import io.github.max786.sidebook.ui.lesson.PageSource
 import io.github.max786.sidebook.ui.lesson.PlacedPage
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
@@ -195,7 +196,7 @@ class LessonModelTest {
             notes.addPage(lesson.id, first)
             val model = open(lesson)
             model.start(model.placed(first.id))
-            capture.addEmpty(CaptureTarget.Into(lesson.id), null)
+            runBlocking { capture.addEmpty(CaptureTarget.Into(lesson.id), null) }
             return notes.lesson(lesson.id)!!.pages.map { if (it.id == first.id) "first" else "capture" }
         }
         assertEquals(listOf("capture"), pagesAfterCapture { })
