@@ -54,6 +54,7 @@ class ClipPlayer(context: Context, file: File, private val durationMs: Long, has
         private set
     var loop by mutableStateOf<Loop?>(null)
         private set
+    private var lastLoop: Loop? = null
 
     private val player: ExoPlayer
 
@@ -134,11 +135,8 @@ class ClipPlayer(context: Context, file: File, private val durationMs: Long, has
 
     fun play() {
         recover()
-        val part = loop
-        when {
-            part != null && positionMs !in part.startMs until part.endMs -> seekTo(part.startMs)
-            positionMs >= durationMs - END_MS -> seekTo(0)
-        }
+        val start = placeToPlayFrom(positionMs, durationMs, loop)
+        if (start != positionMs) seekTo(start)
         player.play()
     }
 
@@ -182,7 +180,11 @@ class ClipPlayer(context: Context, file: File, private val durationMs: Long, has
 
     fun repeat(part: Loop?) {
         loop = part
+        if (part != null) lastLoop = part
     }
+
+    /** Plays on to the end, or repeats the same part as before again. At first that is the whole clip. */
+    fun toggleLoop() = repeat(if (loop == null) lastLoop ?: Loop(0, durationMs) else null)
 
     fun release() = player.release()
 
@@ -191,6 +193,5 @@ class ClipPlayer(context: Context, file: File, private val durationMs: Long, has
 
     private companion object {
         const val FRAME_MS = 33L
-        const val END_MS = 120L
     }
 }

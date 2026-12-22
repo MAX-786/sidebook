@@ -57,7 +57,6 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.max786.sidebook.data.Clip
-import io.github.max786.sidebook.data.Loop
 import io.github.max786.sidebook.data.PenColors
 import io.github.max786.sidebook.data.PenSettings
 import io.github.max786.sidebook.data.formatTenths
@@ -259,7 +258,7 @@ private fun PlayRow(model: ClipModel, clip: Clip, player: ClipPlayer, compact: B
         if (!compact) SbIconButton(Icons.StepForward, "One frame forward", { player.step(1) }, tint = colors.inkSoft)
         Position(player, clip, Modifier.padding(start = 6.dp, end = 12.dp))
         SpeedButton(model, clip, player)
-        LoopButton(model, clip, player, Modifier.padding(start = 6.dp))
+        LoopButton(model, player, Modifier.padding(start = 6.dp))
         if (!compact) Box(Modifier.weight(1f).padding(start = 12.dp), contentAlignment = Alignment.CenterEnd) { NoteOptions(model, clip, namesOptions) }
     }
 }
@@ -279,7 +278,7 @@ private fun FlatControls(model: ClipModel, clip: Clip, player: ClipPlayer, file:
             } else {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     SpeedButton(model, clip, player)
-                    LoopButton(model, clip, player)
+                    LoopButton(model, player)
                 }
             }
         }
@@ -293,12 +292,12 @@ private fun PlayButton(player: ClipPlayer) {
 }
 
 @Composable
-private fun LoopButton(model: ClipModel, clip: Clip, player: ClipPlayer, modifier: Modifier = Modifier) {
+private fun LoopButton(model: ClipModel, player: ClipPlayer, modifier: Modifier = Modifier) {
     SbChip(
         "Loop",
         {
-            val loop = if (player.loop == null) clip.loop ?: Loop(0, clip.durationMs) else null
-            player.repeat(loop)
+            player.toggleLoop()
+            val loop = player.loop
             model.update { it.copy(loop = loop) }
         },
         modifier,
