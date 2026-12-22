@@ -130,6 +130,7 @@ suspend fun AwaitPointerEventScope.write(
     val wet = touch.wet
     first.consume()
     wet.start(touch.event, first.position, sheet, tool, brush)
+    touch.viewport.isInUse = true
     try {
         while (true) {
             val event = awaitPointerEvent(PointerEventPass.Initial)
@@ -153,6 +154,7 @@ suspend fun AwaitPointerEventScope.write(
         throw closed
     } finally {
         wet.cancel()
+        touch.viewport.isInUse = false
     }
 }
 
@@ -181,23 +183,30 @@ suspend fun AwaitPointerEventScope.follow(
     first: PointerInputChange,
     onMove: (PointerInputChange) -> Unit,
 ): Followed {
-    while (true) {
-        val event = awaitPointerEvent(PointerEventPass.Initial)
-        if (event.isCancelled) return Followed(completed = false)
-        val pen = event.landingPen()
-        event.consume()
-        // A pen that lands again has left before, even if nothing told so.
-        if (pen != null) return Followed(completed = first.isPen, pen)
-        if (!first.isPen && event.changes.count { it.pressed } > 1) return Followed(completed = false, pinch(touch))
-        val change = event.changes.firstOrNull { it.id == first.id }
-        if (change == null || !change.pressed) return Followed(completed = true)
-        onMove(change)
+    touch.viewport.isInUse = true
+    try {
+        while (true) {
+            val event = awaitPointerEvent(PointerEventPass.Initial)
+            if (event.isCancelled) return Followed(completed = false)
+            val pen = event.landingPen()
+            event.consume()
+            // A pen that lands again has left before, even if nothing told so.
+            if (pen != null) return Followed(completed = first.isPen, pen)
+            if (!first.isPen && event.changes.count { it.pressed } > 1) return Followed(completed = false, pinch(touch))
+            val change = event.changes.firstOrNull { it.id == first.id }
+            if (change == null || !change.pressed) return Followed(completed = true)
+            onMove(change)
+        }
+    } finally {
+        touch.viewport.isInUse = false
     }
 }
 
 /** Two fingers zoom and move. Returns the pen when it takes over. */
 suspend fun AwaitPointerEventScope.pinch(touch: SurfaceTouch): PointerInputChange? {
     touch.stopMotion()
+    // From here on it is the content that moves.
+    touch.viewport.isInUse = false
     var swipe = 0f
     var zoomed = 1f
     var travelled = 0f

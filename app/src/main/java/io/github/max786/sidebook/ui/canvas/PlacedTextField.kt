@@ -18,6 +18,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -25,6 +26,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -38,14 +40,15 @@ import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import io.github.max786.sidebook.data.TextBox
+import kotlin.math.min
 import kotlin.math.roundToInt
 
 /**
@@ -71,22 +74,36 @@ fun PlacedTextField(
     val density = LocalDensity.current
     val keyboard = WindowInsets.ime.getBottom(density)
     val placement = viewport.placement
-    val corner = placement.toScreen(origin + Offset(box.frame.x, box.frame.y))
+    val place by rememberUpdatedState(origin + Offset(box.frame.x, box.frame.y))
+    val corner = placement.toScreen(place)
     val focus = remember(box.id) { FocusRequester() }
-    var height by remember(box.id) { mutableIntStateOf(0) }
     LaunchedEffect(box.id) { focus.requestFocus() }
 
-    // Keeps the line being typed above the keyboard.
+    // Keeps the line with the cursor in sight above the keyboard, however long the text is.
+    var layout by remember(box.id) { mutableStateOf<() -> TextLayoutResult?>({ null }) }
     var moves by remember { mutableIntStateOf(0) }
-    val bottom by rememberUpdatedState(corner.y + height)
-    LaunchedEffect(keyboard, height, screen, moves) {
-        val limit = screen.height + below - keyboard - with(density) { 20.dp.toPx() }
-        if (keyboard > 0 && bottom > limit) viewport.lift(limit - bottom)
+    LaunchedEffect(box.id, keyboard, screen, moves) {
+        if (keyboard == 0) return@LaunchedEffect
+        val lowest = screen.height + below - keyboard - with(density) { 20.dp.toPx() }
+        var zoom = viewport.zoom
+        snapshotFlow { layout()?.run { getCursorRect(field.selection.end.coerceAtMost(layoutInput.text.length)) } }.collect { line ->
+            // Fingers that zoom decide themselves what is in sight.
+            val isZooming = viewport.zoom != zoom
+            zoom = viewport.zoom
+            if (line == null || isZooming) return@collect
+            // The field is laid out in pixels of the screen.
+            val from = viewport.placement.toScreen(place).y
+            val tooHigh = viewport.area.top - (from + line.top)
+            val tooLow = from + line.bottom - lowest
+            if (tooLow > 0f) viewport.lift(-tooLow) else if (tooHigh > 0f) viewport.lift(min(tooHigh, -tooLow))
+        }
     }
-    var wasLifted by remember { mutableStateOf(false) }
     LaunchedEffect(keyboard > 0) {
-        if (keyboard > 0) wasLifted = true else if (wasLifted) viewport.settle()
+        if (keyboard > 0) return@LaunchedEffect
+        viewport.letDown()
+        viewport.settle()
     }
+    DisposableEffect(viewport) { onDispose { viewport.letDown() } }
 
     val scale by rememberUpdatedState(placement.scale)
     val resize by rememberUpdatedState(onWidth)
@@ -99,9 +116,9 @@ fun PlacedTextField(
                 textStyle = style,
                 cursorBrush = SolidColor(style.color),
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                onTextLayout = { layout = it },
                 modifier = Modifier
                     .width(box.frame.width.roundToInt().dp)
-                    .onSizeChanged { height = it.height }
                     .focusRequester(focus)
                     .pointerInput(box.id) {
                         dragWithFinger(onDrag = { move(it / scale) }) {

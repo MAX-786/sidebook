@@ -7,10 +7,15 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import io.github.max786.sidebook.ui.kit.EaseOutStrong
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.mapLatest
+import kotlin.math.max
 import kotlin.math.min
 
 /** Where something is on the screen: [scale] pixels for each point, its corner at [origin]. */
@@ -34,8 +39,17 @@ fun fit(size: Size, area: Rect): Placement {
  */
 @Stable
 class Viewport {
+    private val room = mutableStateOf(Rect.Zero)
+
     /** Part of the screen that belongs to the content. */
-    var area by mutableStateOf(Rect.Zero)
+    var area: Rect
+        get() = room.value
+        set(value) {
+            if (value == room.value) return
+            room.value = value
+            // On a turned tablet, what was zoomed in could be out of sight.
+            if (isZoomed) put(zoom, limited(shift, zoom))
+        }
 
     /** Names the content this viewport shows. */
     var openKey by mutableStateOf<String?>(null)
@@ -50,6 +64,18 @@ class Viewport {
     var sharpZoom by mutableFloatStateOf(1f)
         private set
 
+    /** True while something on the content is written, erased or moved. Then the content itself stays where it is. */
+    var isInUse by mutableStateOf(false)
+
+    /** How far past its limits the content may go up, to keep typed text above the keyboard. */
+    private var lifted = 0f
+
+    /** True until typing ends. */
+    private var staysLifted = false
+
+    /** Goes up with every change. A movement that is still on its way ends when something else moves the content. */
+    private var changes = 0
+
     val base: Placement get() = fit(content, area)
     val placement: Placement
         get() {
@@ -60,9 +86,10 @@ class Viewport {
 
     fun open(key: String, size: Size) {
         if (openKey != key || content != size) {
-            zoom = 1f
+            put(1f, Offset.Zero)
             sharpZoom = 1f
-            shift = Offset.Zero
+            lifted = 0f
+            staysLifted = false
         }
         openKey = key
         content = size
@@ -71,103 +98,108 @@ class Viewport {
     /** Applies a pinch: [change] around [center], and a move by [pan]. */
     fun transform(center: Offset, pan: Offset, change: Float) {
         val next = (zoom * change).coerceIn(MIN_ZOOM, MAX_ZOOM)
-        moveTo(next, center, center + pan)
-        limit(soft = true)
+        val point = placement.toPoints(center)
+        val moved = center + pan - point * (base.scale * next) - base.origin
+        // Made smaller than the screen, it follows the fingers until they let go.
+        put(next, if (next < 1f) moved else limited(moved, next))
     }
 
-    fun pan(by: Offset) {
-        shift += by
-        limit(soft = false)
-    }
+    fun pan(by: Offset) = put(zoom, limited(shift + by, zoom))
 
     /** Draws sharply at the present zoom, and springs back when zoomed out too far. */
     suspend fun settle() {
-        if (zoom < 1.04f) {
-            animate(1f, Offset.Zero)
-        } else {
-            limit(soft = false)
+        if (isInUse) {
+            // Not under the pen, and not between two strokes that belong together.
+            snapshotFlow { isInUse }.mapLatest { inUse ->
+                if (!inUse) delay(PAUSE_MS)
+                inUse
+            }.first { !it }
         }
+        if (!staysLifted) lifted = 0f
+        val next = restingZoom
+        if (animate(next, limited(shift, next))) sharpZoom = zoom
+    }
+
+    /** The same without the way there. Content that is lifted for typed text stays so. */
+    fun settleNow() {
+        val next = restingZoom
+        put(next, limited(shift, next))
         sharpZoom = zoom
     }
 
-    /** The same without the way there. */
-    fun settleNow() {
-        if (zoom < 1.04f) {
-            zoom = 1f
-            shift = Offset.Zero
-        } else {
-            limit(soft = false)
-        }
-        sharpZoom = zoom
-    }
+    private val restingZoom: Float get() = if (zoom < 1.04f) 1f else zoom
 
     /** Zooms in on [position], or back out when already zoomed in. */
     suspend fun toggleZoom(position: Offset) {
-        if (isZoomed) {
+        val arrived = if (isZoomed) {
             animate(1f, Offset.Zero)
         } else {
             val base = base
             val target = 2.2f
-            val point = (position - base.origin) / base.scale
-            val raw = position - point * (base.scale * target) - base.origin
+            val raw = position - placement.toPoints(position) * (base.scale * target) - base.origin
             animate(target, limited(raw, target))
         }
-        sharpZoom = zoom
+        if (arrived) sharpZoom = zoom
     }
 
-    suspend fun showAll() {
-        animate(1f, Offset.Zero)
-        sharpZoom = 1f
-    }
-
-    /** Moves the content past its limits, to keep typed text above the keyboard. */
+    /**
+     * Moves the content for typed text: up as far as the keyboard makes it necessary, also past the limits,
+     * or down again as far as they allow. It stays there until [letDown].
+     */
     fun lift(dy: Float) {
-        shift += Offset(0f, dy)
+        val to = shift + Offset(0f, dy)
+        lifted = max(lifted, limited(to, zoom, beyond = 0f).y - to.y)
+        staysLifted = true
+        put(zoom, limited(to, zoom))
     }
 
-    private suspend fun animate(toZoom: Float, toShift: Offset) {
+    /** Nothing is typed any more. The content comes down with the next [settle]. */
+    fun letDown() {
+        staysLifted = false
+    }
+
+    private fun put(zoom: Float, shift: Offset) {
+        changes++
+        this.zoom = zoom
+        this.shift = shift
+    }
+
+    /** Returns false when something else moved the content before it arrived. */
+    private suspend fun animate(toZoom: Float, toShift: Offset): Boolean {
+        if (toZoom == zoom && toShift == shift) return true
+        val own = ++changes
         val fromZoom = zoom
         val fromShift = shift
         Animatable(0f).animateTo(1f, tween(220, easing = EaseOutStrong)) {
+            if (own != changes) return@animateTo
             zoom = fromZoom + (toZoom - fromZoom) * value
             shift = fromShift + (toShift - fromShift) * value
         }
+        if (own != changes) return false
         zoom = toZoom
         shift = toShift
+        return true
     }
 
-    private fun moveTo(nextZoom: Float, from: Offset, to: Offset) {
-        val before = placement
-        val point = before.toPoints(from)
-        zoom = nextZoom
-        shift = to - point * (base.scale * nextZoom) - base.origin
-    }
-
-    private fun limit(soft: Boolean) {
-        if (soft && zoom < 1f) return
-        shift = limited(shift, zoom)
-    }
-
-    /** Keeps the content on the screen: no empty space at a side while there is more to see. */
-    private fun limited(shift: Offset, zoom: Float): Offset {
+    /** Keeps the content on the screen: in the middle of it, or without empty space at a side while there is more to see. */
+    private fun limited(shift: Offset, zoom: Float, beyond: Float = lifted): Offset {
         val base = base
         val size = content * (base.scale * zoom)
-        fun axis(shift: Float, origin: Float, size: Float, from: Float, to: Float): Float {
-            val room = to - from
-            return if (size <= room) {
-                from + (room - size) / 2 - origin
-            } else {
-                (origin + shift).coerceIn(to - size, from) - origin
-            }
+        fun axis(shift: Float, origin: Float, size: Float, from: Float, to: Float, beyond: Float): Float {
+            val spare = to - from - size
+            val lowest = if (spare >= 0f) from + spare / 2 - origin else to - size - origin
+            val highest = if (spare >= 0f) lowest else from - origin
+            return shift.coerceIn(lowest - beyond, highest)
         }
         return Offset(
-            axis(shift.x, base.origin.x, size.width, area.left, area.right),
-            axis(shift.y, base.origin.y, size.height, area.top, area.bottom),
+            axis(shift.x, base.origin.x, size.width, area.left, area.right, beyond = 0f),
+            axis(shift.y, base.origin.y, size.height, area.top, area.bottom, beyond),
         )
     }
 
     private companion object {
         const val MIN_ZOOM = 0.7f
         const val MAX_ZOOM = 8f
+        const val PAUSE_MS = 1_000L
     }
 }
