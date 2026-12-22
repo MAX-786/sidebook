@@ -76,7 +76,11 @@ fun AreaSelector(
 ) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val density = LocalDensity.current
-        val screen = with(density) { Size(maxWidth.toPx(), maxHeight.toPx()) }
+        val screen = Size(constraints.maxWidth.toFloat(), constraints.maxHeight.toFloat())
+        // On Android 10, this window ends at the bar with the buttons, and the still is drawn smaller in it.
+        val across = still.width / screen.width
+        val down = still.height / screen.height
+        fun IntRect.here() = Rect(left / across, top / down, right / across, bottom / down)
         val fromTop = with(density) { max(34.dp, safeArea.top.toDp() + 12.dp) }
         val fromBottom = with(density) { max(34.dp, maxHeight - safeArea.bottom.toDp() + 12.dp) }
         var buttonsHeight by remember { mutableIntStateOf(with(density) { 60.dp.roundToPx() }) }
@@ -86,11 +90,12 @@ fun AreaSelector(
         val roomBelow = with(density) { fromBottom.toPx() } + buttonsHeight + gap
         val smallest = with(density) { 64.dp.toPx() }
         var frame by remember(screen) {
-            val start = last?.toRect() ?: Rect(
-                left = place.left + 0.2f * place.width,
-                top = place.top + 0.16f * place.height,
-                right = place.left + 0.8f * place.width,
-                bottom = min(place.top + 0.8f * place.height, screen.height - roomBelow),
+            val side = place.here()
+            val start = last?.here() ?: Rect(
+                left = side.left + 0.2f * side.width,
+                top = side.top + 0.16f * side.height,
+                right = side.left + 0.8f * side.width,
+                bottom = min(side.top + 0.8f * side.height, screen.height - roomBelow),
             )
             mutableStateOf(start.atLeast(smallest, screen))
         }
@@ -121,7 +126,7 @@ fun AreaSelector(
             drawImage(still, dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt()))
             around(frame)
         }
-        val area = frame.roundToIntRect()
+        val area = Rect(frame.left * across, frame.top * down, frame.right * across, frame.bottom * down).roundToIntRect()
         val atTop = frame.bottom > screen.height - roomBelow && frame.top > roomAbove
         val alpha by animateFloatAsState(if (isMoving) 0f else 1f, tween(if (isMoving) 90 else 160))
         // On a phone held upright they do not fit beside each other.
