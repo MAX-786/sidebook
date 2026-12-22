@@ -154,8 +154,9 @@ internal class Capturing(private val service: CaptureService, private val graph:
             Share(projection, ScreenSource(projection, size))
         } catch (failure: Exception) {
             Log.w(TAG, "Could not share the screen", failure)
-            projection.stop()
+            // Said before Android takes back what lets the words appear.
             beside.show(Beside.Words("Android did not share the screen. Tap the tab to try again."))
+            projection.stop()
             null
         }
         sharingChanged()
