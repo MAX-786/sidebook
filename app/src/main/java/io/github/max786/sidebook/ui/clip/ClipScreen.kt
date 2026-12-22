@@ -113,7 +113,7 @@ fun ClipScreen(
         ClipModel(
             graph.notes, lessonId, pageId, clipId,
             pen = { graph.settings.value.pen },
-            heightOf = { graph.painter.heightOf(it, ruled = false) },
+            sizeOf = { graph.painter.sizeOf(it, ruled = false) },
             startsHidden = notesHidden,
         )
     }

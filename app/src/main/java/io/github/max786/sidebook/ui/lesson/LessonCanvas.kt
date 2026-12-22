@@ -561,8 +561,11 @@ private suspend fun AwaitPointerEventScope.drag(touch: TouchState, first: Pointe
     val scale = touch.viewport.placement.scale
     val (width, height) = model.selection?.bounds?.size ?: return null
     val diagonal = hypot(width, height).coerceAtLeast(1f)
-    // Large enough to take hold of it again.
-    val smallest = (24f / max(width, height)).coerceIn(0.15f, 1f)
+    // Large enough to take hold of it again, or to read it, and not so large that it is lost on the page.
+    val side = max(width, height).coerceAtLeast(1f)
+    val text = model.selectedElement() as? TextBox
+    val smallest = (if (text != null) 10f / text.size else 24f / side).coerceIn(0.15f, 1f)
+    val largest = (4_000f / side).coerceIn(1f, 6f)
     var moved = Offset.Zero
     var dragging = false
     val end = follow(touch, first) { change ->
@@ -577,7 +580,7 @@ private suspend fun AwaitPointerEventScope.drag(touch: TouchState, first: Pointe
         if (grip == Grip.Corner) {
             // Resizing follows the finger along the diagonal, so shapes keep their proportions.
             val along = ((width + by.x) * width + (height + by.y) * height) / (diagonal * diagonal)
-            model.dragSelection(along.coerceIn(smallest, 6f), Offset.Zero)
+            model.dragSelection(along.coerceIn(smallest, largest), Offset.Zero)
         } else {
             model.dragSelection(1f, by)
         }

@@ -14,6 +14,10 @@ import kotlin.math.min
 
 val Frame.rect: Rect get() = Rect(x, y, right, bottom)
 
+/** True on the words of a text, [around] them, and [behind] the last one, where typing goes on. */
+fun Rect.isTouchedAt(point: Offset, around: Float, behind: Float): Boolean =
+    Rect(left - around, top - around, right + max(around, behind), bottom + around).contains(point)
+
 /** Distances on a page, in points. */
 object PageGeometry {
     const val MARGIN = 28f

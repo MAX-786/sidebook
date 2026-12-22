@@ -5,6 +5,7 @@ import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.runtime.snapshots.SnapshotStateObserver
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import io.github.max786.sidebook.Device
 import io.github.max786.sidebook.capture.CaptureTarget
 import io.github.max786.sidebook.capture.PageMaker
@@ -18,6 +19,7 @@ import io.github.max786.sidebook.data.Settings
 import io.github.max786.sidebook.data.TextBox
 import io.github.max786.sidebook.ink.InkStroke
 import io.github.max786.sidebook.ink.PageGeometry
+import io.github.max786.sidebook.ink.rect
 import io.github.max786.sidebook.ui.lesson.LessonModel
 import io.github.max786.sidebook.ui.lesson.PageSource
 import io.github.max786.sidebook.ui.lesson.PlacedPage
@@ -50,11 +52,14 @@ class LessonModelTest {
     @After
     fun tearDown() = Dispatchers.resetMain()
 
-    /** Every line of text is as high as the lines of the paper ask for. */
-    private fun heightOf(box: TextBox, ruled: Boolean) = PageGeometry.lineHeight(ruled, box.size) * box.text.lines().size
+    /** Every letter is half as wide as it is high, and every line as high as the lines of the paper ask for. */
+    private fun sizeOf(box: TextBox, ruled: Boolean): Size {
+        val lines = box.text.lines()
+        return Size(minOf(lines.maxOf { it.length } * box.size / 2, box.frame.width), PageGeometry.lineHeight(ruled, box.size) * lines.size)
+    }
 
     private fun open(lesson: Lesson) =
-        LessonModel(notes, { Settings() }, device.scope, ::heightOf, PageSource.OfLesson(lesson.id), openAt = null, startWriting = true)
+        LessonModel(notes, { Settings() }, device.scope, ::sizeOf, PageSource.OfLesson(lesson.id), openAt = null, startWriting = true)
 
     private fun lessonWith(vararg pages: Page): Lesson {
         val lesson = notes.addLesson(piano.id, "Lesson 1")
@@ -301,6 +306,52 @@ class LessonModelTest {
             model.write(id, Offset(100f, height - 2f), "Chords")
             val frame = page(id).elements.single().frame
             assertTrue("$id: $frame", frame.bottom <= height)
+        }
+    }
+
+    @Test
+    fun `a text is found where its words are, however far its line goes on`() {
+        val model = open(lessonWith(Page("a", paper = Paper.Plain)))
+        model.write("a", Offset(100f, 100f), "Hi")
+        val loop = Rect(90f, 80f, 130f, 120f)
+        model.selectInside(model.placed("a"), listOf(loop.topLeft, loop.topRight, loop.bottomRight, loop.bottomLeft), loop)
+        assertEquals("Hi", (model.selectedElement() as TextBox).text)
+        assertEquals("a frame close around the words", 18f, model.selection!!.bounds.width)
+        model.clearSelection()
+        assertFalse("nothing is there", model.selectAt(model.placed("a"), Offset(400f, 100f), reach = 8f))
+        model.write("a", Offset(130f, 100f), " there")
+        assertEquals("right behind the last word", listOf("Hi there"), textsOn("a"))
+        model.write("a", Offset(400f, 100f), "Left hand")
+        assertEquals("further on in the same line", listOf("Hi there", "Left hand"), textsOn("a"))
+    }
+
+    @Test
+    fun `a text that is moved keeps its words on the page and goes on up to the margin`() {
+        for (paper in listOf(Paper.Plain, Paper.Ruled)) {
+            val id = "$paper"
+            val model = open(lessonWith(Page(id, paper = paper)))
+            fun text() = page(id).elements.single() as TextBox
+            fun move(by: Offset) {
+                assertTrue(model.selectAt(model.placed(id), text().frame.rect.topLeft + Offset(2f, 5f), reach = 0f))
+                model.dragSelection(1f, by)
+                model.dropSelection()
+            }
+            model.write(id, Offset(500f, 300f), "Hi")
+            for (by in listOf(-9_000f, 9_000f, -300f)) {
+                move(Offset(by, 0f))
+                val frame = text().frame
+                assertTrue("$paper $by: $frame", frame.x >= 0 && frame.x + 18f <= page(id).width)
+                assertEquals("$paper $by", maxOf(80f, page(id).width - PageGeometry.MARGIN - frame.x), frame.width, 0.01f)
+            }
+            model.turnPage(id)
+            assertEquals("$paper, upright", maxOf(80f, page(id).width - PageGeometry.MARGIN - text().frame.x), text().frame.width, 0.01f)
+            // Its lines would break in other places.
+            model.editTextAt(model.placed(id), text().frame.rect.topLeft + Offset(2f, 5f))
+            model.type(" there".repeat(100))
+            model.finishText()
+            val lines = text().frame.width
+            move(Offset(-50f, 20f))
+            assertEquals("$paper, full lines", lines, text().frame.width)
         }
     }
 

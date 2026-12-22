@@ -140,7 +140,7 @@ internal fun ClipStage(
                 below = touch.below,
                 onWidth = model::widenText,
                 onMove = model::moveText,
-                onMoved = {},
+                onMoved = model::dropText,
             )
         }
     }

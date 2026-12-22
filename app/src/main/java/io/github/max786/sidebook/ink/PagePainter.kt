@@ -6,6 +6,7 @@ import android.graphics.Matrix
 import android.graphics.Paint
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Canvas
@@ -36,6 +37,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.toSize
 import androidx.ink.rendering.android.canvas.CanvasStrokeRenderer
 import androidx.ink.strokes.InProgressStroke
 import io.github.max786.sidebook.data.Clip
@@ -210,7 +212,11 @@ class PagePainter(context: Context) {
         val foot = PageGeometry.momentFrame(page)
         val right = page.width - PageGeometry.MARGIN
         val left = right - end.size.width - name.size.width
-        if (page.elements.any { it.frame.right > left && it.frame.x < right && it.frame.bottom > foot.y }) return
+        val isTaken = page.elements.any { element ->
+            val area = if (element is TextBox) Rect(element.frame.rect.topLeft, sizeOf(element, page.paper == Paper.Ruled)) else element.frame.rect
+            area.right > left && area.left < right && area.bottom > foot.y
+        }
+        if (isTaken) return
         val top = foot.y + (foot.height - name.size.height) / 2
         CanvasDrawScope().draw(Density(1f), LayoutDirection.Ltr, Canvas(canvas), Size(page.width, page.height)) {
             drawText(name, topLeft = Offset(left, top))
@@ -236,8 +242,8 @@ class PagePainter(context: Context) {
         constraints = Constraints(maxWidth = box.frame.width.roundToInt().coerceAtLeast(1)),
     )
 
-    /** Height of the text in points. */
-    fun heightOf(box: TextBox, ruled: Boolean): Float = measure(box, ruled).size.height.toFloat()
+    /** How much room the words of a text take, in points. Its frame can go on far behind them. */
+    fun sizeOf(box: TextBox, ruled: Boolean): Size = measure(box, ruled).size.toSize()
 
     private fun DrawScope.drawPicture(frame: Frame, bitmap: ImageBitmap?) {
         val corner = CornerRadius(PageGeometry.PICTURE_CORNER)

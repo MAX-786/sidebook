@@ -131,7 +131,7 @@ fun LessonScreen(
     }
     // Android may end the app while it is in the background. Then it opens at the same page again.
     var openAt by rememberSaveable { mutableStateOf(pageId) }
-    val model = viewModel { LessonModel(graph.notes, { graph.settings.value }, graph.scope, graph.painter::heightOf, source, openAt, write) }
+    val model = viewModel { LessonModel(graph.notes, { graph.settings.value }, graph.scope, graph.painter::sizeOf, source, openAt, write) }
 
     val notices = LocalNotices.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle

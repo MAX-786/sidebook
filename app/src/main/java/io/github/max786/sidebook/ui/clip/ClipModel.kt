@@ -8,6 +8,8 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.max786.sidebook.data.Clip
@@ -21,16 +23,21 @@ import io.github.max786.sidebook.data.newId
 import io.github.max786.sidebook.ink.InkLayers
 import io.github.max786.sidebook.ink.InkStroke
 import io.github.max786.sidebook.ink.erasePart
+import io.github.max786.sidebook.ink.isTouchedAt
 import io.github.max786.sidebook.ink.isTouchedBy
 import io.github.max786.sidebook.ink.rect
 import kotlinx.coroutines.launch
 import kotlin.math.max
+import kotlin.math.roundToInt
 
 enum class ClipTool { Pen, Eraser, Text }
 
 /** Text being typed on a clip. [markId] is null until the first words make a new note. */
 @Immutable
-data class ClipText(val markId: String?, val atMs: Long, val box: TextBox, val field: TextFieldState)
+data class ClipText(val markId: String?, val atMs: Long, val box: TextBox, val field: TextFieldState) {
+    /** With the words typed so far. */
+    val now: TextBox get() = box.copy(text = this.field.text.toString())
+}
 
 /**
  * The notes on one clip. Each note, called a mark, belongs to a few seconds of the clip or to all
@@ -43,8 +50,8 @@ class ClipModel(
     private val pageId: String,
     private val clipId: String,
     private val pen: () -> PenSettings,
-    /** How high a text is once it is broken into lines. */
-    private val heightOf: (TextBox) -> Float,
+    /** How much room the words of a text take once it is broken into lines. */
+    private val sizeOf: (TextBox) -> Size,
     startsHidden: Boolean = false,
 ) : ViewModel() {
     private val done = mutableStateListOf<Edit>()
@@ -199,16 +206,19 @@ class ClipModel(
     fun textAt(point: Offset, atMs: Long): Pair<Mark, TextBox>? {
         val clip = clip() ?: return null
         return shown(clip, atMs).asReversed().firstNotNullOfOrNull { mark ->
-            mark.texts.lastOrNull { it.frame.rect.inflate(clip.unit * 8).contains(point) }
+            mark.texts.lastOrNull { wordsOf(it).isTouchedAt(point, around = clip.unit * 8, behind = it.size) }
                 ?.let { mark to it }
         }
     }
+
+    /** Its frame goes on behind the words, for what is still to be typed. */
+    private fun wordsOf(box: TextBox): Rect = Rect(box.frame.rect.topLeft, sizeOf(box))
 
     /** Puts a text somewhere else on the picture. Part of a gesture: call [beginGesture] first. */
     fun dragText(box: TextBox, by: Offset) {
         val clip = clip() ?: return
         val content = content() ?: return
-        val moved = moved(clip, box, by)
+        val moved = asTypedHere(clip, moved(clip, box, by))
         apply(content.copy(marks = content.marks.map { mark ->
             if (mark.texts.none { it.id == box.id }) mark else mark.copy(texts = mark.texts.map { if (it.id == box.id) moved else it })
         }))
@@ -221,15 +231,32 @@ class ClipModel(
             val first = minOf(0f, rest - length)
             return at.coerceIn(first, (room - rest).coerceAtLeast(first))
         }
-        val x = place(box.frame.x + by.x, box.frame.width, clip.videoWidth)
-        val y = place(box.frame.y + by.y, box.frame.height, clip.videoHeight)
+        val words = sizeOf(box)
+        val x = place(box.frame.x + by.x, words.width, clip.videoWidth)
+        val y = place(box.frame.y + by.y, words.height, clip.videoHeight)
         return box.copy(frame = box.frame.copy(x = x, y = y))
     }
+
+    /** After a text was moved, it can go on as far as one that is typed in its new place. If it fills its lines, it keeps them. */
+    private fun asTypedHere(clip: Clip, box: TextBox): TextBox {
+        val words = wordsOf(box)
+        if (words.width >= box.frame.width.roundToInt()) return box
+        return box.copy(frame = box.frame.copy(width = maxOf(words.width, clip.lineEnd - words.left, minOf(clip.unit * NARROWEST_TEXT, clip.lineEnd))))
+    }
+
+    /** Text reaches almost to the right side. */
+    private val Clip.lineEnd: Float get() = videoWidth - unit * 12
 
     /** Moves the text being typed. */
     fun moveText(by: Offset) {
         val clip = clip() ?: return
-        editing = editing?.let { it.copy(box = moved(clip, it.box, by)) }
+        editing = editing?.let { it.copy(box = moved(clip, it.now, by)) }
+    }
+
+    /** Lets go of the text being typed. */
+    fun dropText() {
+        val clip = clip() ?: return
+        editing = editing?.let { it.copy(box = asTypedHere(clip, it.now)) }
     }
 
     /** Starts typing at [point], or in the text that is already there. */
@@ -249,11 +276,10 @@ class ClipModel(
         val pen = pen()
         val size = clip.unit * TEXT_SIZE
         val height = size * 1.4f
-        // It reaches almost to the right side. A picture can be narrower than a text, or lower than its line.
-        val right = clip.videoWidth - clip.unit * 12
-        val x = point.x.coerceIn(0f, minOf(clip.videoWidth * 0.8f, right - clip.unit * NARROWEST_TEXT).coerceAtLeast(0f))
+        // A picture can be narrower than a text, or lower than its line.
+        val x = point.x.coerceIn(0f, minOf(clip.videoWidth * 0.8f, clip.lineEnd - clip.unit * NARROWEST_TEXT).coerceAtLeast(0f))
         val y = (point.y - size * 0.7f).coerceIn(0f, (clip.videoHeight - height).coerceAtLeast(0f))
-        val box = TextBox(newId(), Frame(x, y, right - x, height), text = "", size = size, color = pen.clipColor, hand = pen.textHand)
+        val box = TextBox(newId(), Frame(x, y, clip.lineEnd - x, height), text = "", size = size, color = pen.clipColor, hand = pen.textHand)
         editing = ClipText(selectedId?.takeIf { id -> shown(clip, atMs).any { it.id == id } }, atMs, box, TextFieldState())
     }
 
@@ -267,7 +293,7 @@ class ClipModel(
             val frame = typed.box.frame
             val most = clip.videoWidth - frame.x
             val width = (frame.width + by).coerceIn(minOf(clip.unit * NARROWEST_TEXT, most), most)
-            typed.copy(box = moved(clip, typed.box.copy(frame = frame.copy(width = width)), by = Offset.Zero))
+            typed.copy(box = moved(clip, typed.now.copy(frame = frame.copy(width = width)), by = Offset.Zero))
         }
     }
 
@@ -276,7 +302,7 @@ class ClipModel(
         editing = null
         val clip = clip() ?: return
         val text = typed.field.text.toString().trimEnd()
-        val box = typed.box.copy(text = text).let { it.copy(frame = it.frame.copy(height = heightOf(it))) }
+        val box = typed.box.copy(text = text).let { it.copy(frame = it.frame.copy(height = sizeOf(it).height)) }
         if (typed.markId == null) {
             if (text.isBlank()) return
             val mark = newMark(clip, typed.atMs).copy(texts = listOf(box))

@@ -12,6 +12,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.unit.IntSize
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -34,12 +35,15 @@ import io.github.max786.sidebook.ink.PageGeometry
 import io.github.max786.sidebook.ink.bounds
 import io.github.max786.sidebook.ink.erasePart
 import io.github.max786.sidebook.ink.isInside
+import io.github.max786.sidebook.ink.isTouchedAt
 import io.github.max786.sidebook.ink.isTouchedBy
 import io.github.max786.sidebook.ink.rect
 import io.github.max786.sidebook.ink.surrounds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import java.io.File
+import kotlin.math.max
+import kotlin.math.roundToInt
 
 enum class Tool { Pen, Highlighter, Eraser, Text, Select }
 
@@ -72,7 +76,10 @@ data class Selection(
 
 /** Text being typed. */
 @Immutable
-data class TextEdit(val pageId: String, val box: TextBox, val field: TextFieldState)
+data class TextEdit(val pageId: String, val box: TextBox, val field: TextFieldState) {
+    /** With the words typed so far. */
+    val now: TextBox get() = box.copy(text = this.field.text.toString())
+}
 
 /**
  * The open pages and everything done to them. Ink is kept here while pages are open. Every change goes to
@@ -84,7 +91,8 @@ class LessonModel(
     private val settings: () -> Settings,
     /** Goes on when the screen closes, so that no ink is lost that still waits for its page to be read. */
     private val appScope: CoroutineScope,
-    private val heightOf: (box: TextBox, ruled: Boolean) -> Float,
+    /** How much room the words of a text take once it is broken into lines. */
+    private val sizeOf: (box: TextBox, ruled: Boolean) -> Size,
     val source: PageSource,
     openAt: String?,
     startWriting: Boolean,
@@ -284,40 +292,46 @@ class LessonModel(
         val page = placed.ref.page
         val strokes = inkOf(page.id).orEmpty().filter { it.isInside(loop, bounds) }
         val elements = page.elements.filter { element ->
-            val frame = element.frame.rect
+            val area = areaOf(element, page)
             // Notes around a picture often loop across it. Pictures are picked by surrounding them fully.
-            if (element is TextBox) bounds.contains(frame.center) && loop.surrounds(frame.center.x, frame.center.y)
-            else bounds.contains(frame.topLeft) && bounds.contains(frame.bottomRight)
+            if (element is TextBox) bounds.contains(area.center) && loop.surrounds(area.center.x, area.center.y)
+            else bounds.contains(area.topLeft) && bounds.contains(area.bottomRight)
         }
-        select(page.id, strokes, elements)
+        select(page, strokes, elements)
     }
 
+    /** What can be seen of an element. The frame of a text goes on behind its words, for what is still to be typed. */
+    private fun areaOf(element: Element, page: Page): Rect =
+        if (element is TextBox) Rect(element.frame.rect.topLeft, sizeOf(element, page.paper == Paper.Ruled)) else element.frame.rect
+
     /** The text at [point] on a page. Small text also answers to a touch that lands a little beside it. */
-    fun textAt(placed: PlacedPage, point: Offset): TextBox? =
-        find(placed.ref.id)?.page?.elements.orEmpty().filterIsInstance<TextBox>().lastOrNull { it.frame.rect.inflate(6f).contains(point) }
+    fun textAt(placed: PlacedPage, point: Offset): TextBox? {
+        val page = find(placed.ref.id)?.page ?: return null
+        return page.elements.filterIsInstance<TextBox>().lastOrNull { areaOf(it, page).isTouchedAt(point, around = 6f, behind = it.size) }
+    }
 
     /** Selects what lies under a tap: typed text, ink, then pictures. */
     fun selectAt(placed: PlacedPage, point: Offset, reach: Float): Boolean {
         val page = placed.ref.page
         val text = textAt(placed, point)
-        if (text != null) return select(page.id, emptyList(), listOf(text))
+        if (text != null) return select(page, emptyList(), listOf(text))
         val stroke = inkOf(page.id).orEmpty().lastOrNull { it.isTouchedBy(point, point, reach) }
-        if (stroke != null) return select(page.id, listOf(stroke), emptyList())
-        val picture = page.elements.lastOrNull { it.frame.contains(point.x, point.y) }
+        if (stroke != null) return select(page, listOf(stroke), emptyList())
+        val picture = page.elements.lastOrNull { it !is TextBox && it.frame.contains(point.x, point.y) }
         if (picture != null) {
             // What was written on a picture moves with it.
             val frame = picture.frame
             val onIt = inkOf(page.id).orEmpty().filter { frame.contains(it.bounds.center.x, it.bounds.center.y) }
-            return select(page.id, onIt, listOf(picture))
+            return select(page, onIt, listOf(picture))
         }
         selection = null
         return false
     }
 
-    private fun select(pageId: String, strokes: List<InkStroke>, elements: List<Element>): Boolean {
-        val rects = strokes.map { it.bounds } + elements.map { it.frame.rect }
+    private fun select(page: Page, strokes: List<InkStroke>, elements: List<Element>): Boolean {
+        val rects = strokes.map { it.bounds } + elements.map { areaOf(it, page) }
         selection = if (rects.isEmpty()) null else Selection(
-            pageId = pageId,
+            pageId = page.id,
             strokes = strokes.toSet(),
             elementIds = elements.mapTo(HashSet()) { it.id },
             bounds = Rect(rects.minOf { it.left }, rects.minOf { it.top }, rects.maxOf { it.right }, rects.maxOf { it.bottom }),
@@ -359,7 +373,7 @@ class LessonModel(
                     )
                     if (element !is TextBox) return@map element.withFrame(frame)
                     val box = element.copy(frame = frame, size = element.size * scale)
-                    fitText(if (snaps) onRule(box, page) else box, ruled)
+                    asTypedHere(fitText(if (snaps) onRule(box, page) else box, ruled), page)
                 },
                 ink = content.ink?.map { moved[it] ?: it },
             )
@@ -370,7 +384,7 @@ class LessonModel(
     /** Selects the same things after they changed, with their new bounds. */
     private fun selectAgain(picked: Selection) {
         val page = find(picked.pageId)?.page ?: return
-        select(picked.pageId, picked.strokes.toList(), page.elements.filter { it.id in picked.elementIds })
+        select(page, picked.strokes.toList(), page.elements.filter { it.id in picked.elementIds })
     }
 
     fun deleteSelection() {
@@ -393,7 +407,7 @@ class LessonModel(
         viewModelScope.launch {
             copyInkOfClips(ref.lessonId, originals, copies)
             edit(ref.id) { it.copy(elements = it.elements + copies, ink = it.ink?.plus(strokes)) }
-            select(ref.id, strokes, copies)
+            select(ref.page, strokes, copies)
         }
     }
 
@@ -441,19 +455,30 @@ class LessonModel(
         val x = point.x.coerceIn(PageGeometry.MARGIN / 2, page.width - 80f)
         val top = if (ruled) PageGeometry.snapToRules(point.y, lineHeight, page)
         else (point.y - lineHeight / 2).coerceAtMost(page.height - lineHeight).coerceAtLeast(0f)
-        // Text beside a picture stops at the margin, text to its left stops at the picture.
-        val right = page.elements
-            .filter { (it is Picture || it is Clip) && it.frame.x > x && point.y in it.frame.y..it.frame.bottom }
-            .minOfOrNull { it.frame.x - 12f } ?: (page.width - PageGeometry.MARGIN)
         val box = TextBox(
             id = newId(),
-            frame = Frame(x, top, (right - x).coerceAtLeast(80f), lineHeight),
+            frame = Frame(x, top, roomFor(page, x, point.y), lineHeight),
             text = "",
             size = pen.textSize,
             color = pen.color,
             hand = pen.textHand,
         )
         startTyping(page.id, box)
+    }
+
+    /** How long a line can get that begins at [x]. Beside a picture it stops at the margin, to the left of one at the picture. */
+    private fun roomFor(page: Page, x: Float, y: Float): Float {
+        val end = page.elements
+            .filter { (it is Picture || it is Clip) && it.frame.x > x && y in it.frame.y..it.frame.bottom }
+            .minOfOrNull { it.frame.x - 12f } ?: (page.width - PageGeometry.MARGIN)
+        return (end - x).coerceAtLeast(80f)
+    }
+
+    /** After a text was moved, it can go on as far as one that is typed in its new place. If it fills its lines, it keeps them. */
+    private fun asTypedHere(box: TextBox, page: Page): TextBox {
+        val words = areaOf(box, page)
+        if (words.width >= box.frame.width.roundToInt()) return box
+        return box.copy(frame = box.frame.copy(width = max(words.width, roomFor(page, words.left, words.center.y))))
     }
 
     private fun startTyping(pageId: String, box: TextBox) {
@@ -472,16 +497,15 @@ class LessonModel(
     fun moveText(by: Offset) {
         val typed = editing ?: return
         val page = find(typed.pageId)?.page ?: return
-        val frame = typed.box.frame.offset(by.x, by.y)
-        val back = PageGeometry.backOnPage(frame.rect, page)
-        editing = typed.copy(box = typed.box.copy(frame = frame.offset(back.x, back.y)))
+        val back = PageGeometry.backOnPage(areaOf(typed.now, page).translate(by), page)
+        editing = typed.copy(box = typed.box.copy(frame = typed.box.frame.offset(by.x + back.x, by.y + back.y)))
     }
 
     /** Lets go of the text being typed. On ruled paper it settles on a line. */
     fun dropText() {
         val typed = editing ?: return
         val page = find(typed.pageId)?.page ?: return
-        if (page.paper == Paper.Ruled) editing = typed.copy(box = onRule(typed.box, page))
+        editing = typed.copy(box = asTypedHere(if (page.paper == Paper.Ruled) onRule(typed.now, page) else typed.now, page))
     }
 
     private fun onRule(box: TextBox, page: Page): TextBox {
@@ -502,7 +526,7 @@ class LessonModel(
         val typed = editing ?: return
         val ref = find(typed.pageId) ?: return
         val present = ref.page.elements
-        val box = fitText(typed.box.copy(text = typed.field.text.toString().trimEnd()), ref.page.paper == Paper.Ruled)
+        val box = fitText(typed.now.let { it.copy(text = it.text.trimEnd()) }, ref.page.paper == Paper.Ruled)
         val elements = when {
             box.text.isBlank() -> present.filterNot { it.id == box.id }
             present.any { it.id == box.id } -> present.map { if (it.id == box.id) box else it }
@@ -521,7 +545,7 @@ class LessonModel(
         if (after != before) remember(Edit(typed.pageId, before, after))
     }
 
-    private fun fitText(box: TextBox, ruled: Boolean): TextBox = box.copy(frame = box.frame.copy(height = heightOf(box, ruled)))
+    private fun fitText(box: TextBox, ruled: Boolean): TextBox = box.copy(frame = box.frame.copy(height = sizeOf(box, ruled).height))
 
     // Pages
 
@@ -636,7 +660,12 @@ class LessonModel(
 
     fun turnPage(pageId: String) {
         finishText()
-        edit(pageId) { it.copy(width = it.height, height = it.width) }
+        val page = find(pageId)?.page ?: return
+        val turned = page.copy(width = page.height, height = page.width)
+        edit(pageId) { content ->
+            val elements = content.elements.map { if (it is TextBox) asTypedHere(it, turned) else it }
+            content.copy(width = turned.width, height = turned.height, elements = elements)
+        }
     }
 
     /** Adds an image from the user's photos. */
@@ -646,7 +675,7 @@ class LessonModel(
         val picture = Picture(newId(), PageGeometry.place(ref.page, size.width, size.height), file.name)
         edit(pageId) { it.copy(elements = it.elements + picture) }
         tool = Tool.Select
-        select(pageId, emptyList(), listOf(picture))
+        select(ref.page, emptyList(), listOf(picture))
     }
 
     fun clearInk(pageId: String) = edit(pageId) { content -> content.copy(ink = content.ink?.let { emptyList() }) }

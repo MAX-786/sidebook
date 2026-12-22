@@ -2,6 +2,7 @@ package io.github.max786.sidebook.ui
 
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import io.github.max786.sidebook.Device
 import io.github.max786.sidebook.data.Clip
 import io.github.max786.sidebook.data.Cover
@@ -41,11 +42,15 @@ class ClipModelTest {
         val lesson = device.lesson(notes.addNotebook("Piano", Cover.Navy).id, "Scales")
         val page = lesson.pages.single()
         val clip = page.elements.first { it is Clip }
-        ClipModel(notes, lesson.id, page.id, clip.id, pen = { PenSettings() }, heightOf = { it.size * 1.4f }).also { model ->
+        ClipModel(notes, lesson.id, page.id, clip.id, pen = { PenSettings() }, sizeOf = ::sizeOf).also { model ->
             runBlocking { withTimeout(10_000) { while (model.ink == null) delay(5) } }
         }
     }
     private val marks get() = model.clip()!!.marks
+
+    /** Every letter is half as wide as it is high. */
+    private fun sizeOf(box: TextBox) = Size(minOf(box.text.length * box.size / 2, box.frame.width), box.size * 1.4f)
+
     private val here = Offset(50f, 30f)
     private val elsewhere = Offset(400f, 500f)
 
@@ -135,6 +140,17 @@ class ClipModelTest {
     }
 
     @Test
+    fun `behind the words of a text is room for another one`() {
+        type("left hand", Offset(100f, 500f))
+        val first = marks.last().texts.single()
+        val end = Offset(first.frame.x + sizeOf(first).width, 500f)
+        assertTrue("its line goes on", first.frame.right > end.x + 500f)
+        assertEquals(first, model.textAt(end + Offset(first.size / 2, 0f), 4_000)?.second)
+        type("right hand", end + Offset(300f, 0f))
+        assertEquals(listOf("slower here", "left hand, right hand"), words())
+    }
+
+    @Test
     fun `typing shows the notes that were hidden`() {
         model.notesHidden = true
         type("left hand")
@@ -180,11 +196,14 @@ class ClipModelTest {
     @Test
     fun `a text that is dragged stays on the picture, and goes back with one undo`() {
         val box = marks.single().texts.single()
+        fun frame() = marks.single().texts.single().frame
         model.beginGesture()
         for (by in listOf(Offset(10f, 10f), Offset(9_000f, 9_000f))) model.dragText(box, by)
+        assertTrue("${frame()}", frame().x > 1_000 && frame().x < 1_280 && frame().y > 600 && frame().y < 720)
+        model.dragText(box, Offset(-9_000f, 0f))
+        assertTrue("words can still be seen: ${frame()}", frame().x + sizeOf(box).width > 30 && frame().x < 0)
+        assertTrue("typing goes on up to the right side: ${frame()}", frame().right > 1_200 && frame().right < 1_280)
         model.endGesture()
-        val frame = marks.single().texts.single().frame
-        assertTrue("$frame", frame.x > 1_000 && frame.x < 1_280 && frame.y > 600 && frame.y < 720)
         model.undo()
         assertEquals(box, marks.single().texts.single())
         assertFalse(model.canUndo)
