@@ -46,12 +46,14 @@ import androidx.navigation3.runtime.rememberDecoratedNavEntries
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.ui.NavDisplay
 import io.github.max786.sidebook.capture.CaptureTarget
+import io.github.max786.sidebook.data.Clip
 import io.github.max786.sidebook.export.Format
 import io.github.max786.sidebook.graph
 import io.github.max786.sidebook.ui.clip.ClipScreen
 import io.github.max786.sidebook.ui.kit.LocalNotices
 import io.github.max786.sidebook.ui.kit.NoticeHost
 import io.github.max786.sidebook.ui.lesson.LessonScreen
+import io.github.max786.sidebook.ui.lesson.PageRef
 import io.github.max786.sidebook.ui.lesson.PageSource
 import io.github.max786.sidebook.ui.library.LibraryActions
 import io.github.max786.sidebook.ui.library.LibraryScreen
@@ -183,6 +185,9 @@ private fun Screens(host: AppHost) {
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { tidyUp() }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { tidyUp() }
     val openLesson: (String, String?) -> Unit = { lessonId, pageId -> stack[stack.lastIndex] = LessonDestination(lessonId, pageId) }
+    val openClip: (PageRef, Clip, Boolean) -> Unit = { ref, clip, notesHidden ->
+        open(ClipDestination(ref.lessonId, ref.id, clip.id, notesHidden = notesHidden))
+    }
     val capture: (String) -> Unit = { lessonId -> host.startCapture(CaptureTarget.Into(lessonId)) }
     val pickDocument = rememberLauncherForActivityResult(OpenFromDownloads) { if (it != null) document = it }
     val saveBackup = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(Format.Sidebook.mime)) { uri ->
@@ -231,7 +236,7 @@ private fun Screens(host: AppHost) {
                     pageId = place.pageId,
                     write = place.write,
                     onBack = ::back,
-                    onOpenClip = { ref, clip -> open(ClipDestination(ref.lessonId, ref.id, clip.id)) },
+                    onOpenClip = openClip,
                     onShare = shareLesson,
                     onOpenLesson = openLesson,
                     onCapture = capture,
@@ -244,7 +249,7 @@ private fun Screens(host: AppHost) {
                     pageId = null,
                     write = false,
                     onBack = ::back,
-                    onOpenClip = { ref, clip -> open(ClipDestination(ref.lessonId, ref.id, clip.id)) },
+                    onOpenClip = openClip,
                     onShare = shareLesson,
                     onOpenLesson = openLesson,
                     onCapture = capture,
@@ -257,6 +262,7 @@ private fun Screens(host: AppHost) {
                     clipId = place.clipId,
                     onBack = ::back,
                     onShareClip = shareClip,
+                    notesHidden = place.notesHidden,
                     onReturnToVideo = returnToVideo.takeIf { place.fromCapture },
                 )
             }

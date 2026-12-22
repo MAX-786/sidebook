@@ -107,7 +107,7 @@ fun LessonScreen(
     pageId: String?,
     write: Boolean,
     onBack: () -> Unit,
-    onOpenClip: (PageRef, Clip) -> Unit,
+    onOpenClip: (PageRef, Clip, notesHidden: Boolean) -> Unit,
     onShare: (lessonId: String) -> Unit,
     onOpenLesson: (lessonId: String, pageId: String?) -> Unit,
     onCapture: (lessonId: String) -> Unit,
@@ -264,7 +264,7 @@ fun LessonScreen(
                 if (settings.fingerDraws == null) notices.show("The pen writes now. Fingers turn pages and zoom.")
             }
 
-            override fun onOpenClip(ref: PageRef, clip: Clip) = onOpenClip(ref, clip)
+            override fun onOpenClip(ref: PageRef, clip: Clip) = onOpenClip(ref, clip, model.notesHidden)
 
             override fun onOpenMoment(ref: PageRef) = openMoment(ref)
 

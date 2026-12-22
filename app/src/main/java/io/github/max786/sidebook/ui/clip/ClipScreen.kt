@@ -98,6 +98,7 @@ fun ClipScreen(
     clipId: String,
     onBack: () -> Unit,
     onShareClip: (File, String) -> Unit,
+    notesHidden: Boolean = false,
     /** Set when the clip was just recorded. Done then goes back to the video. */
     onReturnToVideo: (() -> Unit)? = null,
 ) {
@@ -110,6 +111,7 @@ fun ClipScreen(
             graph.notes, lessonId, pageId, clipId,
             pen = { graph.settings.value.pen },
             heightOf = { graph.painter.heightOf(it, ruled = false) },
+            startsHidden = notesHidden,
         )
     }
     val clip = model.clip(library)

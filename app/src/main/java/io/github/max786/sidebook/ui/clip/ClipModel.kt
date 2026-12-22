@@ -45,6 +45,7 @@ class ClipModel(
     private val pen: () -> PenSettings,
     /** How high a text is once it is broken into lines. */
     private val heightOf: (TextBox) -> Float,
+    startsHidden: Boolean = false,
 ) : ViewModel() {
     private val done = mutableStateListOf<Edit>()
     private val undone = mutableStateListOf<Edit>()
@@ -62,7 +63,7 @@ class ClipModel(
         private set
     var editing by mutableStateOf<ClipText?>(null)
         private set
-    var notesHidden by mutableStateOf(false)
+    var notesHidden by mutableStateOf(startsHidden)
 
     val canUndo: Boolean get() = done.isNotEmpty()
     val canRedo: Boolean get() = undone.isNotEmpty()
