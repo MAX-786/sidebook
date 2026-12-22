@@ -52,7 +52,7 @@ class Previews(
                 val bitmap = draw(lessonId, page, pictures)
                 val image = bitmap.asImageBitmap()
                 // The files may just be on their way to or from the trash. Then the next try will find them.
-                if (null !in pictures.values) {
+                if (null !in pictures.values && notes.lessonFolder(lessonId).exists()) {
                     save(bitmap, page, file)
                     memory.put(key, image)
                 }

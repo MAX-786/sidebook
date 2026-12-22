@@ -177,9 +177,8 @@ class NotesRepositoryTest {
         val again = device.restarted()
         val found = again.notes.deletedLessons()
         assertEquals(listOf("B", "A"), found.map { it.lesson.title })
-        assertEquals("picture of A", again.notes.mediaFile(NotesRepository.inTrash(a.id), a.mediaNames().first()).readText())
-        found.forEach(again.notes::restore)
-        again.notes.flush()
+        assertEquals("picture of A", again.notes.mediaFile(NotesRepository.inTrash(found.last().folder), a.mediaNames().first()).readText())
+        found.forEach { again.notes.restore(it) }
         assertEquals(listOf(before), again.notes.library.value.notebooks)
         assertEquals(listOf(null to emptyList(), "Unit 1" to listOf("A", "B")), titles(piano.id, again.notes))
         assertEquals("picture of A", again.text(a, a.mediaNames().first()))
@@ -208,12 +207,70 @@ class NotesRepositoryTest {
         val now = again.notes.lesson(lesson.id)!!
         assertEquals(emptyList<Page>(), now.pages)
         assertEquals(listOf(first), now.removed.map { it.page })
-        Thread.sleep(300)
+        // Only then is the cleaning done that comes with every start.
+        again.notes.flush()
         assertTrue(picture.exists())
         assertFalse(stray.exists())
         now.removed.forEach { again.notes.restorePage(lesson.id, it.page, it.index) }
         assertEquals(listOf(first), again.notes.lesson(lesson.id)!!.pages)
         assertTrue(again.notes.lesson(lesson.id)!!.removed.isEmpty())
+    }
+
+    @Test
+    fun `a lesson comes back with the pages that were deleted before it`() = runBlocking {
+        val piano = notes.addNotebook("Piano", Cover.Navy)
+        val lesson = device.lesson(piano.id, "A")
+        notes.addPage(lesson.id, Page(newId()))
+        notes.deletePage(lesson.id, lesson.pages.single().id)
+        notes.deleteLessons(listOf(lesson.id))
+        val again = device.restarted()
+        again.notes.restore(again.notes.deletedLessons().single())
+        assertEquals(lesson.pages, again.notes.lesson(lesson.id)?.removed?.map { it.page })
+        assertEquals("picture of A", again.text(lesson, lesson.mediaNames().first()))
+    }
+
+    @Test
+    fun `a lesson is not lost when the app is ended while another version takes its place`() = runBlocking {
+        val piano = notes.addNotebook("Piano", Cover.Navy)
+        val lesson = device.lesson(piano.id, "A")
+        notes.flush()
+        // The old version has made room, and the new one is not there yet.
+        val trash = File(folder.root, "notes/trash").apply { mkdirs() }
+        assertTrue(notes.lessonFolder(lesson.id).renameTo(File(trash, "old")))
+        val again = Device(folder.root)
+        assertNull(again.notes.lesson(lesson.id))
+        again.notes.restore(again.notes.deletedLessons().single())
+        assertEquals(lesson, again.notes.lesson(lesson.id))
+        assertEquals("picture of A", again.text(lesson, lesson.mediaNames().first()))
+    }
+
+    @Test
+    fun `a lesson is complete at every moment on its way back`() = runBlocking {
+        val lesson = device.lesson(notes.addNotebook("Piano", Cover.Navy).id, "A")
+        notes.flush()
+        // Deleted before this change is written.
+        notes.updateLesson(lesson.id) { it.copy(title = "A, corrected") }
+        notes.deleteLessons(listOf(lesson.id))
+        notes.flush()
+        // The app is ended when only its folder is back.
+        assertTrue(File(folder.root, "notes/trash").listFiles()!!.single().renameTo(notes.lessonFolder(lesson.id)))
+        val again = Device(folder.root)
+        assertEquals("A, corrected", again.notes.lesson(lesson.id)?.title)
+        assertEquals("picture of A", again.text(lesson, lesson.mediaNames().first()))
+    }
+
+    @Test
+    fun `what comes in before everything was read is added to it`() = runBlocking {
+        device.lesson(notes.addNotebook("Piano", Cover.Navy).id, "A")
+        notes.flush()
+        val early = NotesRepository(File(folder.root, "notes"), device.scope)
+        early.addLesson(early.addNotebook("Notes", Cover.Green).id, "Captured")
+        early.ready()
+        early.flush()
+        for (library in listOf(early.library.value, Device(folder.root).notes.library.value)) {
+            assertEquals(listOf("Piano", "Notes"), library.notebooks.map { it.name })
+            assertEquals(setOf("A", "Captured"), library.lessons.mapTo(HashSet()) { it.title })
+        }
     }
 
     @Test

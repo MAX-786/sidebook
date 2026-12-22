@@ -2,6 +2,7 @@ package io.github.max786.sidebook.data
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
 import java.util.UUID
 
 /** A subject, for example "Piano". Shown as an index tab in the library. */
@@ -64,6 +65,9 @@ data class Lesson(
     /** Tells which lesson the user was at last. Captures also count when the page was not opened. */
     val usedAt: Long get() = maxOf(editedAt, openedAt)
 
+    /** There is something in it that can be missed. Pages that were deleted lately count, too. */
+    val isUsed: Boolean get() = removed.isNotEmpty() || pages.any { !it.isUntouched }
+
     /** Names of the pictures, clips and stills on the pages. */
     fun mediaNames(): Set<String> = pages.flatMapTo(LinkedHashSet()) { page ->
         page.pictureNames() + page.elements.filterIsInstance<Clip>().map { it.file }
@@ -83,7 +87,14 @@ data class RemovedPage(val page: Page, val index: Int, val deletedAt: Long)
 
 /** What is written down about a deleted lesson, so that it can be put back into its place. */
 @Serializable
-data class DeletedLesson(val lesson: Lesson, val notebook: Notebook?, val deletedAt: Long)
+data class DeletedLesson(
+    val lesson: Lesson,
+    /** Null when nobody knows it any more. */
+    val notebook: Notebook?,
+    val deletedAt: Long,
+    /** Name of the folder in the trash that holds its files. */
+    @Transient val folder: String = "",
+)
 
 @Serializable
 data class VideoSource(

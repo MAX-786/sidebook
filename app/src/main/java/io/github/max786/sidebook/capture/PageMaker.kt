@@ -69,6 +69,8 @@ class PageMaker(
         height: Int,
         element: suspend (Lesson, Frame) -> Element,
     ): NewPage? {
+        // The tab can be used right after a start, while a large library is still being read.
+        notes.ready()
         val (lesson, isNew) = lessonFor(target, moment)
         val (pageWidth, pageHeight, frame) = PageGeometry.captureLayout(settings().layout, width, height)
         val content = try {

@@ -18,7 +18,7 @@ import java.util.concurrent.CopyOnWriteArrayList
 
 class WriteQueueTest {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    private val queue = WriteQueue(scope)
+    private val queue = WriteQueue(scope).apply { start {} }
     private val done = CopyOnWriteArrayList<String>()
 
     @After
@@ -34,6 +34,15 @@ class WriteQueueTest {
     }
 
     @Test
+    fun `nothing is written before the start`() = runBlocking {
+        val early = WriteQueue(scope)
+        early.put("page") { done += "page" }
+        early.start { done += "start" }
+        early.flush()
+        assertEquals(listOf("start", "page"), done)
+    }
+
+    @Test
     fun `everything is written without anybody asking for it`() = runBlocking {
         val written = kotlinx.coroutines.CompletableDeferred<Unit>()
         queue.put("page") { written.complete(Unit) }
@@ -45,11 +54,11 @@ class WriteQueueTest {
         var isFull = true
         queue.put("page 1") { if (isFull) throw IOException("No space left on device") else done += "page 1" }
         queue.put("page 2") { done += "page 2" }
-        queue.flush()
+        assertFalse(queue.flush())
         assertEquals(listOf("page 2"), done)
         assertTrue(queue.failing.value)
         isFull = false
-        queue.flush()
+        assertTrue(queue.flush())
         assertEquals(listOf("page 2", "page 1"), done)
         assertFalse(queue.failing.first())
     }
@@ -72,5 +81,12 @@ class WriteQueueTest {
         runBlocking { queue.exclusively { done += "alone" } }
         assertEquals(listOf("page", "alone"), done)
         assertThrows(IOException::class.java) { runBlocking { queue.exclusively { throw IOException("full") } } }
+    }
+
+    @Test
+    fun `nothing is done alone while something before it cannot be written`() {
+        queue.put("page") { throw IOException("No space left on device") }
+        assertThrows(IOException::class.java) { runBlocking { queue.exclusively { done += "alone" } } }
+        assertEquals(emptyList<String>(), done)
     }
 }

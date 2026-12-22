@@ -1,5 +1,6 @@
 package io.github.max786.sidebook.ui.settings
 
+import android.util.Log
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -54,28 +55,33 @@ import io.github.max786.sidebook.ui.kit.countOf
 import io.github.max786.sidebook.ui.library.dayOf
 import io.github.max786.sidebook.ui.theme.Theme
 import io.github.max786.sidebook.ui.theme.Type
+import kotlinx.coroutines.launch
+import java.io.IOException
 
 /** Something that was deleted. [folder] is where the files of [page] are. */
 private class Deleted(
-    val id: String,
+    val key: String,
     val title: String,
     val detail: String,
     val at: Long,
     val folder: String,
     val page: Page?,
-    val restore: () -> Unit,
+    /** Puts it back, and returns what there is to say about it. */
+    val restore: suspend () -> String,
 )
 
 /** The lessons and pages that were deleted lately, to put them back. */
 @Composable
 fun DeletedScreen(onBack: () -> Unit) {
-    val notes = LocalContext.current.graph.notes
+    val graph = LocalContext.current.graph
+    val notes = graph.notes
     val notices = LocalNotices.current
     val library by notes.library.collectAsStateWithLifecycle()
     var lessons by remember { mutableStateOf<List<DeletedLesson>?>(null) }
     LaunchedEffect(library) { lessons = notes.deletedLessons() }
     val deleted = remember(library, lessons) { lessons?.let { gather(notes, library, it) } }
     var asks by remember { mutableStateOf(false) }
+    val onTheirWay = remember { HashSet<String>() }
 
     Column(
         Modifier.fillMaxSize().background(Theme.colors.sheet)
@@ -100,10 +106,18 @@ fun DeletedScreen(onBack: () -> Unit) {
                     modifier = Modifier.widthIn(max = 620.dp).fillMaxWidth().padding(top = 10.dp, bottom = 14.dp),
                 )
             }
-            items(deleted, key = { it.id }) { item ->
+            items(deleted, key = { it.key }) { item ->
                 DeletedRow(item, Modifier.animateItem()) {
-                    item.restore()
-                    notices.show("${item.title} is back")
+                    if (onTheirWay.add(item.key)) graph.scope.launch {
+                        val words = try {
+                            item.restore()
+                        } catch (failure: IOException) {
+                            Log.e("Sidebook", "Could not put a lesson back", failure)
+                            onTheirWay -= item.key
+                            "${item.title} could not be put back. The storage may be full."
+                        }
+                        notices.show(words)
+                    }
                 }
             }
         }
@@ -124,26 +138,35 @@ fun DeletedScreen(onBack: () -> Unit) {
 private fun gather(notes: NotesRepository, library: Library, lessons: List<DeletedLesson>): List<Deleted> {
     val pages = library.lessons.flatMap { lesson ->
         lesson.removed.map { removed ->
+            val title = "Page ${removed.index + 1} of ${lesson.title}"
             Deleted(
-                id = removed.page.id,
-                title = "Page ${removed.index + 1} of ${lesson.title}",
+                key = "${lesson.id}/${removed.page.id}",
+                title = title,
                 detail = listOfNotNull(library.notebook(lesson.notebookId)?.name, "deleted ${dayOf(removed.deletedAt)}").joinToString(),
                 at = removed.deletedAt,
                 folder = lesson.id,
                 page = removed.page,
-            ) { notes.restorePage(lesson.id, removed.page, removed.index) }
+            ) {
+                notes.restorePage(lesson.id, removed.page, removed.index)
+                "$title is back"
+            }
         }
     }
     val whole = lessons.map { gone ->
         val lesson = gone.lesson
+        val notebook = gone.notebook ?: library.notebook(lesson.notebookId)
+        val pages = if (lesson.pages.isEmpty()) countOf(lesson.removed.size, "deleted page") else countOf(lesson.pages.size, "page")
         Deleted(
-            id = lesson.id,
+            key = gone.folder,
             title = lesson.title,
-            detail = listOfNotNull(gone.notebook?.name, countOf(lesson.pages.size, "page", none = "no"), "deleted ${dayOf(gone.deletedAt)}").joinToString(),
+            detail = listOfNotNull(notebook?.name, pages, "deleted ${dayOf(gone.deletedAt)}").joinToString(),
             at = gone.deletedAt,
-            folder = NotesRepository.inTrash(lesson.id),
-            page = lesson.pages.firstOrNull(),
-        ) { notes.restore(gone) }
+            folder = NotesRepository.inTrash(gone.folder),
+            page = lesson.pages.firstOrNull() ?: lesson.removed.firstOrNull()?.page,
+        ) {
+            val back = notes.restore(gone)
+            if (back.id == lesson.id) "${lesson.title} is back" else "${lesson.title} is back as a second lesson"
+        }
     }
     return (pages + whole).sortedByDescending { it.at }
 }

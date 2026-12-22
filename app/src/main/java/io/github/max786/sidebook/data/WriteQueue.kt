@@ -17,7 +17,7 @@ import java.io.IOException
  * Asking again under the same key replaces a write that has not started, so a page being written
  * on is saved a few times a second at most, always with its newest ink.
  */
-internal class WriteQueue(scope: CoroutineScope) {
+internal class WriteQueue(private val scope: CoroutineScope) {
     private val thread = Dispatchers.IO.limitedParallelism(1)
     private val tasks = LinkedHashMap<String, () -> Unit>()
     private val wake = Channel<Unit>(Channel.CONFLATED)
@@ -25,8 +25,10 @@ internal class WriteQueue(scope: CoroutineScope) {
 
     val failing: StateFlow<Boolean> = failed.asStateFlow()
 
-    init {
+    /** Starts to write, but not before [first] has run. */
+    fun start(first: () -> Unit) {
         scope.launch(thread) {
+            first()
             for (signal in wake) {
                 delay(SETTLE_MS)
                 runAll()
@@ -47,15 +49,19 @@ internal class WriteQueue(scope: CoroutineScope) {
         wake.trySend(Unit)
     }
 
-    suspend fun flush() = withContext(thread) { runAll() }
+    /** Writes everything now. False when something could not be written. That is kept, and tried again later. */
+    suspend fun flush(): Boolean = withContext(thread) { runAll() }
 
-    /** Finishes all writes, then runs [task] while no other write can happen. Failures go to the caller. */
+    /**
+     * Finishes all writes, then runs [task] while no other write can happen. Failures go to the caller. It is
+     * not run at all while earlier writes fail, because then the files are older than the notes.
+     */
     suspend fun exclusively(task: () -> Unit) = withContext(thread) {
-        runAll()
+        if (!runAll()) throw IOException("Earlier changes cannot be written")
         task()
     }
 
-    private fun runAll() {
+    private fun runAll(): Boolean {
         val retry = LinkedHashMap<String, () -> Unit>()
         while (true) {
             val (key, task) = synchronized(tasks) {
@@ -75,6 +81,7 @@ internal class WriteQueue(scope: CoroutineScope) {
         // Keep what could not be written, unless something newer is waiting under the same key.
         synchronized(tasks) { retry.forEach { (key, task) -> tasks.putIfAbsent(key, task) } }
         failed.value = retry.isNotEmpty()
+        return retry.isEmpty()
     }
 
     private companion object {

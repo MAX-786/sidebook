@@ -9,13 +9,15 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import java.io.File
 import java.io.IOException
+import java.io.InputStream
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * All notes, kept in plain files so that nothing but this folder is needed to restore them:
@@ -25,7 +27,7 @@ import java.io.IOException
  * lessons/<id>/lesson.json      a lesson and its pages
  * lessons/<id>/ink/<id>.ink     ink of one page, or of the marks on one clip
  * lessons/<id>/media/           screenshots and clips
- * trash/<id>/                   deleted lessons, removed for good after a while
+ * trash/<id>/                   a deleted lesson, or a version that was replaced, removed for good after a while
  * ```
  *
  * The library is held in memory. Changes appear in [library] at once and are written to disk
@@ -33,7 +35,7 @@ import java.io.IOException
  */
 class NotesRepository(
     private val root: File,
-    private val scope: CoroutineScope,
+    scope: CoroutineScope,
     private val now: () -> Long = System::currentTimeMillis,
 ) {
     private val state = MutableStateFlow(Library())
@@ -42,17 +44,31 @@ class NotesRepository(
         override fun removeEldestEntry(eldest: Map.Entry<String, InkLayers>) = size > INK_CACHE_SIZE
     }
 
+    /** Ink that is not on disk yet, by the path of its file. What is there is older. */
+    private val unsavedInk = ConcurrentHashMap<String, InkLayers>()
+
+    /** Where the files of lessons are since these were deleted. Only the tasks of [writes] change it. */
+    private val movedTo = ConcurrentHashMap<String, File>()
+
+    /** Held while folders move, so that nobody looks for a file in between. */
+    private val moving = Any()
+
+    /** Goes up with every move. What was read before one can be out of date after it. */
+    @Volatile
+    private var moves = 0
+
     val library: StateFlow<Library> = state.asStateFlow()
 
     /** Set while changes cannot be written, for example because the storage is full. */
     val saveFailed: StateFlow<Boolean> get() = writes.failing
 
     init {
-        scope.launch(Dispatchers.IO) {
+        // Before anything is written, or the list of notebooks could be replaced before it was read.
+        writes.start {
             val loaded = read()
-            // Nothing can have been added yet: every change waits for ready().
-            state.value = loaded
-            cleanUp(loaded)
+            writes.put("clean up") { cleanUp(loaded) }
+            // The screens wait for this. A capture could still have been quicker.
+            state.update { early -> loaded.withLessons(early.lessons, early.notebooks) }
         }
     }
 
@@ -130,18 +146,16 @@ class NotesRepository(
 
     /** Removes a notebook with everything in it. Pass the result to [restore] to undo this. */
     fun deleteNotebook(id: String): Deleted {
-        val library = state.value
-        val lessons = library.lessons.filter { it.notebookId == id }
-        val deleted = Deleted(library.notebook(id), library.notebooks.indexOfFirst { it.id == id }, lessons)
-        state.update { current ->
-            current.copy(
-                notebooks = current.notebooks.filterNot { it.id == id },
-                lessons = current.lessons.filterNot { it.notebookId == id },
+        val before = state.getAndUpdate { library ->
+            library.copy(
+                notebooks = library.notebooks.filterNot { it.id == id },
+                lessons = library.lessons.filterNot { it.notebookId == id },
             )
         }
+        val notebook = before.notebook(id)
+        val lessons = before.lessons.filter { it.notebookId == id }.map { moveToTrash(it, notebook) }
         saveNotebooks()
-        lessons.forEach { moveToTrash(it, deleted.notebook) }
-        return deleted
+        return Deleted(notebook, before.notebooks.indexOf(notebook), lessons)
     }
 
     // Lessons
@@ -262,34 +276,43 @@ class NotesRepository(
 
     /** Pass the result to [restore] to undo this. */
     fun deleteLessons(ids: List<String>): Deleted {
-        val lessons = ids.mapNotNull(::lesson)
-        state.update { library -> library.copy(lessons = library.lessons.filterNot { it.id in ids }) }
-        lessons.forEach { moveToTrash(it, notebook(it.notebookId)) }
-        return Deleted(null, -1, lessons)
+        val before = state.getAndUpdate { library -> library.copy(lessons = library.lessons.filterNot { it.id in ids }) }
+        return Deleted(null, -1, ids.mapNotNull(before::lesson).map { moveToTrash(it, before.notebook(it.notebookId)) })
     }
 
-    /** The deleted lessons that can still be put back, the last one first. */
+    /** Undoes a deletion. A lesson that is here again already, for example from a file, stays as it is. */
+    fun restore(deleted: Deleted) {
+        fun missingIn(library: Library) = deleted.lessons.filter { library.lesson(it.lesson.id) == null }
+        val before = state.getAndUpdate { library ->
+            val missing = missingIn(library)
+            library.withLessons(missing.map { it.lesson }, listOfNotNull(deleted.notebook) + missing.mapNotNull { it.notebook }, deleted.notebookIndex)
+        }
+        saveNotebooks()
+        missingIn(before).forEach { moveBack(it.lesson.id) }
+    }
+
+    /** The deleted lessons that can still be put back, the last one first. A lesson can be there in several versions. */
     suspend fun deletedLessons(): List<DeletedLesson> {
         flush()
         return withContext(Dispatchers.IO) {
-            trash.listFiles().orEmpty().mapNotNull { folder ->
-                val file = File(folder, DELETED_FILE)
-                try {
-                    if (file.exists()) json.decodeFromString(DeletedLesson.serializer(), file.readText()) else null
-                } catch (failure: Exception) {
-                    Log.e(TAG, "Could not read what was deleted in ${folder.name}", failure)
-                    null
-                }
-            }
-                // One that came back with a file from another device is not gone.
-                .filter { lesson(it.lesson.id) == null }
-                .sortedByDescending { it.deletedAt }
+            readTrash().values.filterNotNull().worthKeeping(state.value).sortedByDescending { it.deletedAt }
         }
     }
 
-    /** Puts a deleted lesson back, together with its notebook if that is gone too. */
-    fun restore(deleted: DeletedLesson) =
-        restore(Deleted(deleted.notebook, state.value.notebooks.size, listOf(deleted.lesson)))
+    /**
+     * Puts a deleted lesson back, together with its notebook if that is gone too. An older version of it that is
+     * in the library makes room. When that one went another way, this one comes back as a lesson of its own.
+     * The result is the lesson as it is now.
+     */
+    suspend fun restore(gone: DeletedLesson): Lesson {
+        val here = lesson(gone.lesson.id)
+        if (here?.includes(gone.lesson) == true) return here
+        val folder = File(trash, gone.folder)
+        if (here == null || gone.lesson.includes(here)) return gone.lesson.also { takeIn(it, folder, gone.notebook) }
+        val second = SecondVersion.of(gone.lesson, newId(), "${gone.lesson.title} (put back)")
+        takeIn(second.lesson, folder, gone.notebook) { second.copyInk(folder) }
+        return second.lesson
+    }
 
     /** Removes everything that was deleted, now and for good. */
     fun emptyTrash() {
@@ -302,29 +325,11 @@ class NotesRepository(
             updateLesson(lesson.id, Touch.Nothing) { it.copy(removed = emptyList()) }
             writes.put("forget pages of ${lesson.id}") { files.forEach { it.delete() } }
         }
-        writes.put("empty trash") { trash.listFiles()?.forEach { it.deleteRecursively() } }
-    }
-
-    fun restore(deleted: Deleted) {
-        val ids = deleted.lessons.map { it.id }
-        synchronized(inkCache) { ids.forEach { id -> inkCache.keys.removeAll { it.startsWith(lessonFolder(inTrash(id)).path) } } }
-        // Queued after the move to the trash, so the folders are there to be moved back.
-        writes.put("restore ${ids.joinToString()}") {
-            ids.forEach { id ->
-                val from = File(trash, id)
-                if (from.exists() && !from.renameTo(lessonFolder(id))) throw IOException("Cannot restore $id")
-                File(lessonFolder(id), DELETED_FILE).delete()
-            }
+        writes.put("empty trash") {
+            // The files of a lesson that was put back can still be on their way out.
+            val needed = movedTo.filterKeys { lesson(it) != null }.values
+            trash.listFiles()?.filterNot { it in needed }?.forEach { it.deleteRecursively() }
         }
-        state.update { library ->
-            val notebooks = library.notebooks.toMutableList()
-            if (deleted.notebook != null && library.notebook(deleted.notebook.id) == null) {
-                notebooks.add(deleted.notebookIndex.coerceIn(0, notebooks.size), deleted.notebook)
-            }
-            library.copy(notebooks = notebooks, lessons = library.lessons.filterNot { it.id in ids } + deleted.lessons)
-        }
-        saveNotebooks()
-        ids.forEach(::saveLesson)
     }
 
     /**
@@ -332,28 +337,7 @@ class NotesRepository(
      * moved into place. When the lesson is here already, the version it replaces goes to the trash.
      * Pages in [Lesson.removed] are those deleted on this device, so their files are here.
      */
-    suspend fun adopt(lesson: Lesson, folder: File) {
-        val target = lessonFolder(lesson.id)
-        val removed = lesson.copy(pages = lesson.removed.map { it.page })
-        val kept = removed.mediaNames().map { "media/$it" } + removed.inkOwners().map { "ink/$it.ink" }
-        writes.exclusively {
-            target.parentFile?.mkdirs()
-            for (name in kept) {
-                val file = File(target, name)
-                if (file.exists() && !File(folder, name).exists()) file.copyTo(File(folder, name))
-            }
-            if (target.exists()) {
-                trash.mkdirs()
-                val old = File(trash, "${lesson.id}-${now()}")
-                if (!target.renameTo(old)) throw IOException("Cannot move ${lesson.id} to the trash")
-                old.setLastModified(now())
-            }
-            if (!folder.renameTo(target)) throw IOException("Cannot move ${lesson.id} into place")
-        }
-        synchronized(inkCache) { inkCache.keys.removeAll { it.startsWith(target.path) } }
-        putLesson(lesson)
-        flush()
-    }
+    suspend fun adopt(lesson: Lesson, folder: File) = takeIn(lesson, folder, null)
 
     /** What a change to a lesson means for its dates. */
     enum class Touch {
@@ -368,7 +352,7 @@ class NotesRepository(
     }
 
     /** What [deleteLessons] and [deleteNotebook] removed. */
-    class Deleted(val notebook: Notebook?, val notebookIndex: Int, val lessons: List<Lesson>)
+    class Deleted(val notebook: Notebook?, val notebookIndex: Int, val lessons: List<DeletedLesson>)
 
     // Media and ink
 
@@ -381,83 +365,220 @@ class NotesRepository(
     /** A new, empty place for a screenshot or a clip. */
     fun newMediaFile(lessonId: String, extension: String): File {
         val file = mediaFile(lessonId, "${newId()}.$extension")
-        file.parentFile?.mkdirs()
+        synchronized(moving) { file.parentFile?.mkdirs() }
         return file
     }
 
     /** The ink of a page or a clip. Empty when nothing was written on it. */
     suspend fun ink(lessonId: String, ownerId: String): InkLayers {
-        val file = inkFile(lessonId, ownerId)
-        synchronized(inkCache) { inkCache[file.path] }?.let { return it }
+        val path = inkFile(lessonId, ownerId).path
+        unsavedInk(lessonId, ownerId)?.let { return it }
+        synchronized(inkCache) { inkCache[path] }?.let { return it }
         return withContext(Dispatchers.IO) {
+            val before = moves
             val layers = try {
-                if (file.exists()) file.inputStream().buffered().use(InkCodec::read) else emptyMap()
+                open(lessonId, "ink/$ownerId.ink")?.buffered()?.use(InkCodec::read).orEmpty()
             } catch (failure: IOException) {
                 // Set aside, so writing on this page again does not replace what might be rescued.
                 Log.e(TAG, "Could not read ink of $ownerId", failure)
-                file.renameTo(File(file.path + ".damaged"))
+                synchronized(moving) {
+                    val file = File(folderOf(lessonId), "ink/$ownerId.ink")
+                    file.renameTo(File("${file.path}.damaged"))
+                }
                 emptyMap()
             }
-            synchronized(inkCache) { inkCache.getOrPut(file.path) { layers } }
+            // After a move it can belong to a version of the lesson that was replaced.
+            synchronized(inkCache) { inkCache[path] ?: layers.also { if (before == moves) inkCache[path] = it } }
         }
+    }
+
+    /**
+     * Opens one of the files of a lesson, for example "media/<name>". It is found where it is now, which is the
+     * trash when the lesson was deleted or put back a moment ago. Null when there is none.
+     */
+    fun open(lessonId: String, name: String): InputStream? = synchronized(moving) {
+        File(folderOf(lessonId), name).takeIf { it.isFile }?.inputStream()
     }
 
     fun saveInk(lessonId: String, ownerId: String, layers: InkLayers) {
-        val file = inkFile(lessonId, ownerId)
+        val path = inkFile(lessonId, ownerId).path
         val content = layers.filterValues { it.isNotEmpty() }
-        synchronized(inkCache) { inkCache[file.path] = content }
-        writes.put(file.path) {
-            when {
-                // The lesson was moved to the trash in the meantime.
-                !lessonFolder(lessonId).exists() -> Unit
-                content.isEmpty() -> file.delete()
-                else -> file.writeAtomically { InkCodec.write(it, content) }
+        unsavedInk[path] = content
+        synchronized(inkCache) { inkCache[path] = content }
+        writes.put(path) {
+            val folder = folderOf(lessonId)
+            // A new lesson can still be waiting behind its ink. One that is gone for good needs none, but until
+            // it has been in the trash, its ink has to get there with it.
+            if (folder.exists() || writeLesson(lessonId) || !movedTo.containsKey(lessonId)) {
+                val file = File(folder, "ink/$ownerId.ink")
+                if (content.isEmpty()) file.delete() else file.writeAtomically { InkCodec.write(it, content) }
             }
+            unsavedInk.remove(path, content)
         }
     }
 
-    /** Returns when everything changed so far is on disk. */
-    suspend fun flush() = writes.flush()
+    /** The newest ink of a page or a clip while its file is older. */
+    fun unsavedInk(lessonId: String, ownerId: String): InkLayers? = unsavedInk[inkFile(lessonId, ownerId).path]
+
+    /** Returns when everything changed so far is on disk. False when something could not be written. */
+    suspend fun flush(): Boolean = writes.flush()
 
     // Reading and writing
 
     private val trash get() = File(root, "trash")
+
+    /** Where the files of a lesson are now, in the library or in the trash. */
+    private fun folderOf(lessonId: String): File = movedTo[lessonId] ?: lessonFolder(lessonId)
 
     private fun saveNotebooks() = writes.put("notebooks") {
         val index = NotebookIndex(notebooks = state.value.notebooks)
         File(root, "library.json").writeTextAtomically(json.encodeToString(NotebookIndex.serializer(), index))
     }
 
-    private fun saveLesson(id: String) = writes.put("lesson $id") {
-        val lesson = state.value.lesson(id)
-        if (lesson != null) {
-            File(lessonFolder(id), LESSON_FILE).writeTextAtomically(json.encodeToString(Lesson.serializer(), lesson))
+    private fun saveLesson(id: String) = writes.put("lesson $id") { writeLesson(id) }
+
+    /** Writes a lesson as it is now. False when it is not in the library any more. */
+    private fun writeLesson(id: String): Boolean {
+        val lesson = lesson(id) ?: return false
+        // Its files come back first, so that nothing is in their way.
+        if (movedTo.containsKey(id)) throw IOException("$id is still in the trash")
+        File(lessonFolder(id), LESSON_FILE).writeLesson(lesson)
+        return true
+    }
+
+    private fun File.writeLesson(lesson: Lesson) = writeTextAtomically(json.encodeToString(Lesson.serializer(), lesson))
+
+    private fun moveToTrash(lesson: Lesson, notebook: Notebook?): DeletedLesson {
+        val gone = DeletedLesson(lesson, notebook, now(), folder = newId())
+        writes.put("trash ${lesson.id}") {
+            // It can be back before this gets its turn.
+            if (lesson(lesson.id) != null) return@put
+            val from = folderOf(lesson.id)
+            val target = File(trash, gone.folder)
+            if (from != target) synchronized(moving) {
+                if (from.exists()) putAside(from, target, gone.deletedAt)
+                else if (lesson.isUsed && !target.mkdirs()) throw IOException("Cannot keep ${lesson.id}")
+                movedTo[lesson.id] = target
+            }
+            // Last, because all but this also works when the storage is full. Nobody looks for a lesson that was never used.
+            if (lesson.isUsed && target.exists()) {
+                // The last changes may not have been written yet, and this is what counts when it is back.
+                File(target, LESSON_FILE).writeLesson(lesson)
+                File(target, DELETED_FILE).writeTextAtomically(json.encodeToString(DeletedLesson.serializer(), gone))
+            }
+        }
+        return gone
+    }
+
+    /** Gets the files of a lesson that is in the library again. Queued after the move to the trash. */
+    private fun moveBack(id: String) = writes.put("back $id") {
+        // It can be deleted once more already. Then its files are taken from where they are.
+        if (lesson(id) == null) return@put
+        val folder = movedTo[id]
+        if (folder?.exists() == true) putInPlace(folder, id)?.let { keepComing(it, id, null) } else movedTo.remove(id)
+        writeLesson(id)
+        File(lessonFolder(id), DELETED_FILE).delete()
+    }
+
+    /** Makes [lesson] a part of the library, with the files that [prepare] and this get ready in [folder]. */
+    private suspend fun takeIn(lesson: Lesson, folder: File, notebook: Notebook?, prepare: () -> Unit = {}) {
+        val removed = lesson.copy(pages = lesson.removed.map { it.page })
+        val needed = lesson.withRemoved().mediaNames().map { "media/$it" } + removed.inkOwners().map { "ink/$it.ink" }
+        // Everything happens in here, because this cannot be cancelled half way.
+        writes.exclusively {
+            if (!folder.exists()) throw IOException("The files of ${lesson.id} are gone")
+            prepare()
+            val target = lessonFolder(lesson.id)
+            for (name in needed) {
+                val file = File(target, name)
+                val copy = File(folder, name)
+                if (file.exists() && !copy.exists()) copy.writeAtomically { output -> file.inputStream().use { it.copyTo(output) } }
+            }
+            // Complete before it moves, so that it is complete whenever the app is ended.
+            File(folder, LESSON_FILE).writeLesson(lesson)
+            val replaced = putInPlace(folder, lesson.id)
+            File(target, DELETED_FILE).delete()
+            synchronized(inkCache) { inkCache.keys.removeAll { it.startsWith(target.path + File.separator) } }
+            val last = state.getAndUpdate { it.withLessons(listOf(lesson), listOfNotNull(notebook)) }.lesson(lesson.id)
+            saveNotebooks()
+            if (replaced != null) {
+                keepComing(replaced, lesson.id, last)
+                // It can have been changed until now, and that is in no file yet.
+                if (last != null) writes.put("lesson in ${replaced.name}") {
+                    if (replaced.exists()) File(replaced, LESSON_FILE).writeLesson(last)
+                }
+            }
+        }
+        flush()
+    }
+
+    /** Moves [folder] to where the files of a lesson belong. What is there goes to the trash, and is returned. */
+    private fun putInPlace(folder: File, lessonId: String): File? = synchronized(moving) {
+        val target = lessonFolder(lessonId)
+        val old = if (target.exists()) File(trash, newId()) else null
+        // A capture that is just coming in needs it.
+        File(folder, "media").mkdirs()
+        if (old != null) putAside(target, old, now())
+        target.parentFile?.mkdirs()
+        if (!folder.renameTo(target)) {
+            // What was there goes back, now or when that is possible again.
+            if (old?.renameTo(target) == false && movedTo.putIfAbsent(lessonId, old) == null) moveBack(lessonId)
+            throw IOException("Cannot move $lessonId into place")
+        }
+        movedTo.remove(lessonId)
+        moves++
+        old
+    }
+
+    /**
+     * Takes over the pictures of captures that are just coming in. They are in the folder that was [replaced],
+     * and their pages will look for them in the new one. [known] is the lesson that was replaced.
+     */
+    private fun keepComing(replaced: File, lessonId: String, known: Lesson?) {
+        // Of a lesson that could not be read, nobody knows what belongs to it.
+        if (known == null && File(replaced, LESSON_FILE).exists()) return
+        val names = known?.withRemoved()?.mediaNames().orEmpty()
+        File(replaced, "media").listFiles().orEmpty().filterNot { it.name in names }.forEach { it.renameTo(mediaFile(lessonId, it.name)) }
+    }
+
+    /** Moves a folder into the trash. */
+    private fun putAside(folder: File, target: File, at: Long) {
+        trash.mkdirs()
+        // Both before it moves: they decide how long it stays there.
+        File(folder, DELETED_FILE).delete()
+        folder.setLastModified(at)
+        if (!folder.renameTo(target)) throw IOException("Cannot move ${folder.name} to the trash")
+        moves++
+    }
+
+    /** What is in the trash, by folder. Null for what cannot be read. */
+    private fun readTrash(): Map<File, DeletedLesson?> = trash.listFiles().orEmpty().associateWith { folder ->
+        try {
+            val note = File(folder, DELETED_FILE)
+            val gone = if (note.exists()) json.decodeFromString(DeletedLesson.serializer(), note.readText())
+            // It could not be written, or this is a version that was replaced.
+            else DeletedLesson(readLesson(folder), null, folder.lastModified())
+            gone.copy(lesson = gone.lesson.withoutOldPages(), folder = folder.name)
+        } catch (failure: Exception) {
+            Log.e(TAG, "Could not read what was deleted in ${folder.name}", failure)
+            null
         }
     }
 
-    private fun moveToTrash(lesson: Lesson, notebook: Notebook?) {
-        val note = DeletedLesson(lesson, notebook, now())
-        writes.put("trash ${lesson.id}") {
-            val folder = lessonFolder(lesson.id)
-            // Nobody will look for a lesson that was never used.
-            if (lesson.pages.any { !it.isUntouched }) {
-                File(folder, DELETED_FILE).writeTextAtomically(json.encodeToString(DeletedLesson.serializer(), note))
-            }
-            if (folder.exists()) {
-                trash.mkdirs()
-                val target = File(trash, lesson.id)
-                target.deleteRecursively()
-                if (!folder.renameTo(target)) throw IOException("Cannot move ${lesson.id} to the trash")
-                target.setLastModified(note.deletedAt)
-            }
-        }
+    /** Leaves out what nobody would miss, because it was never used or because a later version has it all. */
+    private fun List<DeletedLesson>.worthKeeping(library: Library): List<DeletedLesson> = filter { gone ->
+        fun Lesson.hasAll() = id == gone.lesson.id && includes(gone.lesson)
+        // Of the same version, the one that was deleted last is kept.
+        gone.lesson.isUsed && library.lesson(gone.lesson.id)?.hasAll() != true &&
+            none { it.lesson.hasAll() && (it.deletedAt > gone.deletedAt || !gone.lesson.includes(it.lesson)) && it !== gone }
     }
+
+    private fun readLesson(folder: File): Lesson = json.decodeFromString(Lesson.serializer(), File(folder, LESSON_FILE).readText())
 
     private fun read(): Library {
         val lessons = File(root, "lessons").listFiles().orEmpty().mapNotNull { folder ->
-            val file = File(folder, LESSON_FILE)
             try {
-                if (file.exists()) json.decodeFromString(Lesson.serializer(), file.readText()).withoutOldPages() else null
+                if (File(folder, LESSON_FILE).exists()) readLesson(folder).withoutOldPages() else null
             } catch (failure: Exception) {
                 // Left on disk untouched, so a later version can still recover it.
                 Log.e(TAG, "Could not read lesson ${folder.name}", failure)
@@ -471,11 +592,20 @@ class NotesRepository(
             Log.e(TAG, "Could not read the list of notebooks", failure)
             NotebookIndex()
         }
-        // Lessons are never lost with the list of notebooks: they come back under a new one.
-        val known = index.notebooks.mapTo(HashSet()) { it.id }
-        val missing = lessons.map { it.notebookId }.distinct().filterNot(known::contains)
-            .map { Notebook(id = it, name = "Recovered notes", cover = Cover.Slate) }
-        return Library(loaded = true, notebooks = index.notebooks + missing, lessons = lessons)
+        return Library(loaded = true, notebooks = index.notebooks).withLessons(lessons)
+    }
+
+    /** Adds or replaces lessons, and adds those of [notebooks] that are missing, at [index] or at the end. */
+    private fun Library.withLessons(lessons: List<Lesson>, notebooks: List<Notebook> = emptyList(), index: Int = -1): Library {
+        val ids = lessons.mapTo(HashSet()) { it.id }
+        // Lessons are never lost with their notebook: they come back under a new one.
+        val recovered = lessons.map { Notebook(id = it.notebookId, name = "Recovered notes", cover = Cover.Slate) }
+        val missing = (notebooks + recovered).distinctBy { it.id }.filter { notebook(it.id) == null }
+        val at = if (index in this.notebooks.indices) index else this.notebooks.size
+        return copy(
+            notebooks = this.notebooks.take(at) + missing + this.notebooks.drop(at),
+            lessons = this.lessons.filterNot { it.id in ids } + lessons,
+        )
     }
 
     private fun Lesson.withoutOldPages(): Lesson {
@@ -483,12 +613,20 @@ class NotesRepository(
         return if (removed.any { it.deletedAt < old }) copy(removed = removed.filter { it.deletedAt >= old }) else this
     }
 
-    /** Removes files no page uses any more. Recent ones stay, an undo may still need them. */
+    /**
+     * Removes what nobody needs any more. Recent files stay, because they can belong to a capture or an
+     * import that has just begun, and so does what cannot be read, because it might still be rescued.
+     */
     private fun cleanUp(library: Library) {
+        // Made in time, because this can fail when the storage is full.
+        trash.mkdirs()
         val old = now() - KEEP_UNUSED_MS
-        trash.listFiles()
-            ?.filter { it.lastModified() < if (File(it, DELETED_FILE).exists()) now() - KEEP_DELETED_MS else old }
-            ?.forEach { it.deleteRecursively() }
+        val deleted = readTrash()
+        val kept = deleted.values.filterNotNull().worthKeeping(library)
+        for ((folder, gone) in deleted) {
+            val limit = if (gone == null || gone in kept) now() - KEEP_DELETED_MS else old
+            if (folder.lastModified() < limit) folder.deleteRecursively()
+        }
         for (lesson in library.lessons) {
             val all = lesson.withRemoved()
             val used = all.mediaNames() + all.inkOwners().map { "$it.ink" }
@@ -515,7 +653,7 @@ class NotesRepository(
         private const val KEEP_DELETED_MS = KEEP_DELETED_DAYS * DAY_MS
 
         /** Stands for the id of a deleted lesson where only its files are read, to show its pages. */
-        fun inTrash(lessonId: String) = "../trash/$lessonId"
+        fun inTrash(folder: String) = "../trash/$folder"
 
         const val LESSON_FILE = "lesson.json"
 
