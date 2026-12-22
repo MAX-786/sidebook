@@ -66,7 +66,7 @@ internal class BesideWindow(private val windows: OverlayWindows, private val tab
     }
 
     private companion object {
-        const val SAVED_MS = 3_500L
+        const val SAVED_MS = 5_000L
         const val SHORTEST_MS = 4_500L
         const val LEAVE_MS = 140L
     }
