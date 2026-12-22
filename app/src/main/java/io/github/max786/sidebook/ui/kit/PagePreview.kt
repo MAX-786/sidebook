@@ -11,6 +11,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -26,9 +28,18 @@ fun PagePreview(lessonId: String, page: Page, modifier: Modifier = Modifier) {
     LaunchedEffect(page.id, page.editedAt) {
         previews.load(lessonId, page)?.let { image = it }
     }
-    Box(modifier.background(Theme.colors.paper)) {
+    val colors = Theme.colors
+    Box(modifier.background(colors.paper)) {
         image?.let {
-            Image(it, contentDescription = null, contentScale = ContentScale.FillBounds, filterQuality = FilterQuality.Medium, modifier = Modifier.fillMaxSize())
+            Image(
+                it,
+                contentDescription = null,
+                contentScale = ContentScale.FillBounds,
+                filterQuality = FilterQuality.Medium,
+                // The picture has white paper. In the dark that is toned down, as on the page itself.
+                colorFilter = if (colors.isDark) ColorFilter.tint(colors.paper, BlendMode.Modulate) else null,
+                modifier = Modifier.fillMaxSize(),
+            )
         }
     }
 }

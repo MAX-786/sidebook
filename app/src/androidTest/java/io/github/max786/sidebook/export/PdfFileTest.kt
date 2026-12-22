@@ -107,4 +107,27 @@ class PdfFileTest {
         // Everything that was needed on the way is gone.
         assertEquals(setOf("notes", "Piano.pdf"), root.list()!!.toSet())
     }
+
+    @Test
+    fun for_a_printer_all_sheets_lie_the_same_way() = runBlocking {
+        notes.ready()
+        val piano = notes.addNotebook("Piano", Cover.Navy)
+        val maker = PageMaker(notes, { Settings() })
+        repeat(2) { maker.addPicture(CaptureTarget.NewLesson(piano.id, null), picture(), Moment(95_000, "Prelude $it")) }
+        for (landscape in listOf(true, false)) {
+            val file = File(root, "$landscape.pdf")
+            file.outputStream().use { PdfFile(notes, images, root) { painter }.write("Piano", notes.library.value.lessonsIn(piano.id), it, landscape) }
+            PdfRenderer(ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)).use { pdf ->
+                assertEquals("contents and two pages", 3, pdf.pageCount)
+                repeat(3) { i -> pdf.openPage(i).use { assertEquals("sheet $i", landscape, it.width > it.height) } }
+                pdf.openPage(1).use { page ->
+                    val bitmap = Bitmap.createBitmap(page.width, page.height, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.WHITE) }
+                    page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_PRINT)
+                    // The picture is at the top left of the page. Turned, that is the bottom left of the sheet.
+                    val pixel = if (landscape) bitmap.getPixel(100, 60) else bitmap.getPixel(60, 842 - 100)
+                    assertTrue("the picture", near(Color.rgb(240, 135, 15), pixel))
+                }
+            }
+        }
+    }
 }

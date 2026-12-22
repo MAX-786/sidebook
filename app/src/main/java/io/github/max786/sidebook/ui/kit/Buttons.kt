@@ -18,6 +18,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
@@ -27,6 +28,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.max786.sidebook.ui.theme.Theme
 import io.github.max786.sidebook.ui.theme.Type
+import kotlin.math.abs
 
 val ButtonShape = RoundedCornerShape(14.dp)
 
@@ -182,11 +184,13 @@ fun ColorDot(
         contentAlignment = Alignment.Center,
     ) {
         if (selected) Box(Modifier.size(dot + 9.dp).border(2.dp, colors.ink, CircleShape))
+        // Black on a dark bar and white on a light one would not be seen without an edge.
+        val blendsIn = abs(color.luminance() - colors.sheet.luminance()) < 0.1f
         Box(
             Modifier
                 .size(dot)
                 .background(color, CircleShape)
-                .border(1.dp, colors.ink.copy(alpha = 0.18f), CircleShape),
+                .border(1.dp, colors.ink.copy(alpha = if (blendsIn) 0.5f else 0.18f), CircleShape),
         )
     }
 }

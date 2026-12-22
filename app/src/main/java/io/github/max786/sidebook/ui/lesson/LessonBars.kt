@@ -70,7 +70,7 @@ internal fun WriteBar(
             )
         }
         Row(Modifier.align(Alignment.CenterEnd), verticalAlignment = Alignment.CenterVertically) {
-            SbIconButton(Icons.Undo, "Undo", model::undo, enabled = model.canUndo)
+            SbIconButton(Icons.Undo, "Undo", model::undo, enabled = model.canUndo || model.editing != null)
             SbIconButton(Icons.Redo, "Redo", model::redo, enabled = model.canRedo)
             MoreButton(menu)
             SbButton("Done", onDone, Modifier.padding(start = 6.dp))

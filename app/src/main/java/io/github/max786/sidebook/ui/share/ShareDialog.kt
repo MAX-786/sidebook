@@ -60,11 +60,11 @@ fun ShareDialog(name: String, lessons: List<Lesson>, onDismiss: () -> Unit) {
     val bytes by produceState<Long?>(null, lessons) { value = graph.notebookFile.sizeOf(lessons.map { it.id }) }
 
     /** Makes the file, then does something with it. */
-    fun make(then: suspend (File) -> Unit) {
+    fun make(landscape: Boolean? = null, then: suspend (File) -> Unit) {
         progress = 0f
         work = scope.launch {
             try {
-                then(graph.outbox.make(format, name, lessons.map { it.id }) { progress = it })
+                then(graph.outbox.make(format, name, lessons.map { it.id }, landscape) { progress = it })
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
@@ -98,24 +98,31 @@ fun ShareDialog(name: String, lessons: List<Lesson>, onDismiss: () -> Unit) {
             if (work != null) {
                 SbButton("Cancel", { work?.cancel() }, kind = ButtonKind.Quiet)
             } else {
-                SbButton("Save", { make { ready = it; saveAs.launch(it.name) } }, kind = ButtonKind.Quiet)
+                val canMake = format == Format.Sidebook || pages > 0
+                SbButton("Save", { make { ready = it; saveAs.launch(it.name) } }, kind = ButtonKind.Quiet, enabled = canMake)
                 if (format == Format.Pdf) {
                     SbButton(
                         "Print",
                         {
-                            make { file ->
-                                graph.outbox.print(context, file, landscape = lessons.first().pages.first().isLandscape)
+                            val landscape = lessons.sumOf { lesson -> lesson.pages.count { it.isLandscape } } * 2 >= pages
+                            make(landscape) { file ->
+                                graph.outbox.print(context, file, landscape)
                                 onDismiss()
                             }
                         },
                         kind = ButtonKind.Quiet,
+                        enabled = canMake,
                     )
                 }
-                SbButton("Send", {
-                    make { file ->
-                        if (graph.outbox.send(context, file, format.mime)) onDismiss() else notices.show("No app on this device takes files")
-                    }
-                })
+                SbButton(
+                    "Send",
+                    {
+                        make { file ->
+                            if (graph.outbox.send(context, file, format.mime)) onDismiss() else notices.show("No app on this device takes files")
+                        }
+                    },
+                    enabled = canMake,
+                )
             }
         },
     ) {
@@ -140,7 +147,11 @@ fun ShareDialog(name: String, lessons: List<Lesson>, onDismiss: () -> Unit) {
                 else -> {
                     Text("For reading and printing anywhere, on A4 sheets.", style = Type.body)
                     Text(
-                        (if (pages == 1) "1 page" else "$pages pages") + if (clips > 0) ". Clips appear as pictures." else "",
+                        when (pages) {
+                            0 -> "There are no pages yet."
+                            1 -> "1 page."
+                            else -> "$pages pages."
+                        } + if (clips > 0) " Clips appear as pictures." else "",
                         style = Type.bodySoft,
                         color = colors.inkSoft,
                     )

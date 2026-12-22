@@ -22,6 +22,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import io.github.max786.sidebook.data.Paper
 import io.github.max786.sidebook.ui.kit.pressable
+import io.github.max786.sidebook.ui.kit.ring
 import io.github.max786.sidebook.ui.theme.Theme
 import io.github.max786.sidebook.ui.theme.Type
 
@@ -53,8 +54,9 @@ fun PaperPicker(selected: Paper?, onPick: (Paper) -> Unit, modifier: Modifier = 
                 Canvas(
                     Modifier
                         .size(width = 46.dp, height = 58.dp)
+                        .ring(paper == selected, corner = 5.dp, gap = 2.dp, width = 2.dp)
                         .background(colors.paper, shape)
-                        .border(if (paper == selected) 2.dp else 1.dp, if (paper == selected) colors.ink else colors.line, shape)
+                        .border(1.dp, colors.line, shape)
                         .padding(6.dp),
                 ) {
                     val mark = Color(0xFF8E98A3)

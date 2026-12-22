@@ -38,8 +38,14 @@ class Outbox(
 ) {
     private val folder = File(context.cacheDir, "shared")
 
-    /** Makes a file in the cache. Files sent earlier are removed first. */
-    suspend fun make(format: Format, name: String, lessonIds: List<String>, onProgress: (Float) -> Unit): File = withContext(Dispatchers.IO) {
+    /** Makes a file in the cache. Files sent earlier are removed first. For [landscape], see [PdfFile.write]. */
+    suspend fun make(
+        format: Format,
+        name: String,
+        lessonIds: List<String>,
+        landscape: Boolean? = null,
+        onProgress: (Float) -> Unit,
+    ): File = withContext(Dispatchers.IO) {
         folder.deleteRecursively()
         folder.mkdirs()
         val file = File(folder, "${fileName(name)}.${format.extension}")
@@ -47,7 +53,7 @@ class Outbox(
             file.outputStream().use { output ->
                 when (format) {
                     Format.Sidebook -> notebookFile.write(lessonIds, output, onProgress = onProgress)
-                    Format.Pdf -> pdfFile.write(name, lessonIds.mapNotNull(notes::lesson), output, onProgress)
+                    Format.Pdf -> pdfFile.write(name, lessonIds.mapNotNull(notes::lesson), output, landscape, onProgress)
                 }
             }
         } catch (failure: Throwable) {
@@ -104,6 +110,7 @@ class Outbox(
         Unit
     }
 
+    /** Prints a PDF with sheets that all lie the same way. */
     fun print(from: Context, pdf: File, landscape: Boolean) {
         val pages = PdfRenderer(ParcelFileDescriptor.open(pdf, ParcelFileDescriptor.MODE_READ_ONLY)).use { it.pageCount }
         val attributes = PrintAttributes.Builder()

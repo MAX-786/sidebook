@@ -1,6 +1,7 @@
 package io.github.max786.sidebook.export
 
 import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.pdf.PdfDocument
 import android.util.Log
 import androidx.compose.ui.graphics.ImageBitmap
@@ -44,8 +45,17 @@ class PdfFile(
         class Notes(val lesson: Lesson, val page: Page) : Sheet
     }
 
-    /** [title] is the name of everything together, for example of the notebook. */
-    suspend fun write(title: String, lessons: List<Lesson>, output: OutputStream, onProgress: (Float) -> Unit = {}) = withContext(Dispatchers.Default) {
+    /**
+     * [title] is the name of everything together, for example of the notebook. A printer wants all
+     * sheets to lie the same way: with [landscape] given, pages that do not are turned on their side.
+     */
+    suspend fun write(
+        title: String,
+        lessons: List<Lesson>,
+        output: OutputStream,
+        landscape: Boolean? = null,
+        onProgress: (Float) -> Unit = {},
+    ) = withContext(Dispatchers.Default) {
         val sheets = sheets(title, lessons.filter { it.pages.isNotEmpty() })
         val folder = File(cache, "pdf ${newId()}")
         try {
@@ -66,11 +76,12 @@ class PdfFile(
                 file to Bitmap.createBitmap(PdfFinish.STAND_IN_WIDTH, PdfFinish.STAND_IN_HEIGHT + i, Bitmap.Config.RGB_565).asImageBitmap()
             }
             val draft = ByteArrayOutputStream()
-            draw(sheets, draft, onProgress = { onProgress(0.7f + 0.3f * it) }) { standIns[it] }
-            val isFinished = withContext(Dispatchers.IO) { PdfFinish.finish(draft.toByteArray(), pictures.values.toList(), links(sheets), output) }
+            draw(sheets, landscape, draft, onProgress = { onProgress(0.7f + 0.3f * it) }) { standIns[it] }
+            val links = if (landscape == null) links(sheets) else emptyMap()
+            val isFinished = withContext(Dispatchers.IO) { PdfFinish.finish(draft.toByteArray(), pictures.values.toList(), links, output) }
             if (!isFinished) {
                 Log.w("Sidebook", "This Android writes PDFs in another way. The file gets bigger and has no links.")
-                draw(sheets, output, onProgress) { images.load(it, PICTURE_SIDE, software = true)?.asImageBitmap() }
+                draw(sheets, landscape, output, onProgress) { images.load(it, PICTURE_SIDE, software = true)?.asImageBitmap() }
             }
         } finally {
             folder.deleteRecursively()
@@ -97,25 +108,29 @@ class PdfFile(
         return ContentsPage.split(contents(length)).mapIndexed { i, lines -> Sheet.Contents(lines, title.takeIf { i == 0 }) } + pages
     }
 
-    private suspend fun draw(sheets: List<Sheet>, output: OutputStream, onProgress: (Float) -> Unit, picture: suspend (File) -> ImageBitmap?) {
+    private suspend fun draw(
+        sheets: List<Sheet>,
+        landscape: Boolean?,
+        output: OutputStream,
+        onProgress: (Float) -> Unit,
+        picture: suspend (File) -> ImageBitmap?,
+    ) {
         val document = PdfDocument()
         try {
             sheets.forEachIndexed { i, sheet ->
                 coroutineContext.ensureActive()
                 when (sheet) {
-                    is Sheet.Contents -> {
-                        val paper = document.startPage(PdfDocument.PageInfo.Builder(ContentsPage.WIDTH, ContentsPage.HEIGHT, i + 1).create())
-                        ContentsPage.draw(paper.canvas, painter(), sheet.title, sheet.lines)
-                        document.finishPage(paper)
+                    is Sheet.Contents -> document.addSheet(ContentsPage.WIDTH, ContentsPage.HEIGHT, i + 1, landscape) { canvas ->
+                        ContentsPage.draw(canvas, painter(), sheet.title, sheet.lines)
                     }
                     is Sheet.Notes -> {
                         val page = sheet.page
                         val pictures = page.pictureNames().associateWith { picture(notes.mediaFile(sheet.lesson.id, it)) }
                         val ink: List<InkStroke> = notes.ink(sheet.lesson.id, page.id)[PAGE_LAYER].orEmpty()
-                        val paper = document.startPage(PdfDocument.PageInfo.Builder(page.width.roundToInt(), page.height.roundToInt(), i + 1).create())
-                        painter().drawPage(paper.canvas, page, ink, scale = 1f) { pictures[it] }
-                        painter().drawFoot(paper.canvas, page, "${sheet.lesson.title}   ${i + 1}")
-                        document.finishPage(paper)
+                        document.addSheet(page.width.roundToInt(), page.height.roundToInt(), i + 1, landscape) { canvas ->
+                            painter().drawPage(canvas, page, ink, scale = 1f) { pictures[it] }
+                            painter().drawFoot(canvas, page, "${sheet.lesson.title}   ${i + 1}")
+                        }
                     }
                 }
                 onProgress((i + 1f) / sheets.size)
@@ -124,6 +139,19 @@ class PdfFile(
         } finally {
             document.close()
         }
+    }
+
+    private fun PdfDocument.addSheet(width: Int, height: Int, number: Int, landscape: Boolean?, draw: (Canvas) -> Unit) {
+        val isTurned = landscape != null && landscape != width > height
+        val info = if (isTurned) PdfDocument.PageInfo.Builder(height, width, number) else PdfDocument.PageInfo.Builder(width, height, number)
+        val sheet = startPage(info.create())
+        if (isTurned) {
+            // The top comes to the left side, where sheets are held together.
+            sheet.canvas.translate(0f, width.toFloat())
+            sheet.canvas.rotate(-90f)
+        }
+        draw(sheet.canvas)
+        finishPage(sheet)
     }
 
     private fun links(sheets: List<Sheet>): Map<Int, List<Link>> = sheets.withIndex().associate { (i, sheet) ->

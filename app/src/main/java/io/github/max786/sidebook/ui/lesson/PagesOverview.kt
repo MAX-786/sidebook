@@ -49,6 +49,7 @@ import io.github.max786.sidebook.ui.kit.Icons
 import io.github.max786.sidebook.ui.kit.PagePreview
 import io.github.max786.sidebook.ui.kit.SbIconButton
 import io.github.max786.sidebook.ui.kit.pressable
+import io.github.max786.sidebook.ui.kit.ring
 import io.github.max786.sidebook.ui.theme.Theme
 import io.github.max786.sidebook.ui.theme.Type
 
@@ -164,9 +165,10 @@ internal fun PagesOverview(
                             Modifier
                                 .semantics { contentDescription = "Page ${index + 1}" }
                                 .aspectRatio(ref.page.width / ref.page.height, matchHeightConstraintsFirst = !ref.page.isLandscape)
+                                .ring(isCurrent, corner = 8.dp)
                                 .shadow(if (isDragged) 16.dp else 3.dp, shape)
                                 .pressable(shape) { onOpen(ref.id) }
-                                .border(if (isCurrent) 2.5.dp else 1.dp, if (isCurrent) colors.ink else colors.line, shape),
+                                .border(1.dp, colors.line, shape),
                         ) {
                             PagePreview(ref.lessonId, ref.page, Modifier.fillMaxSize().clip(shape))
                         }

@@ -30,6 +30,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -80,6 +81,7 @@ fun Popover(
         ) { if (it) 1f else 0f }
         val colors = Theme.colors
         val shape = RoundedCornerShape(18.dp)
+        val shade = if (colors.isDark) Color.Black.copy(alpha = 0.8f) else colors.ink.copy(alpha = 0.3f)
         Column(
             modifier
                 .graphicsLayer {
@@ -90,7 +92,7 @@ fun Popover(
                     }
                     transformOrigin = origin
                 }
-                .shadow(14.dp, shape, ambientColor = colors.ink.copy(alpha = 0.3f), spotColor = colors.ink.copy(alpha = 0.3f))
+                .shadow(14.dp, shape, ambientColor = shade, spotColor = shade)
                 .background(colors.sheet, shape)
                 .border(1.dp, colors.line, shape)
                 .verticalScroll(rememberScrollState())

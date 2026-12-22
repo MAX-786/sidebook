@@ -58,6 +58,7 @@ import io.github.max786.sidebook.ui.theme.LightColors
 import io.github.max786.sidebook.ui.theme.LocalReducedMotion
 import io.github.max786.sidebook.ui.theme.SidebookTheme
 import io.github.max786.sidebook.ui.theme.Theme
+import io.github.max786.sidebook.ui.theme.WindowLook
 import io.github.max786.sidebook.ui.theme.isDark
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
@@ -92,7 +93,9 @@ interface AppHost {
 fun SidebookRoot(host: AppHost, arrivals: Flow<Arrival>) {
     val graph = LocalContext.current.graph
     val settings by graph.settings.state.collectAsStateWithLifecycle()
-    SidebookTheme(if (settings.theme.isDark()) DarkColors else LightColors) {
+    val colors = if (settings.theme.isDark()) DarkColors else LightColors
+    WindowLook(settings.theme, colors)
+    SidebookTheme(colors) {
         val notices = remember { Notices() }
         CompositionLocalProvider(LocalNotices provides notices) {
             Box(Modifier.fillMaxSize().background(Theme.colors.desk)) {

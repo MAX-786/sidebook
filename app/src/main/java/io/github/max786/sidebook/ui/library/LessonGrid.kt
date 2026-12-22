@@ -38,6 +38,8 @@ import io.github.max786.sidebook.ui.kit.PagePreview
 import io.github.max786.sidebook.ui.kit.Popover
 import io.github.max786.sidebook.ui.kit.SbIconButton
 import io.github.max786.sidebook.ui.kit.pressable
+import io.github.max786.sidebook.ui.kit.ring
+import io.github.max786.sidebook.ui.theme.LightColors
 import io.github.max786.sidebook.ui.theme.Theme
 import io.github.max786.sidebook.ui.theme.Type
 import java.time.Instant
@@ -78,7 +80,7 @@ internal fun LessonCard(
     val colors = Theme.colors
     val touches = remember { MutableInteractionSource() }
     Column(modifier) {
-        Box {
+        Box(Modifier.ring(chosen == true, corner = 10.dp)) {
             PageCard(lesson.id, lesson.pages.firstOrNull(), touches, onOpen)
             if (chosen != null) ChosenMark(chosen)
         }
@@ -119,11 +121,10 @@ internal fun LessonCard(
     }
 }
 
-/** Shows on a card whether the lesson is among the chosen ones. */
+/** Shows on a card whether the lesson is among the chosen ones. It lies on paper, which is light in both themes. */
 @Composable
 private fun BoxScope.ChosenMark(chosen: Boolean) {
-    val colors = Theme.colors
-    if (chosen) Box(Modifier.matchParentSize().border(3.dp, colors.ink, CardShape))
+    val colors = LightColors
     Box(
         Modifier
             .align(Alignment.TopStart)
