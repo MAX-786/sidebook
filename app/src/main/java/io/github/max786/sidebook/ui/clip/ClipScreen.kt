@@ -190,7 +190,7 @@ fun ClipScreen(
         val compact = width < 700.dp && !flat
         val density = LocalDensity.current
         // With large text, the time and the buttons for speed and loop do not fit beside each other on a phone.
-        val stacked = compact && !short && width < 270.dp * density.fontScale
+        val stacked = compact && !short && width < 190.dp + 130.dp * density.fontScale
         val bottom = WindowInsets.navigationBarsIgnoringVisibility.asPaddingValues().calculateBottomPadding()
         val onPen: ((PenSettings) -> PenSettings) -> Unit = graph.settings::updatePen
         Column(Modifier.fillMaxSize()) {

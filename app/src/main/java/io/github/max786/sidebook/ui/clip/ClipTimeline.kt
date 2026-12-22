@@ -104,13 +104,13 @@ internal fun ClipTimeline(
         val cells = (maxWidth / (stripHeight * clip.videoWidth / clip.videoHeight)).roundToInt().coerceIn(4, 16)
         val perMs = width / clip.durationMs.coerceAtLeast(1)
         val narrowest = with(density) { 40.dp.toPx() }
-        val lanes = remember(clip.marks, width) { lanesOf(clip.marks, (narrowest / perMs).toLong(), mostLanes) }
-        // The picture above must not move under the pen. So there is always one row, and the
-        // number of rows only changes while the clip plays or the timeline is used.
+        val lanes = remember(clip.marks, width, mostLanes) { lanesOf(clip.marks, (narrowest / perMs).toLong(), mostLanes) }
+        // The picture above must not move under the pen. So there is always one row, and the number of
+        // rows only changes with the window, while the clip plays, or when the timeline is used.
         val wanted = (lanes.values.maxOrNull() ?: 0) + 1
-        val latest by rememberUpdatedState(wanted)
-        var laneCount by remember { mutableIntStateOf(wanted) }
-        LaunchedEffect(wanted, player.isPlaying) { if (player.isPlaying) laneCount = wanted }
+        var laneCount by remember(width, mostLanes) { mutableIntStateOf(wanted) }
+        val arrange by rememberUpdatedState { laneCount = wanted }
+        LaunchedEffect(wanted, player.isPlaying) { if (player.isPlaying) arrange() }
         Column {
             Box(Modifier.fillMaxWidth().height(stripHeight)) {
                 Filmstrip(
@@ -138,7 +138,7 @@ internal fun ClipTimeline(
                         }
                         .scrubs(player, perMs) {
                             model.select(null)
-                            laneCount = latest
+                            arrange()
                         },
                 )
                 player.loop?.let { LoopHandles(it, clip, player, model, perMs) }
