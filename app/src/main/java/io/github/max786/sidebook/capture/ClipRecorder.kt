@@ -20,8 +20,8 @@ class RecordedClip(
 )
 
 /**
- * Records a part of the screen into a file, from the moment it is created until [stop].
- * Both can take a few tenths of a second, so neither belongs on the main thread.
+ * Records a part of the screen into a file, from the moment it is created until [end]. Then [finish] saves
+ * it. Each of them can take a few tenths of a second, so none belongs on the main thread.
  */
 class ClipRecorder(
     private val screen: ScreenSource,
@@ -31,7 +31,7 @@ class ClipRecorder(
     private val target: File,
     /** The user wants sound, and RECORD_AUDIO is granted. */
     withSound: Boolean,
-    /** Called on any thread when recording cannot go on. What there is can still be saved with [stop]. */
+    /** Called on any thread when recording cannot go on. What there is can still be saved. */
     private val onFailed: () -> Unit,
 ) : ScreenSource.FrameListener {
     private val clock = ClipClock()
@@ -40,6 +40,7 @@ class ClipRecorder(
     private val sound: ClipSound?
     private val crop: IntRect
     private val again = Runnable { drawOrGiveUp(System.nanoTime()) }
+    private var hasPictures = false
 
     // Only touched on the thread of the screen.
     private lateinit var input: EGLSurface
@@ -115,17 +116,13 @@ class ClipRecorder(
         screen.handler.postDelayed(again, delayMs)
     }
 
-    /**
-     * Finishes the file. Null when nothing usable was recorded. Also works after screen sharing has
-     * ended: everything recorded until then is saved.
-     */
-    fun stop(): RecordedClip? {
-        val hasPictures = runCatching {
+    /** Takes the last picture, which marks the end. What the screen shows from then on is not in the clip. */
+    fun end() {
+        hasPictures = runCatching {
             screen.call {
                 val couldGoOn = !isClosed
                 isClosed = true
                 if (clock.startNs != 0L) {
-                    // This last picture marks the end.
                     if (couldGoOn) draw(System.nanoTime())
                     clock.endNs = clock.startNs + lastTimeNs
                     pictures.signalEnd()
@@ -134,8 +131,13 @@ class ClipRecorder(
             }
         }.getOrDefault(false)
         if (!hasPictures) clock.isCancelled = true
+    }
 
-        // What was recorded until then is kept in any case.
+    /**
+     * Saves the file after the [end]. Null when nothing usable was recorded. Also works after screen
+     * sharing has ended: everything recorded until then is kept.
+     */
+    fun finish(): RecordedClip? {
         if (hasPictures && !pictures.awaitEnd()) Log.w("Sidebook", "The end of a clip is missing")
         if (sound != null && !sound.awaitEnd(5_000)) {
             clock.isCancelled = true

@@ -420,7 +420,11 @@ internal class Capturing(private val service: CaptureService, private val graph:
         val limitMs = settings.clipSeconds * 1000L
         val isInClip = region.overlaps(tab.bounds)
         tab.look = TabLook.Recording(SystemClock.elapsedRealtime(), limitMs, isInClip)
-        val outline = if (area != null) outline(region) else null
+        var outline = if (area != null) outline(region) else null
+        fun removeOutline() {
+            outline?.let(windows::remove)
+            outline = null
+        }
         val end = CompletableDeferred<Unit>()
         endOfClip = end
         var clip: RecordedClip? = null
@@ -443,9 +447,15 @@ internal class Capturing(private val service: CaptureService, private val graph:
                         while (!ranOut && withTimeoutOrNull(1_000) { end.await() } == null) ranOut = isStorageFull()
                     }
                 } finally {
-                    // Shows that the tap was noticed. Not in the clip, which still gets its last picture.
-                    if (!isInClip) tab.look = look.copy(endedAtMs = SystemClock.elapsedRealtime())
-                    withContext(NonCancellable) { clip = withContext(encoding) { recorder.stop() } }
+                    withContext(NonCancellable) {
+                        val ended = look.copy(slim = false, endedAtMs = SystemClock.elapsedRealtime())
+                        // Shows that the tap was noticed. A tab that is in the clip waits for its last picture.
+                        if (!isInClip) tab.look = ended
+                        withContext(encoding) { recorder.end() }
+                        tab.look = ended
+                        removeOutline()
+                        clip = withContext(encoding) { recorder.finish() }
+                    }
                 }
             } catch (failure: CancellationException) {
                 throw failure
@@ -457,7 +467,7 @@ internal class Capturing(private val service: CaptureService, private val graph:
         job.join()
         recording = null
         endOfClip = null
-        outline?.let(windows::remove)
+        removeOutline()
         tab.look = restingLook()
 
         val recorded = clip ?: return beside.show(Beside.Words("The clip could not be recorded. Please try again."))
