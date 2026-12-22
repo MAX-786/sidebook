@@ -440,10 +440,12 @@ internal enum class Grip { Corner, Inside }
 
 /** What a touch at [position] holds of a selection that lies in [frame] on the screen. */
 internal fun gripOn(frame: Rect, position: Offset, dp: Float): Grip? {
-    // The handle is drawn beside the frame. Inside, the corner leaves room to move even something small.
-    val reach = if (frame.contains(position)) min(28 * dp, frame.minDimension / 3) else 28 * dp
+    val outline = outlineOf(frame, dp)
+    val (right, below) = position - outline.bottomRight
+    // Of the outline itself the corner takes a third at most, so that even a dot can be moved.
+    val isCorner = min(right, below) > -outline.minDimension / 3 && (position - frame.bottomRight).getDistance() < 28 * dp
     return when {
-        (position - frame.bottomRight).getDistance() < reach -> Grip.Corner
+        isCorner -> Grip.Corner
         frame.inflate(10 * dp).contains(position) -> Grip.Inside
         else -> null
     }

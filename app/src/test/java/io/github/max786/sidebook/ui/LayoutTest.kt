@@ -75,6 +75,20 @@ class LayoutTest {
     }
 
     @Test
+    fun `something tiny is moved by a touch that lands beside it, unless it lands on the handle`() {
+        val dot = Rect(100f, 100f, 104f, 104f)
+        for (beside in listOf(dot.center, Offset(105f, 102f), Offset(96f, 108f), Offset(110f, 95f))) {
+            assertEquals("$beside", Grip.Inside, gripOn(dot, beside, dp = 1f))
+        }
+        assertEquals(Grip.Corner, gripOn(dot, Offset(110f, 110f), dp = 1f))
+        assertEquals(Grip.Corner, gripOn(dot, Offset(120f, 122f), dp = 1f))
+        val word = Rect(100f, 100f, 200f, 120f)
+        assertEquals("its last letter", Grip.Inside, gripOn(word, Offset(190f, 112f), dp = 1f))
+        assertEquals("below its last letter", Grip.Inside, gripOn(word, Offset(190f, 125f), dp = 1f))
+        assertEquals(Grip.Corner, gripOn(word, Offset(206f, 126f), dp = 1f))
+    }
+
+    @Test
     fun `a page is read out with its number and what was typed on it`() {
         fun text(y: Float, text: String) = TextBox("$y", Frame(0f, y, 100f, 20f), text, color = 0)
         val page = Page("page", elements = listOf(text(200f, "Second"), text(40f, "First")))

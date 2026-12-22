@@ -69,12 +69,15 @@ internal fun SelectionOutline(model: LessonModel, spread: Spread?, placement: Pl
                 }
             }
         }
-        val frame = selection.onScreen(placed, placement).inflate(6.dp.toPx())
+        val frame = outlineOf(selection.onScreen(placed, placement), density)
         drawSelectionLine(Path().apply { addRect(frame) })
         drawCircle(Mark, 8.dp.toPx(), frame.bottomRight)
         drawCircle(Color.White, 8.dp.toPx(), frame.bottomRight, style = Stroke(2.dp.toPx()))
     }
 }
+
+/** The line around what lies in [frame] on the screen. The handle to resize it sits on the lower right corner. */
+internal fun outlineOf(frame: Rect, dp: Float): Rect = frame.inflate(6 * dp)
 
 private fun Selection.onScreen(placed: PlacedPage, placement: Placement): Rect = Rect(
     placement.toScreen(placed.offset + shown.topLeft),
