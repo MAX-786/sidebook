@@ -7,6 +7,8 @@ import io.github.max786.sidebook.data.Lesson
 import io.github.max786.sidebook.data.NotesRepository.Touch
 import io.github.max786.sidebook.export.NotebookFile.Change
 import io.github.max786.sidebook.inkCalled
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -380,6 +382,22 @@ class NotebookFileTest {
         phone.receive(output.toByteArray())
         assertEquals(media, phone.media(b))
         for (owner in b.inkOwners()) assertEquals("ink of $owner", phone.notes.inkFile(b.id, owner).readText())
+    }
+
+    @Test
+    fun `a file made while its lesson is written on has nothing new for the same device`() = runBlocking {
+        val lesson = tablet.lesson(tablet.notes.addNotebook("Piano", Cover.Navy).id, "A")
+        val writing = tablet.scope.launch {
+            repeat(100) {
+                tablet.notes.updateLesson(lesson.id) { it }
+                delay(1)
+            }
+        }
+        val files = List(10) { tablet.send(lesson) }
+        writing.join()
+        // Now all of them have an older version than the one that is here.
+        tablet.notes.updateLesson(lesson.id) { it }
+        for (file in files) assertFalse(tablet.file().open(file.inputStream()).hasNews)
     }
 
     @Test

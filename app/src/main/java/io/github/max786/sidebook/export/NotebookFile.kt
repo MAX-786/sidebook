@@ -54,12 +54,10 @@ class NotebookFile(private val notes: NotesRepository, private val workFolder: F
         notebookIds: Set<String> = emptySet(),
         onProgress: (Float) -> Unit = {},
     ) = withContext(Dispatchers.IO) {
-        // Remembered by both sides, to tell later which version of a lesson came from which.
-        for (id in lessonIds) notes.updateLesson(id, Touch.Nothing) { it.copy(shared = (it.shared + it.changedAt).distinct().takeLast(MOST_SHARED)) }
+        val lessons = lessonIds.mapNotNull(::share)
+        val library = notes.library.value
         // With a full storage, some of it stays in memory only. That is read from there.
         notes.flush()
-        val library = notes.library.value
-        val lessons = lessonIds.mapNotNull(library::lesson)
         val used = lessons.mapTo(HashSet()) { it.notebookId } + notebookIds
         val index = Index(
             notebooks = library.notebooks.filter { it.id in used }.map { notebook ->
@@ -100,6 +98,18 @@ class NotebookFile(private val notes: NotesRepository, private val workFolder: F
                 zip.text("$folder/${NotesRepository.LESSON_FILE}", NotesRepository.json.encodeToString(Lesson.serializer(), sent))
             }
         }
+    }
+
+    /**
+     * A lesson as it is now, to be sent. Both sides remember this version, to tell later which one came from
+     * which. That happens in one step, because the user can go on writing while a file is made.
+     */
+    private fun share(lessonId: String): Lesson? {
+        var sent: Lesson? = null
+        notes.updateLesson(lessonId, Touch.Nothing) { lesson ->
+            lesson.copy(shared = (lesson.shared + lesson.changedAt).distinct().takeLast(MOST_SHARED)).also { sent = it }
+        }
+        return sent
     }
 
     /** About how large the file for these lessons will be, in bytes. */
