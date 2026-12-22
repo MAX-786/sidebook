@@ -131,6 +131,15 @@ class PageMakerTest {
     }
 
     @Test
+    fun `a lesson that was chosen keeps the video when its first page is deleted`() {
+        val one = add(CaptureTarget.NewLesson(piano.id), at("Lesson 1")).lesson
+        val failed = add(CaptureTarget.Into(one.id, isChosen = true), at("Another view")).page
+        notes.deletePage(one.id, failed.id)
+        add(CaptureTarget.Into(one.id), at("Another view"))
+        assertEquals(listOf("Lesson 1" to 2), titles())
+    }
+
+    @Test
     fun `a new lesson that was chosen is made even when the video has notes already`() {
         val first = add(CaptureTarget.NewLesson(piano.id), at("Lesson 1")).lesson
         val second = add(CaptureTarget.NewLesson(piano.id, isChosen = true), at("Lesson 1"))

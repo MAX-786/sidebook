@@ -130,8 +130,8 @@ class PageMaker(
             }
             return (notes.lesson(lesson.id) ?: lesson) to false
         }
-        // One page is enough to say that this video belongs here, too.
-        if (!settings().lessonPerVideo || target.isChosen || lesson.hasNotesOn(title)) return lesson to false
+        // One page is enough to say that this video belongs here, too. Even one that was deleted again.
+        if (!settings().lessonPerVideo || target.isChosen || lesson.withRemoved().hasNotesOn(title)) return lesson to false
         library.lessonOn(title, lesson.notebookId)?.let { return it to false }
         return newLesson(library, lesson.notebookId, lesson.sectionId, title, moment) to true
     }
