@@ -23,8 +23,8 @@ android {
         applicationId = "io.github.max786.sidebook"
         minSdk = 29
         targetSdk = 36
-        versionCode = 2
-        versionName = "1.1.0"
+        versionCode = 3
+        versionName = "1.2.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Pen strokes are computed by native code. No Android device with a 32 bit x86 processor is left.
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
@@ -57,6 +57,15 @@ android {
         create("basic") {
             initWith(getByName("release"))
         }
+        // For Google Play. Like the one above, and it hears about new versions from the Play Store.
+        create("play") {
+            initWith(getByName("release"))
+        }
+    }
+
+    sourceSets {
+        // Everything that does not come from Google Play.
+        for (build in listOf("debug", "release", "basic")) getByName(build).kotlin.directories += "src/github/java"
     }
 
     testOptions {
@@ -115,6 +124,7 @@ dependencies {
     implementation(libs.motion.prediction)
 
     implementation(libs.media3.exoplayer)
+    "playImplementation"(libs.play.update)
 
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.kotlinx.coroutines.android)

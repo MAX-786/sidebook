@@ -219,7 +219,10 @@ private fun Screens(host: AppHost) {
         wentBack = false
     }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { tidyUp() }
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { tidyUp() }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        tidyUp()
+        graph.newVersions.look()
+    }
     val openLesson: (String, String?) -> Unit = { lessonId, pageId -> stack[stack.lastIndex] = LessonDestination(lessonId, pageId) }
     val openClip: (PageRef, Clip, Boolean) -> Unit = { ref, clip, notesHidden ->
         open(ClipDestination(ref.lessonId, ref.id, clip.id, notesHidden = notesHidden))
@@ -351,4 +354,8 @@ private fun Screens(host: AppHost) {
         val lessons = remember(library, shared) { shared.drop(1).mapNotNull(library::lesson) }
         if (lessons.isNotEmpty()) ShareDialog(shared.first(), lessons, onDismiss = { sharing = null })
     }
+    // Never in the way of a lesson: only in the library, and not while something else is going on.
+    val newVersion by graph.newVersions.offer.collectAsStateWithLifecycle()
+    val isIdle = stack.lastOrNull() == LibraryDestination && document == null && sharing == null && captureTarget == null
+    newVersion?.takeIf { isIdle }?.let { NewVersionDialog(it, onDone = graph.newVersions::answered) }
 }

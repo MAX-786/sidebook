@@ -1,5 +1,6 @@
 package io.github.max786.sidebook.data
 
+import android.util.Log
 import java.io.BufferedOutputStream
 import java.io.File
 import java.io.FileOutputStream
@@ -27,6 +28,15 @@ fun File.writeAtomically(write: (OutputStream) -> Unit) {
     } catch (failure: Throwable) {
         temporary.delete()
         throw failure
+    }
+}
+
+/** Copies a file that cannot be read, because the next change replaces it and somebody may still be able to rescue it. */
+fun File.keepDamaged() {
+    try {
+        copyTo(File("$path.damaged"), overwrite = true)
+    } catch (failure: IOException) {
+        Log.w("Sidebook", "Could not keep a copy of $name", failure)
     }
 }
 

@@ -2,7 +2,6 @@ package io.github.max786.sidebook.ui.settings
 
 import android.app.StatusBarManager
 import android.content.ComponentName
-import android.content.Intent
 import android.graphics.drawable.Icon
 import android.os.Build
 import androidx.annotation.RequiresApi
@@ -19,6 +18,7 @@ import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
@@ -48,8 +48,11 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
-import androidx.core.net.toUri
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -70,6 +73,7 @@ import io.github.max786.sidebook.data.oneLesson
 import io.github.max786.sidebook.data.placeOf
 import io.github.max786.sidebook.graph
 import io.github.max786.sidebook.ink.PageGeometry
+import io.github.max786.sidebook.ui.Links
 import io.github.max786.sidebook.ui.kit.ButtonKind
 import io.github.max786.sidebook.ui.kit.Icons
 import io.github.max786.sidebook.ui.kit.LocalNotices
@@ -81,12 +85,14 @@ import io.github.max786.sidebook.ui.kit.SwitchRow
 import io.github.max786.sidebook.ui.kit.pressable
 import io.github.max786.sidebook.ui.lesson.PaperPicker
 import io.github.max786.sidebook.ui.library.CapturePlaceDialog
+import io.github.max786.sidebook.ui.openLink
 import io.github.max786.sidebook.ui.overlay.AccessSwitch
 import io.github.max786.sidebook.ui.overlay.AskForAccess
 import io.github.max786.sidebook.ui.overlay.tabShape
 import io.github.max786.sidebook.ui.overlay.tryToOpen
 import io.github.max786.sidebook.ui.theme.Theme
 import io.github.max786.sidebook.ui.theme.Type
+import io.github.max786.sidebook.update.Origin
 
 @Composable
 fun SettingsScreen(onBack: () -> Unit, onLicences: () -> Unit, onDeleted: () -> Unit, onImport: () -> Unit, onBackup: () -> Unit) {
@@ -183,7 +189,7 @@ fun SettingsScreen(onBack: () -> Unit, onLicences: () -> Unit, onDeleted: () -> 
             }
             Section("Your notes") {
                 Text(
-                    "Everything stays on this device. Sidebook has no account and no access to the internet, so a backup is a file that you keep somewhere else.",
+                    "Everything stays on this device. Sidebook has no account and no server, so a backup is a file that you keep somewhere else.",
                     style = Type.body,
                     color = colors.inkSoft,
                 )
@@ -199,11 +205,37 @@ fun SettingsScreen(onBack: () -> Unit, onLicences: () -> Unit, onDeleted: () -> 
                     onDeleted,
                 )
             }
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("Sidebook ${BuildConfig.VERSION_NAME}, free and open source", style = Type.meta, color = colors.inkSoft)
-                SbButton("Licences", onLicences, kind = ButtonKind.Quiet, modifier = Modifier.padding(top = 10.dp))
+            if (!Origin.IS_PLAY) Section("New versions") {
+                SwitchRow(
+                    "Tell me about new versions", settings.tellsNewVersions, { on -> set { it.copy(tellsNewVersions = on) } },
+                    detail = "Looks at GitHub once a day. Nothing about you or your notes is sent.",
+                )
             }
+            About(onLicences)
         }
+    }
+}
+
+@Composable
+private fun About(onLicences: () -> Unit) {
+    val context = LocalContext.current
+    val notices = LocalNotices.current
+    val soft = Theme.colors.inkSoft
+    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            SbButton("Support Sidebook", { context.openLink(Links.SUPPORT, notices) }, kind = ButtonKind.Quiet, icon = Icons.Heart)
+            SbButton("Licences", onLicences, kind = ButtonKind.Quiet)
+        }
+        val credit = buildAnnotatedString {
+            append("Made with love by ")
+            withStyle(SpanStyle(color = Theme.colors.ink, textDecoration = TextDecoration.Underline)) { append("MAX-786") }
+        }
+        Box(
+            Modifier.pressable(RoundedCornerShape(12.dp), label = "Open on GitHub") { context.openLink(Links.AUTHOR, notices) }
+                .heightIn(min = 48.dp).padding(horizontal = 14.dp),
+            contentAlignment = Alignment.Center,
+        ) { Text(credit, style = Type.body, color = soft) }
+        Text("Sidebook ${BuildConfig.VERSION_NAME}, free for personal use", style = Type.meta, color = soft)
     }
 }
 
@@ -384,14 +416,14 @@ private fun AccessSection() {
                 if (canFindVideo) "Allowed" else "Allow",
                 canFindVideo,
             ) { change(AccessSwitch.Video) }
-        } else {
+        } else if (!Origin.IS_PLAY) {
             val notices = LocalNotices.current
             ActionRow(
                 "Find my place in the video",
                 "$gains Only the full version of Sidebook can do this. It is installed over this one, and your notes stay.",
                 "Get it",
                 isDone = true,
-            ) { if (!context.tryToOpen(Intent(Intent.ACTION_VIEW, FULL_VERSION.toUri()))) notices.show(FULL_VERSION) }
+            ) { context.openLink(Links.FULL_VERSION, notices) }
         }
     }
 }
@@ -411,6 +443,3 @@ private fun ActionRow(title: String, detail: String, action: String, isDone: Boo
         SbButton(action, onClick, kind = if (isDone) ButtonKind.Quiet else ButtonKind.Primary)
     }
 }
-
-/** Explains the full version and how to install it. */
-private const val FULL_VERSION = "https://github.com/MAX-786/sidebook#the-full-version"

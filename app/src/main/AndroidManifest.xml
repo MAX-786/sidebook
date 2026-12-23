@@ -2,7 +2,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-    <!-- There is no INTERNET permission: nothing can leave the device unless you share it. -->
+    <!-- Only to look for a new version, see Origin.kt. The build for Google Play does without it. -->
+    <uses-permission android:name="android.permission.INTERNET" />
 
     <!-- The tab above other apps -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />

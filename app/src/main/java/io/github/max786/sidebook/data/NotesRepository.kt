@@ -647,6 +647,8 @@ class NotesRepository(
             if (file.exists()) json.decodeFromString(NotebookIndex.serializer(), file.readText()) else NotebookIndex()
         } catch (failure: Exception) {
             Log.e(TAG, "Could not read the list of notebooks", failure)
+            // The lessons come back without it, but the names and the sections are only in there.
+            File(root, "library.json").keepDamaged()
             NotebookIndex()
         }
         return Library(loaded = true, notebooks = index.notebooks).withLessons(lessons)

@@ -59,6 +59,13 @@ data class Settings(
     val lastNotebookId: String? = null,
     /** Short explanations that were shown once and need not come back. */
     val hintsSeen: Set<String> = emptySet(),
+
+    // New versions
+    val tellsNewVersions: Boolean = true,
+    val versionLookedAt: Long = 0,
+    /** The version that the user was told about last, and when that was. */
+    val versionDeclined: Int = 0,
+    val versionDeclinedAt: Long = 0,
 ) {
     val drawWithFinger: Boolean get() = fingerDraws ?: !penSeen
 
@@ -206,6 +213,7 @@ class SettingsStore(private val file: File, scope: CoroutineScope) {
         if (file.exists()) json.decodeFromString(Settings.serializer(), file.readText()) else Settings()
     } catch (failure: Exception) {
         Log.w("Sidebook", "Could not read settings, starting with the defaults", failure)
+        file.keepDamaged()
         Settings()
     }
 }
