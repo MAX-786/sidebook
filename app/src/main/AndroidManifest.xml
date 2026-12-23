@@ -2,7 +2,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-    <!-- Only to look for a new version, see Origin.kt. The build for Google Play does without it. -->
+    <!-- Only to look for a new version, see Origin.kt. -->
     <uses-permission android:name="android.permission.INTERNET" />
 
     <!-- The tab above other apps -->

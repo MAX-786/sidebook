@@ -11,11 +11,10 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
-/** The newest version there is. Outside of Google Play, this is what the file latest.json in the repository says. */
+/** The newest version there is, as the file latest.json in the repository tells it. */
 @Serializable
 data class NewVersion(
     val versionCode: Int,
-    /** Google Play only tells the number. */
     val versionName: String? = null,
     /** What is new, in a few short sentences. */
     val news: List<String> = emptyList(),
@@ -36,8 +35,10 @@ class NewVersions(
     private val settings: SettingsStore,
     private val scope: CoroutineScope,
     private val installed: Int,
+    /** This app was made for Google Play, so only what is there counts. */
+    private val fromPlay: Boolean = false,
     private val now: () -> Long = System::currentTimeMillis,
-    private val ask: suspend () -> NewVersion?,
+    private val ask: suspend () -> NewVersion,
 ) {
     private val found = MutableStateFlow<NewVersion?>(null)
     private var looking: Job? = null
@@ -58,7 +59,7 @@ class NewVersions(
                 return@launch
             }
             settings.update { it.copy(versionLookedAt = now()) }
-            if (newest == null || newest.versionCode <= installed) return@launch
+            if (newest.versionCode <= installed || fromPlay && !newest.isOnPlay) return@launch
             val current = settings.value
             if (current.versionDeclined == newest.versionCode && isWithin(current.versionDeclinedAt, WEEK_MS)) return@launch
             found.value = newest

@@ -20,9 +20,9 @@ class NewVersionsTest {
     private val hour = 60L * 60 * 1000
     private var time = 1_800_000_000_000
     private var asked = 0
-    private var answer: () -> NewVersion? = { NewVersion(4) }
+    private var answer: () -> NewVersion = { NewVersion(4) }
 
-    private fun TestScope.versions() = NewVersions(settings(), backgroundScope, installed = 3, { time }) { asked++; answer() }
+    private fun TestScope.versions() = NewVersions(settings(), backgroundScope, 3, now = { time }) { asked++; answer() }
     private fun TestScope.settings() = SettingsStore(File(folder.root, "settings.json"), backgroundScope)
 
     private fun TestScope.look(versions: NewVersions) = versions.look().also { runCurrent() }
@@ -69,10 +69,22 @@ class NewVersionsTest {
     }
 
     @Test
+    fun `the app from Google Play waits until the version is there`() = runTest {
+        val versions = NewVersions(settings(), backgroundScope, 3, fromPlay = true, now = { time }) { answer() }
+        answer = { NewVersion(4, playVersionCode = 3) }
+        look(versions)
+        assertNull(versions.offer.value)
+        answer = { NewVersion(4, playVersionCode = 4) }
+        time += 25 * hour
+        look(versions)
+        assertEquals(4, versions.offer.value?.versionCode)
+    }
+
+    @Test
     fun `nothing is asked when it is switched off`() = runTest {
         val settings = settings()
         settings.update { it.copy(tellsNewVersions = false) }
-        look(NewVersions(settings, backgroundScope, 3, { time }) { asked++; answer() })
+        look(NewVersions(settings, backgroundScope, 3, now = { time }) { asked++; answer() })
         assertEquals(0, asked)
     }
 

@@ -52,7 +52,7 @@ class AppGraph(val app: Application) {
     val notebookFile = NotebookFile(notes, incoming)
     val capture = CaptureControl(settings) { !notes.library.value.loaded || notes.lesson(it) != null }
     val arrivals = Arrivals()
-    val newVersions = NewVersions(settings, scope, BuildConfig.VERSION_CODE) { Origin.newest(app) }
+    val newVersions = NewVersions(settings, scope, BuildConfig.VERSION_CODE, Origin.IS_PLAY) { Origin.newest() }
     val outbox = Outbox(app, notes, notebookFile, PdfFile(notes, images, app.cacheDir) { PagePainter(app) })
 
     /** Here, so that work that goes on without a window can still tell how it ended. */

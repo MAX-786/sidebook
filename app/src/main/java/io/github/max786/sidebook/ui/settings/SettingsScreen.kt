@@ -205,10 +205,10 @@ fun SettingsScreen(onBack: () -> Unit, onLicences: () -> Unit, onDeleted: () -> 
                     onDeleted,
                 )
             }
-            if (!Origin.IS_PLAY) Section("New versions") {
+            Section("New versions") {
                 SwitchRow(
                     "Tell me about new versions", settings.tellsNewVersions, { on -> set { it.copy(tellsNewVersions = on) } },
-                    detail = "Looks at GitHub once a day. Nothing about you or your notes is sent.",
+                    detail = "Looks once a day, in a small file on GitHub. Nothing about you or your notes is sent.",
                 )
             }
             About(onLicences)
@@ -224,6 +224,7 @@ private fun About(onLicences: () -> Unit) {
     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             SbButton("Support Sidebook", { context.openLink(Links.SUPPORT, notices) }, kind = ButtonKind.Quiet, icon = Icons.Heart)
+            SbButton("Privacy", { context.openLink(Links.PRIVACY, notices) }, kind = ButtonKind.Quiet)
             SbButton("Licences", onLicences, kind = ButtonKind.Quiet)
         }
         val credit = buildAnnotatedString {

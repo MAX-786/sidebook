@@ -32,6 +32,8 @@ object Links {
      */
     const val SUPPORT = "$REPOSITORY/blob/main/SUPPORT.md"
 
+    const val PRIVACY = "$REPOSITORY/blob/main/PRIVACY.md"
+
     /** Explains the full version and how to install it. */
     const val FULL_VERSION = "$REPOSITORY#the-full-version"
     const val DOWNLOAD = "$REPOSITORY/releases/latest/download/sidebook.apk"

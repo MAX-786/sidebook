@@ -20,8 +20,7 @@ Notes leave the device only when you send, export, print or back them up yoursel
 
 ## The internet
 
-- **The app from Google Play** has no permission to use the internet. It asks the Play Store on your device whether there is a new version.
-- **The app from GitHub** reads one small public file from GitHub, once a day at most, to see whether there is a new version. It sends nothing about you, your notes or your device model. As with every connection, GitHub sees the IP address that the request comes from. [GitHub's privacy statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement) applies to that. You can turn this off in the settings under "New versions".
+The only thing Sidebook asks the internet for is whether there is a new version. Once a day at most, it reads [one small public file](latest.json) on GitHub. It sends nothing about you, your notes or your device model. As with every connection, GitHub sees the IP address that the request comes from. [GitHub's privacy statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement) applies to that. You can turn this off in the settings under "New versions".
 
 Links in the app open in your browser, and only when you tap them.
 

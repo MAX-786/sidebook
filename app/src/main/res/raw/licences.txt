@@ -14,8 +14,6 @@ Guava. Copyright The Guava Authors.
 
 JSpecify. Copyright The JSpecify Authors.
 
-The app from Google Play also contains the Play In-App Update library. Copyright Google LLC, under the Play Core Software Development Kit Terms of Service (https://developer.android.com/guide/playcore/license).
-
 Abseil and Ink Stroke Modeler, which are parts of Ink. Copyright The Abseil Authors and Google LLC.
 
 Another part of Ink is Protocol Buffers, copyright 2008 Google Inc., under the BSD 3-Clause License printed below. In it is utf8_range, copyright 2019 Yibo Cai and 2022 Google LLC, under the MIT License printed below.

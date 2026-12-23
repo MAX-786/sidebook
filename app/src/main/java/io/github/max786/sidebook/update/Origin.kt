@@ -1,22 +1,23 @@
 package io.github.max786.sidebook.update
 
-import android.content.Context
+import io.github.max786.sidebook.BuildConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 
-/** Where this build comes from: a download from GitHub. */
+/** Where this build comes from, and where it hears about new versions. */
 object Origin {
-    const val IS_PLAY = false
+    /** From Google Play, and not from GitHub. */
+    const val IS_PLAY = BuildConfig.IS_PLAY
 
     private const val LATEST = "https://raw.githubusercontent.com/MAX-786/sidebook/main/latest.json"
     private const val PATIENCE_MS = 10_000
     private const val MOST_CHARS = 20_000
 
     /** Reads a small public file. This is all that the app ever asks the internet for, and it sends nothing about the user. */
-    suspend fun newest(@Suppress("UNUSED_PARAMETER") context: Context): NewVersion? = withContext(Dispatchers.IO) {
+    suspend fun newest(): NewVersion = withContext(Dispatchers.IO) {
         val connection = URL(LATEST).openConnection() as HttpURLConnection
         try {
             connection.connectTimeout = PATIENCE_MS

@@ -12,7 +12,6 @@ motionPrediction = "1.0.1"
 media3 = "1.11.2"
 serialization = "1.13.0"
 coroutines = "1.11.0"
-playUpdate = "2.1.0"
 junit = "4.13.2"
 androidxTest = "1.7.0"
 androidxJunit = "1.3.0"
@@ -43,8 +42,6 @@ ink-rendering = { module = "androidx.ink:ink-rendering", version.ref = "ink" }
 ink-strokes = { module = "androidx.ink:ink-strokes", version.ref = "ink" }
 ink-storage = { module = "androidx.ink:ink-storage", version.ref = "ink" }
 motion-prediction = { module = "androidx.input:input-motionprediction", version.ref = "motionPrediction" }
-
-play-update = { module = "com.google.android.play:app-update", version.ref = "playUpdate" }
 
 media3-exoplayer = { module = "androidx.media3:media3-exoplayer", version.ref = "media3" }
 
