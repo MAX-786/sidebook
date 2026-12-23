@@ -139,6 +139,8 @@ The whole [privacy policy](PRIVACY.md) is short, too.
 
 Sidebook is made by one person in their free time. A star, a word to a friend and [a report when something goes wrong](https://github.com/MAX-786/sidebook/issues/new) all help. [More ways to help](SUPPORT.md)
 
+If you want to give something, you can do it once or every month, with any amount: [sponsor MAX-786 on GitHub](https://github.com/sponsors/MAX-786).
+
 ## Building it
 
 You need JDK 17 and the Android SDK.
