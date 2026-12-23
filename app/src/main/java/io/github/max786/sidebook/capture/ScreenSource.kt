@@ -57,6 +57,13 @@ class ScreenSource(private val projection: MediaProjection, size: ScreenSize) {
     private var recorder: FrameListener? = null
     private val waiting = ArrayDeque<() -> Unit>()
 
+    /** What is still black by now is a dark slide, or an app that shows itself to nobody. */
+    private val takeBlack = Runnable {
+        if (isReleased || !on || hasFrame) return@Runnable
+        hasFrame = true
+        handOut(System.nanoTime())
+    }
+
     /**
      * The screen was turned, and what it shows lies small in the middle of the picture. From Android 14
      * on, this is known before the first such picture. The rest of the app learns it a good deal later.
@@ -106,10 +113,19 @@ class ScreenSource(private val projection: MediaProjection, size: ScreenSize) {
             // The first frame of a display that was just turned on can arrive before the GPU has painted
             // all of it, and what is missing is black. This thread has nothing else to do.
             Thread.sleep(PAINTED_AFTER_MS)
+            // A busy device takes longer for that, or sends a black frame ahead.
+            if (painter.isBlack(matrix, size)) {
+                if (!handler.hasCallbacks(takeBlack)) handler.postDelayed(takeBlack, STAYS_BLACK_MS)
+                return
+            }
             hasFrame = true
         }
+        handOut(texture.timestamp)
+    }
+
+    private fun handOut(timeNs: Long) {
         while (waiting.isNotEmpty()) waiting.removeFirst().invoke()
-        recorder?.onFrame(texture.timestamp)
+        recorder?.onFrame(timeNs)
         turnOffIfUnused()
     }
 
@@ -118,6 +134,7 @@ class ScreenSource(private val projection: MediaProjection, size: ScreenSize) {
         on = true
         // The texture still holds an old picture.
         hasFrame = false
+        handler.removeCallbacks(takeBlack)
         isTurned = false
         display.surface = surface
     }
@@ -186,6 +203,7 @@ class ScreenSource(private val projection: MediaProjection, size: ScreenSize) {
         size = now
         handler.post {
             hasFrame = false
+            handler.removeCallbacks(takeBlack)
             isTurned = false
             texture.setDefaultBufferSize(now.width, now.height)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -243,5 +261,6 @@ class ScreenSource(private val projection: MediaProjection, size: ScreenSize) {
         /** Usually a few hundredths of a second. A device that is busy with a video can take seconds. */
         const val FIRST_FRAME_MS = 6_000L
         const val PAINTED_AFTER_MS = 50L
+        const val STAYS_BLACK_MS = 300L
     }
 }

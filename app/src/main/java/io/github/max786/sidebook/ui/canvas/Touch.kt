@@ -57,7 +57,7 @@ open class SurfaceTouch(val viewport: Viewport, view: View, private val scope: C
      * reported as two devices, that hand seems to come down again whenever the pen has lifted.
      */
     fun isRestingHand(first: PointerInputChange): Boolean {
-        if (first.type != PointerType.Touch) return false
+        if (!first.isFinger) return false
         val comesDown = event.actionMasked == MotionEvent.ACTION_DOWN || event.actionMasked == MotionEvent.ACTION_POINTER_DOWN
         return !comesDown || event.eventTime - penSeenAt < 200
     }
@@ -93,6 +93,10 @@ open class SurfaceTouch(val viewport: Viewport, view: View, private val scope: C
 
 val PointerInputChange.isPen: Boolean
     get() = type == PointerType.Stylus || type == PointerType.Eraser
+
+/** Tools that touch the screen in place of the user, such as Voice Access, do not say what they are. */
+val PointerInputChange.isFinger: Boolean
+    get() = type == PointerType.Touch || type == PointerType.Unknown
 
 /** True for a pen or a mouse near the screen that does not touch it. */
 internal val MotionEvent.isHovering: Boolean

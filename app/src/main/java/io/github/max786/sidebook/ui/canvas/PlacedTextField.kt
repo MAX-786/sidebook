@@ -39,7 +39,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerInputScope
-import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalDensity
@@ -158,7 +157,7 @@ fun PlacedTextField(
 /** A finger that drags the text moves it. Holding still first selects words, as in any text field. */
 private suspend fun PointerInputScope.dragWithFinger(onDrag: (Offset) -> Unit, onEnd: () -> Unit) = awaitEachGesture {
     val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-    if (down.type != PointerType.Touch) return@awaitEachGesture
+    if (!down.isFinger) return@awaitEachGesture
     var way = Offset.Zero
     var isDrag = false
     while (true) {

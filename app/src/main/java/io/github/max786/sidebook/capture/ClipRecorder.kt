@@ -31,8 +31,8 @@ class ClipRecorder(
     private val target: File,
     /** The user wants sound, and RECORD_AUDIO is granted. */
     withSound: Boolean,
-    /** Asked for every picture, on the thread of the screen. */
-    private val isHeldTheSame: () -> Boolean,
+    /** False once the device is turned or locked. Asked for every picture, on the thread of the screen. */
+    private val isAsBefore: () -> Boolean,
     /** Called on any thread when recording cannot go on. What there is can still be saved. */
     private val onFailed: () -> Unit,
 ) : ScreenSource.FrameListener {
@@ -90,10 +90,10 @@ class ClipRecorder(
         if (timeNs - lastDrawnNs >= SHORTEST_GAP_NS) drawOrGiveUp(timeNs) else drawAgainIn(CATCH_UP_MS)
     }
 
-    /** A turned screen would lie on its side in the clip. The picture before it is the last one. */
+    /** A turned screen would lie on its side in the clip, and a locked one is black. The picture before it is the last one. */
     private fun canGoOn(): Boolean {
         if (isClosed) return false
-        if (!screen.isTurned && isHeldTheSame()) return true
+        if (!screen.isTurned && isAsBefore()) return true
         isClosed = true
         onFailed()
         return false

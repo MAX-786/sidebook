@@ -78,6 +78,7 @@ import io.github.max786.sidebook.ui.canvas.drawSelectionLine
 import io.github.max786.sidebook.ui.canvas.fit
 import io.github.max786.sidebook.ui.canvas.follow
 import io.github.max786.sidebook.ui.canvas.isCancelled
+import io.github.max786.sidebook.ui.canvas.isFinger
 import io.github.max786.sidebook.ui.canvas.isPen
 import io.github.max786.sidebook.ui.canvas.landingPen
 import io.github.max786.sidebook.ui.canvas.pinch
@@ -478,7 +479,7 @@ private suspend fun PointerInputScope.handleTouches(touch: TouchState) = awaitEa
         // There is nothing to write on after the last page.
         touch.spread == null -> pen = navigate(touch, first)
         touch.isRestingHand(first) -> Unit
-        model.writing && first.type == PointerType.Touch && (touch.settings.drawWithFinger || touch.canMoveAt(first.position)) ->
+        model.writing && first.isFinger && (touch.settings.drawWithFinger || touch.canMoveAt(first.position)) ->
             pen = useTool(touch, first)
         // A mouse writes too. Only the first button: the others are for scrolling and menus.
         model.writing && first.type == PointerType.Mouse && touch.event.buttonState and MotionEvent.BUTTON_PRIMARY.inv() == 0 ->
@@ -515,7 +516,7 @@ private suspend fun AwaitPointerEventScope.useTool(touch: TouchState, first: Poi
             model.finishText()
             model.clearSelection()
             // A finger may be the first of two that only zoom.
-            if (first.type != PointerType.Touch) model.use(placed.ref.id)
+            if (!first.isFinger) model.use(placed.ref.id)
             val pen = touch.settings.pen
             val tool = if (model.tool == Tool.Highlighter) InkTool.Highlighter else InkTool.Pen
             val brush = if (tool == InkTool.Highlighter) tool.brush(pen.highlighterColor, pen.highlighterSize) else tool.brush(pen.color, pen.penSize)

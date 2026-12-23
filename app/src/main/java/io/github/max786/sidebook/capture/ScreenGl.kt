@@ -136,9 +136,15 @@ internal class ScreenPainter {
         GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
     }
 
-    /** The whole screen at full size. */
-    fun read(matrix: FloatArray, screen: ScreenSize): Bitmap {
-        val (width, height) = screen
+    /** Whether there is nothing but black, going by a thousand points. */
+    fun isBlack(matrix: FloatArray, screen: ScreenSize): Boolean {
+        val colors = IntArray(40 * 25)
+        read(matrix, screen, 40, 25).getPixels(colors, 0, 40, 0, 0, 40, 25)
+        return colors.all { it and 0xFFFFFF == 0 }
+    }
+
+    /** The whole screen, at full size unless told otherwise. */
+    fun read(matrix: FloatArray, screen: ScreenSize, width: Int = screen.width, height: Int = screen.height): Bitmap {
         val ids = IntArray(2)
         GLES20.glGenTextures(1, ids, 0)
         GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, ids[0])
@@ -150,7 +156,7 @@ internal class ScreenPainter {
         try {
             check(GLES20.glCheckFramebufferStatus(GLES20.GL_FRAMEBUFFER) == GLES20.GL_FRAMEBUFFER_COMPLETE) { "Framebuffer is not complete" }
             // Pixels are read from the bottom row up, so the picture is drawn upside down.
-            draw(matrix, IntRect(0, 0, width, height), screen, width, height, upsideDown = true)
+            draw(matrix, IntRect(0, 0, screen.width, screen.height), screen, width, height, upsideDown = true)
             val pixels = ByteBuffer.allocateDirect(width * height * 4).order(ByteOrder.nativeOrder())
             GLES20.glReadPixels(0, 0, width, height, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, pixels)
             return Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).apply {

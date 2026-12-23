@@ -9,6 +9,7 @@ import android.graphics.Bitmap
 import android.media.projection.MediaProjection
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
 import android.view.View
@@ -86,6 +87,7 @@ internal class Capturing(private val service: CaptureService, private val graph:
     private val settings get() = graph.settings.value
     private val windows = OverlayWindows(service, ::screenChanged)
     private val playback = Playback(service)
+    private val power = service.getSystemService(PowerManager::class.java)
     private val pages = PageMaker(graph.notes, { settings }, graph.images::keep)
     private val tab = EdgeTab(windows, graph.settings, ::onTap, ::openPanel)
     private val beside = BesideWindow(windows, tab, scope)
@@ -469,7 +471,7 @@ internal class Capturing(private val service: CaptureService, private val graph:
                     val file = File(clips, "${newId()}.mp4")
                     ClipRecorder(
                         share.screen, share.projection, service.applicationInfo.uid, region, file, sound == Sound.On,
-                        isHeldTheSame = { windows.isTurned == isTurned },
+                        isAsBefore = { windows.isTurned == isTurned && power.isInteractive },
                         onFailed = { end.complete(Unit) },
                     )
                 }
