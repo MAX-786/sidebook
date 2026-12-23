@@ -90,7 +90,9 @@ internal fun SelectionBar(
     model: LessonModel,
     spread: Spread?,
     placement: Placement,
-    /** Where buttons can be, between the bar at the top and what lies below the page. */
+    /** Where pages can be seen. */
+    seen: Rect,
+    /** Where buttons can be, between the bar at the top and what lies below or beside the page. */
     free: Rect,
     onOpenClip: (PageRef, Clip) -> Unit,
 ) {
@@ -98,6 +100,8 @@ internal fun SelectionBar(
     val placed = spread?.pages?.firstOrNull { it.ref.id == selection.pageId } ?: return
     if (selection.shift != Offset.Zero || selection.scale != 1f) return
     val frame = selection.onScreen(placed, placement)
+    // The pages were moved on.
+    if (!frame.overlaps(seen)) return
     val element = model.selectedElement()
     val hasColor = selection.strokes.isNotEmpty() || element is TextBox || selection.elementIds.size > 1
     var picksColor by remember(selection.pageId, selection.elementIds) { mutableStateOf(false) }

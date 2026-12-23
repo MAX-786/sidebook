@@ -1,5 +1,6 @@
 package io.github.max786.sidebook.ui.library
 
+import android.util.Log
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -45,6 +46,7 @@ import io.github.max786.sidebook.data.NotesRepository.Touch
 import io.github.max786.sidebook.data.Page
 import io.github.max786.sidebook.data.Section
 import io.github.max786.sidebook.data.Settings
+import io.github.max786.sidebook.data.combineLessons
 import io.github.max786.sidebook.data.newId
 import io.github.max786.sidebook.data.nextCover
 import io.github.max786.sidebook.graph
@@ -57,6 +59,8 @@ import io.github.max786.sidebook.ui.lesson.RenameDialog
 import io.github.max786.sidebook.ui.theme.Theme
 import io.github.max786.sidebook.ui.theme.color
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import java.io.IOException
 
 /** What the library asks the rest of the app to do. */
 class LibraryActions(
@@ -135,6 +139,7 @@ fun LibraryScreen(
         }
     }
     val notices = LocalNotices.current
+    val capture = graph.capture
 
     fun search(text: String?) {
         words = text
@@ -188,6 +193,34 @@ fun LibraryScreen(
         val deleted = notes.deleteLessons(lessons.map { it.id })
         choice = null
         notices.show(if (lessons.size == 1) "Lesson deleted" else "${lessons.size} lessons deleted", "Undo") { notes.restore(deleted) }
+    }
+
+    /** What is chosen becomes one lesson, for example when every capture from a video began a new one. */
+    fun combine(ids: List<String>) {
+        choice = null
+        if (ids.size < 2) return
+        val others = ids.drop(1)
+        val aimedAt = capture.lastLessonId?.takeIf { it in others }
+        val video = aimedAt?.let(notes::lesson)?.source?.takeIf { it.url != null }
+        fun aimBack() {
+            if (aimedAt != null && notes.lesson(aimedAt) != null) capture.follow(ids.take(1), aimedAt)
+        }
+        // It must not stop half way when this screen closes.
+        graph.scope.launch {
+            // At once, because the tab can be used in the meantime.
+            capture.follow(others, ids.first(), video)
+            try {
+                val undo = notices.whileBusy("Combining the lessons") { notes.combineLessons(ids) }
+                notices.show("${ids.size} lessons are one now", "Undo") {
+                    undo()
+                    aimBack()
+                }
+            } catch (failure: IOException) {
+                Log.w("Sidebook", "Could not combine lessons", failure)
+                aimBack()
+                notices.show("Not all of these lessons could be combined. The storage may be full.")
+            }
+        }
     }
 
     fun deleteNotebook() {
@@ -318,12 +351,14 @@ fun LibraryScreen(
                 onClose = { choice = null },
                 onMove = { dialog = LibraryDialog.MoveLessons(library.inBookOrder(chosen.lessonIds)) },
                 onBring = { section -> move(library.inBookOrder(chosen.lessonIds), notebook.id, section.id) },
+                onCombine = { combine(library.inBookOrder(chosen.lessonIds)) },
                 onShare = {
                     val ids = library.inBookOrder(chosen.lessonIds)
                     actions.onShare(library.nameOf(ids), ids)
                     choice = null
                 },
                 onDelete = { delete(chosen.lessonIds.mapNotNull(library::lesson)) },
+                width = maxWidth,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .navigationBarsPadding()
@@ -359,6 +394,7 @@ internal sealed interface LibraryDialog {
     data class NewLesson(val notebookId: String, val sectionId: String?) : LibraryDialog
     data class RenameLesson(val lesson: Lesson) : LibraryDialog
     data class MoveLessons(val lessonIds: List<String>) : LibraryDialog
+    data object CapturePlace : LibraryDialog
 }
 
 @Composable
@@ -433,6 +469,7 @@ private fun LibraryDialogs(
             onMove(dialog.lessonIds, notebookId, sectionId)
             onDismiss()
         }
+        LibraryDialog.CapturePlace -> CapturePlaceDialog(library, onDismiss)
     }
 }
 

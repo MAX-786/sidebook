@@ -313,14 +313,21 @@ private suspend fun AwaitPointerEventScope.erase(touch: ClipTouch, first: Pointe
     model.erase(at, start, start, radius, whole)
     touch.eraser = first.position
     try {
-        return follow(touch, first) { change ->
+        // The first of two fingers erases nothing, and neither does the hand that holds the pen.
+        val onPinch = {
+            touch.eraser = null
+            model.cancelErasing()
+        }
+        val end = follow(touch, first, onPinch) { change ->
             for (position in change.historical.map { it.position } + change.position) {
                 val point = touch.toPoints(position)
                 model.erase(at, last, point, radius, whole)
                 last = point
             }
             touch.eraser = change.position
-        }.pen
+        }
+        if (!first.isPen && end.pen != null) model.cancelErasing()
+        return end.pen
     } finally {
         touch.eraser = null
         model.endGesture()

@@ -287,6 +287,47 @@ class NotesRepository(
         else lesson.copy(pages = lesson.pages.take(index) + page + lesson.pages.drop(index), removed = removed)
     }
 
+    /**
+     * Adds copies of some pages to the end of another lesson, together with their pictures, clips and ink. They get new
+     * ids, because the lesson they come from can come back from the trash with the old ones. [change] can add what they
+     * would lose without that lesson. Returns the new pages, in the same order. When it fails, for example because the
+     * storage is full, nothing is left of them.
+     */
+    suspend fun copyPages(fromId: String, pageIds: Set<String>, toId: String, change: (Page) -> Page = { it }): List<Page> {
+        var copies = emptyList<Page>()
+        writes.exclusively {
+            val from = lesson(fromId) ?: throw IOException("$fromId is gone")
+            val pages = from.pages.filter { it.id in pageIds }.map(change)
+            val copied = SecondVersion.of(from.copy(pages = pages, removed = emptyList()), toId, from.title)
+            synchronized(moving) {
+                val source = folderOf(fromId)
+                val target = folderOf(toId)
+                // After a lesson was divided and combined again, the same files are there already, and in use.
+                val files = copied.lesson.mediaNames().map { File(source, "media/$it") to File(target, "media/$it") }
+                    .filter { (here, there) -> here.exists() && here.length() != there.length() }
+                if (files.sumOf { (here, _) -> here.length() } + RESERVE > root.usableSpace) throw IOException("Not enough free storage")
+                try {
+                    for ((here, there) in files) here.copyTo(there, overwrite = true)
+                    copied.copyInk(source, target)
+                } catch (failure: IOException) {
+                    for ((_, there) in files) there.delete()
+                    copied.forEachInk { _, new -> File(target, "ink/$new.ink").delete() }
+                    throw failure
+                }
+            }
+            copies = copied.lesson.pages
+            updateLesson(toId) { it.copy(pages = it.pages + copies) }
+            // What was written since this began is in no file yet.
+            copied.forEachInk { old, new -> unsavedInk(fromId, old)?.let { saveInk(toId, new, it) } }
+        }
+        if (!flush()) {
+            val ids = copies.mapTo(HashSet()) { it.id }
+            updateLesson(toId, Touch.Nothing) { lesson -> lesson.copy(pages = lesson.pages.filterNot { it.id in ids }) }
+            throw IOException("The copied pages cannot be written")
+        }
+        return copies
+    }
+
     /** Pass the result to [restore] to undo this. */
     fun deleteLessons(ids: List<String>): Deleted {
         val before = state.getAndUpdate { library -> library.copy(lessons = library.lessons.filterNot { it.id in ids }) }
@@ -660,6 +701,9 @@ class NotesRepository(
     companion object {
         private const val TAG = "Sidebook"
         private const val INK_CACHE_SIZE = 48
+
+        /** Stays free, so that there is always room for writing. */
+        private const val RESERVE = 50L * 1024 * 1024
         private const val DAY_MS = 24L * 60 * 60 * 1000
         private const val KEEP_UNUSED_MS = 3 * DAY_MS
         private const val DELETED_FILE = "deleted.json"

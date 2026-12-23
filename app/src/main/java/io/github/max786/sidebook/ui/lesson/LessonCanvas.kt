@@ -1,27 +1,43 @@
 package io.github.max786.sidebook.ui.lesson
 
+import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
+import androidx.compose.animation.core.DecayAnimationSpec
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.rememberSplineBasedDecay
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
@@ -35,10 +51,13 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.AwaitPointerEventScope
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.PointerType
@@ -53,9 +72,17 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.ScrollAxisRange
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.scrollBy
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.verticalScrollAxisRange
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.toSize
 import io.github.max786.sidebook.data.Clip
@@ -69,13 +96,13 @@ import io.github.max786.sidebook.ink.PageGeometry
 import io.github.max786.sidebook.ink.bounds
 import io.github.max786.sidebook.ink.brush
 import io.github.max786.sidebook.ink.rect
+import io.github.max786.sidebook.ui.canvas.Filling
 import io.github.max786.sidebook.ui.canvas.SurfaceTouch
 import io.github.max786.sidebook.ui.canvas.Viewport
 import io.github.max786.sidebook.ui.canvas.WetInkLayer
 import io.github.max786.sidebook.ui.canvas.awaitPen
 import io.github.max786.sidebook.ui.canvas.drawEraser
 import io.github.max786.sidebook.ui.canvas.drawSelectionLine
-import io.github.max786.sidebook.ui.canvas.fit
 import io.github.max786.sidebook.ui.canvas.follow
 import io.github.max786.sidebook.ui.canvas.isCancelled
 import io.github.max786.sidebook.ui.canvas.isFinger
@@ -83,8 +110,11 @@ import io.github.max786.sidebook.ui.canvas.isPen
 import io.github.max786.sidebook.ui.canvas.landingPen
 import io.github.max786.sidebook.ui.canvas.pinch
 import io.github.max786.sidebook.ui.canvas.write
+import io.github.max786.sidebook.ui.kit.Icons
 import io.github.max786.sidebook.ui.theme.Theme
+import io.github.max786.sidebook.ui.theme.Type
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.abs
@@ -93,6 +123,10 @@ import kotlin.math.floor
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.round
+
+/** The name that a [Viewport] has for all pages one below the other. */
+internal const val COLUMN = "column"
 
 /**
  * The open pages, and every touch on them. A pen writes. Fingers move, zoom and turn pages, or
@@ -102,8 +136,9 @@ import kotlin.math.min
 @Composable
 fun LessonCanvas(
     model: LessonModel,
+    /** With a [pager] they are turned one by one. Without, there is only one, a column with all pages. */
     spreads: List<Spread>,
-    pager: PagerState,
+    pager: PagerState?,
     viewport: Viewport,
     settings: Settings,
     actions: CanvasActions,
@@ -113,22 +148,37 @@ fun LessonCanvas(
 ) {
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
-    val current = spreads.getOrNull(pager.currentPage)
+    val current = spreads.getOrNull(pager?.currentPage ?: 0)
     val view = LocalView.current
     val touch = remember(model, pager, viewport, view) { TouchState(model, pager, viewport, view, scope) }
     touch.spreads = spreads
     touch.settings = settings
     touch.dp = density.density
     touch.actions = actions
+    touch.decay = rememberSplineBasedDecay()
 
-    LaunchedEffect(current?.key, current?.size) { if (current != null) viewport.openAfterWriting(current.key, current.size) }
+    if (pager == null) {
+        SideEffect { if (current != null) touch.arrange(current) }
+    } else {
+        LaunchedEffect(current?.key, current?.size) { if (current != null) viewport.openAfterWriting(current.key, current.size) }
+        LaunchedEffect(touch) { snapshotFlow { touch.isTurning }.collect { if (!it) viewport.forgetLeft() } }
+    }
 
     // Buttons and text fields lie on top of the area that watches for ink, so touches on them
     // never reach it.
     Box(modifier.fillMaxSize().clipToBounds().onSizeChanged { touch.size = it.toSize() }) {
         InkArea(touch, spreads, afterLastPage)
-        val free = viewport.area.copy(left = 0f, right = touch.size.width)
-        SelectionBar(model, current, viewport.placement, free, onOpenClip = actions::onOpenClip)
+        // Only what is selected or typed has to follow every movement of the pages.
+        if (model.selection != null) {
+            val seen = viewport.area.copy(left = 0f, right = touch.size.width)
+            // The page numbers lie on pages that are as wide as the screen.
+            val free = when {
+                viewport.filling == Filling.Whole -> seen
+                touch.size.width > touch.size.height -> seen.copy(left = 44 * touch.dp)
+                else -> seen.copy(bottom = seen.bottom - 72 * touch.dp)
+            }
+            SelectionBar(model, current, viewport.placement, seen, free, onOpenClip = actions::onOpenClip)
+        }
         TextLayer(model, current, viewport, touch.size)
     }
 }
@@ -158,26 +208,49 @@ private fun InkArea(touch: TouchState, spreads: List<Spread>, afterLastPage: @Co
         Modifier
             .fillMaxSize()
             .motionEventSpy { touch.see(it) }
-            .pointerInput(touch) { handleTouches(touch) },
+            .pointerInput(touch) { handleTouches(touch) }
+            .pointerInput(touch) { handleWheel(touch) }
+            .then(if (pager == null) Modifier.scrollsFor(touch) else Modifier),
     ) {
-        // The number of the first page of each spread. The last one is that of a page that could still be added.
-        val numbers = remember(spreads) { spreads.runningFold(1) { number, spread -> number + spread.pages.size } }
-        HorizontalPager(
-            state = pager,
-            userScrollEnabled = false,
-            beyondViewportPageCount = 1,
-            key = { spreads.getOrNull(it)?.key ?: "end" },
-            modifier = Modifier.fillMaxSize(),
-        ) { index ->
-            val spread = spreads.getOrNull(index)
-            if (spread == null) afterLastPage() else SpreadView(model, spread, viewport, numbers[index], count = numbers.last() - 1)
+        if (pager == null) {
+            val column = spreads.firstOrNull()
+            if (column == null) afterLastPage() else {
+                ColumnView(model, column, viewport)
+                Foot(touch, column)
+            }
+        } else {
+            // The number of the first page of each spread. The last one is that of a page that could still be added.
+            val numbers = remember(spreads) { spreads.runningFold(1) { number, spread -> number + spread.pages.size } }
+            HorizontalPager(
+                state = pager,
+                userScrollEnabled = false,
+                beyondViewportPageCount = 1,
+                key = { spreads.getOrNull(it)?.key ?: "end" },
+                modifier = Modifier.fillMaxSize(),
+            ) { index ->
+                val spread = spreads.getOrNull(index)
+                if (spread == null) afterLastPage() else SpreadView(model, spread, viewport, numbers[index], count = numbers.last() - 1)
+            }
         }
 
-        val current = spreads.getOrNull(pager.currentPage)
-        val placement = viewport.placement
         WetInkLayer(touch.wet)
-        SelectionOutline(model, current, placement)
+        if (model.selection != null) SelectionOutline(model, spreads.getOrNull(pager?.currentPage ?: 0), viewport.placement)
         TouchMarks(touch)
+    }
+}
+
+/** The page of the [column] that one looks at. */
+internal fun Viewport.pageInSight(column: Spread, current: String?): PlacedPage {
+    val sight = sight
+    return column.pageInSight(sight.top, sight.bottom, current, isAtStart, isAtEnd)
+}
+
+/** Lets a screen reader scroll the pages. */
+private fun Modifier.scrollsFor(touch: TouchState) = semantics {
+    verticalScrollAxisRange = ScrollAxisRange({ touch.viewport.passed }, { touch.viewport.length })
+    scrollBy { _, y ->
+        touch.scrollBy(y)
+        true
     }
 }
 
@@ -186,9 +259,8 @@ private fun InkArea(touch: TouchState, spreads: List<Spread>, afterLastPage: @Co
 private fun SpreadView(model: LessonModel, spread: Spread, viewport: Viewport, number: Int, count: Int) {
     val density = LocalDensity.current
     val isOpen = viewport.openKey == spread.key
-    val awaiting by LocalContext.current.graph.capture.awaitingPicture.collectAsState()
     // A page that was just put beside the open one gets its room later, when nothing is written.
-    val base = if (isOpen) viewport.base else fit(spread.size, viewport.area)
+    val base = if (isOpen) viewport.base else viewport.baseFor(spread.size)
     val drawScale = base.scale * if (isOpen) viewport.sharpZoom else 1f
     val dark = Theme.colors.isDark
     Box(
@@ -196,7 +268,8 @@ private fun SpreadView(model: LessonModel, spread: Spread, viewport: Viewport, n
             .fillMaxSize()
             .wrapContentSize(Alignment.TopStart, unbounded = true)
             .graphicsLayer {
-                val placement = if (isOpen) viewport.placement else base
+                // On its way out, a page stays as it was.
+                val placement = if (isOpen) viewport.placement else viewport.leftAt(spread.key) ?: base
                 transformOrigin = TransformOrigin(0f, 0f)
                 translationX = placement.origin.x
                 translationY = placement.origin.y
@@ -206,27 +279,12 @@ private fun SpreadView(model: LessonModel, spread: Spread, viewport: Viewport, n
             .size(with(density) { (spread.size.width * drawScale).toDp() }, with(density) { (spread.size.height * drawScale).toDp() }),
     ) {
         spread.pages.forEachIndexed { i, placed ->
-            val ref = placed.ref
-            LaunchedEffect(ref.lessonId, ref.id) { model.loadInk(ref) }
-            val edit = model.editing?.takeIf { it.pageId == ref.id }
-            val selection = model.selection?.takeIf { it.pageId == ref.id && (it.shift != Offset.Zero || it.scale != 1f) }
             Box(
                 Modifier
                     .offset { IntOffset((placed.offset.x * drawScale).toInt(), (placed.offset.y * drawScale).toInt()) }
-                    .shadow(if (dark) 0.dp else 5.dp, clip = false)
-                    .semantics { contentDescription = inWords(ref.page, number + i, count, model.notesHidden) },
+                    .shadow(if (dark) 0.dp else 5.dp, clip = false),
             ) {
-                PageView(
-                    ref = ref,
-                    ink = { model.inkOf(ref.id).orEmpty() },
-                    scale = drawScale,
-                    asPicture = isOpen,
-                    notesHidden = model.notesHidden,
-                    lifted = selection,
-                    modifier = if (awaiting == ref.id) Modifier.awaitsPicture(ref) else Modifier,
-                    awaitsPicture = awaiting == ref.id,
-                    typing = edit?.box?.id,
-                )
+                OpenPage(model, placed.ref, drawScale, number + i, count, asPicture = isOpen)
                 if (spread.pages.size == 2 && placed.offset.y == 0f && spread.pages[1].offset.y == 0f) {
                     Spine(onRight = i == 0, Modifier.matchParentSize())
                 }
@@ -234,6 +292,127 @@ private fun SpreadView(model: LessonModel, spread: Spread, viewport: Viewport, n
         }
     }
 }
+
+/** The pages of a column that are in sight, and the next ones above and below. */
+@Composable
+private fun ColumnView(model: LessonModel, column: Spread, viewport: Viewport) {
+    val near by remember(column, viewport) {
+        derivedStateOf {
+            val area = viewport.area
+            val placement = viewport.placement
+            val top = placement.toPoints(Offset(0f, -0.75f * area.height)).y
+            val bottom = placement.toPoints(Offset(0f, area.bottom + 0.75f * area.height)).y
+            column.pages.indices.filter { column.pages[it].bounds.run { this.bottom > top && this.top < bottom } }
+        }
+    }
+    val drawScale = viewport.base.scale * viewport.sharpZoom
+    val line = Theme.colors.line
+    for (index in near) {
+        val placed = column.pages.getOrNull(index) ?: continue
+        key(placed.ref.id) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    // Each page by itself: all of them together would be longer than anything can be laid out.
+                    .wrapContentSize(Alignment.TopStart, unbounded = true)
+                    .graphicsLayer {
+                        val placement = viewport.placement
+                        val corner = placement.toScreen(placed.offset)
+                        val scale = placement.scale / drawScale
+                        // Between two pixels everything on the page would be blurred.
+                        val isAtRest = abs(scale - 1f) < 0.0001f
+                        transformOrigin = TransformOrigin(0f, 0f)
+                        translationX = if (isAtRest) round(corner.x) else corner.x
+                        translationY = if (isAtRest) round(corner.y) else corner.y
+                        scaleX = scale
+                        scaleY = scale
+                    }
+                    .drawBehind {
+                        if (index == 0) return@drawBehind
+                        // The line between this page and the one before.
+                        val gap = (placed.offset.y - column.pages[index - 1].bounds.bottom) * drawScale
+                        drawRect(line, Offset(-placed.offset.x * drawScale, -gap), Size(column.size.width * drawScale, gap))
+                    },
+            ) {
+                OpenPage(model, placed.ref, drawScale, index + 1, column.pages.size, asPicture = true)
+            }
+        }
+    }
+}
+
+/** A page with everything that is done to it at the moment. It is page [number] of [count]. */
+@Composable
+private fun OpenPage(model: LessonModel, ref: PageRef, scale: Float, number: Int, count: Int, asPicture: Boolean) {
+    LaunchedEffect(ref.lessonId, ref.id) { model.loadInk(ref) }
+    val awaiting by LocalContext.current.graph.capture.awaitingPicture.collectAsState()
+    val edit = model.editing?.takeIf { it.pageId == ref.id }
+    val selection = model.selection?.takeIf { it.pageId == ref.id && (it.shift != Offset.Zero || it.scale != 1f) }
+    PageView(
+        ref = ref,
+        ink = { model.inkOf(ref.id).orEmpty() },
+        scale = scale,
+        asPicture = asPicture,
+        notesHidden = model.notesHidden,
+        lifted = selection,
+        modifier = Modifier
+            .semantics { contentDescription = inWords(ref.page, number, count, model.notesHidden) }
+            .then(if (awaiting == ref.id) Modifier.awaitsPicture(ref) else Modifier),
+        awaitsPicture = awaiting == ref.id,
+        typing = edit?.box?.id,
+    )
+}
+
+/** What comes after the last page of a column: pulled up and held, it becomes a page. */
+@Composable
+private fun Foot(touch: TouchState, column: Spread) {
+    val viewport = touch.viewport
+    val colors = Theme.colors
+    val isPulled by remember(touch) { derivedStateOf { touch.held > 0f } }
+    Column(
+        Modifier
+            .fillMaxSize()
+            .wrapContentSize(Alignment.TopCenter, unbounded = true)
+            .graphicsLayer {
+                translationX = viewport.area.center.x - touch.size.width / 2
+                translationY = round(viewport.placement.toScreen(Offset(0f, column.size.height)).y)
+            }
+            .padding(top = 20.dp)
+            .clearAndSetSemantics {
+                if (!viewport.canPull) {
+                    contentDescription = LAST_MARKED
+                    return@clearAndSetSemantics
+                }
+                contentDescription = "Add a page"
+                role = Role.Button
+                onClick {
+                    touch.actions.onEndTapped()
+                    true
+                }
+            },
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        if (viewport.canPull) {
+            Box(
+                Modifier.size(36.dp).drawBehind {
+                    val stroke = 2.dp.toPx()
+                    val inset = Offset(stroke / 2, stroke / 2)
+                    val ring = Size(size.width - stroke, size.height - stroke)
+                    drawArc(colors.inkFaint, 0f, 360f, useCenter = false, inset, ring, style = Stroke(stroke))
+                    drawArc(colors.ink, -90f, 360f * touch.held, useCenter = false, inset, ring, style = Stroke(stroke, cap = StrokeCap.Round))
+                },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.Plus, null, tint = colors.inkSoft, modifier = Modifier.size(20.dp))
+            }
+            Text(if (isPulled) "Keep holding" else "Pull up to add a page", style = Type.labelSmall, color = colors.inkSoft)
+        } else {
+            Text(LAST_MARKED, style = Type.labelSmall, color = colors.inkSoft)
+        }
+    }
+}
+
+private const val LAST_MARKED = "That was the last marked page"
 
 /** What is read out for a page: its number, and what was typed on it from top to bottom, unless that is hidden. */
 internal fun inWords(page: Page, number: Int, count: Int, notesHidden: Boolean): String {
@@ -297,7 +476,8 @@ private fun TouchMarks(touch: TouchState) {
 @Stable
 internal class TouchState(
     val model: LessonModel,
-    val pager: PagerState,
+    /** Null while the pages lie one below the other. */
+    val pager: PagerState?,
     viewport: Viewport,
     view: View,
     scope: CoroutineScope,
@@ -305,6 +485,7 @@ internal class TouchState(
     var spreads: List<Spread> = emptyList()
     var settings: Settings = Settings()
     lateinit var actions: CanvasActions
+    lateinit var decay: DecayAnimationSpec<Float>
     var size by mutableStateOf(Size.Zero)
     var eraser by mutableStateOf<Offset?>(null)
     var loop by mutableStateOf<List<Offset>>(emptyList())
@@ -315,7 +496,33 @@ internal class TouchState(
     /** The key of the pages that were tapped last. Null behind the last page. */
     private var lastTapped: String? = null
 
-    val spread: Spread? get() = spreads.getOrNull(pager.currentPage)
+    /** True while the pages glide on after the fingers have let go. */
+    var isGliding = false
+        private set
+
+    /** How much of the time has passed for which the end has to be held up to add a page, from 0 to 1. */
+    var held by mutableFloatStateOf(0f)
+        private set
+    private var holding: Job? = null
+
+    /** True when this touch has added a page. It does nothing more then, until it is lifted. */
+    private var isSpent = false
+
+    /** True when this touch has stopped pages that were gliding. */
+    private var isCatch = false
+
+    /** The column as the viewport shows it. */
+    private var arranged: Spread? = null
+
+    val spread: Spread? get() = spreads.getOrNull(pager?.currentPage ?: 0)
+
+    /** True where there is nothing to write on: after the last page. What is selected can reach that far. */
+    fun isAfterPages(position: Offset): Boolean {
+        val spread = spread ?: return true
+        if (pager != null || toPoints(position).y <= spread.size.height) return false
+        return !model.writing || model.tool != Tool.Select || gripAt(position) == null
+    }
+
     fun erases(change: PointerInputChange) = model.tool == Tool.Eraser || penErases(change)
 
     /** Where a touch at [position] takes hold of what is selected. */
@@ -337,19 +544,130 @@ internal class TouchState(
 
     /** A page that is still turning lies flat at once, so that the ink ends up where the pen is. */
     override fun holdStill() {
-        val target = pager.targetPage
+        letGo()
+        val target = pager?.targetPage
         super.holdStill()
+        if (pager == null || target == null) return
         if (pager.currentPage != target || isTurning) pager.requestScrollToPage(target)
         turnedTo(target)
         // A new size of the open pages waits for a pause.
         spread?.let { if (it.key != viewport.openKey) viewport.open(it.key, it.size) }
     }
 
+    // Pages one below the other
+
+    /** Shows a column in which pages may have come, gone or changed. What is in sight stays where it is. */
+    fun arrange(column: Spread) {
+        val old = arranged
+        arranged = column
+        if (old == null || viewport.openKey != COLUMN) return viewport.open(COLUMN, column.size)
+        if (old === column) return
+        val seen = viewport.pageInSight(old, model.currentPageId)
+        val same = column.pages.firstOrNull { it.ref.id == seen.ref.id }
+        val (from, to) = if (same != null) {
+            // What is at the top of the screen stays there, also when the page has another shape now.
+            val part = ((viewport.sight.top - seen.offset.y) / seen.ref.page.height).coerceIn(0f, 1f)
+            seen.partway(part) to same.partway(part)
+        } else {
+            // The next one takes the place of a page that is gone.
+            val index = old.pages.indexOf(seen)
+            val next = (old.pages.drop(index) + old.pages.take(index).asReversed())
+                .firstNotNullOfOrNull { before -> column.pages.firstOrNull { it.ref.id == before.ref.id } }
+            seen.offset to (next?.offset ?: Offset.Zero)
+        }
+        // Most changes are only about what is on a page. They must not stop pages that glide.
+        if (from != to || column.size != old.size) viewport.rearrange(column.size, from, to)
+    }
+
+    private fun PlacedPage.partway(part: Float) = offset + Offset(0f, part * ref.page.height)
+
+    /** The page one looks at is the current one. */
+    fun look() {
+        if (pager != null) return
+        val id = viewport.pageInSight(spread ?: return, model.currentPageId).ref.id
+        if (id != model.currentPageId) model.touched(id)
+    }
+
+    /** Has to be called before the first finger does anything. */
+    fun begin() {
+        isSpent = false
+        isCatch = isGliding
+    }
+
+    override fun pinch(center: Offset, pan: Offset, change: Float) {
+        if (isSpent) return
+        super.pinch(center, pan, change)
+        moved()
+    }
+
+    override fun pan(by: Offset) {
+        if (isSpent) return
+        super.pan(by)
+        moved()
+    }
+
+    private fun moved() {
+        look()
+        if (viewport.pull > 64 * dp) hold() else letGo()
+    }
+
+    /** Pulled up far enough and held there for a moment, the end becomes another page. */
+    private fun hold() {
+        if (holding != null) return
+        holding = scope.launch {
+            launch { animate(0f, 1f, animationSpec = tween(HOLD_MS, easing = LinearEasing)) { value, _ -> held = value } }
+            delay(HOLD_MS.toLong())
+            isSpent = true
+            view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+            actions.onEndTapped()
+        }
+    }
+
+    private fun letGo() {
+        holding?.cancel()
+        holding = null
+        held = 0f
+    }
+
+    override fun settle() {
+        letGo()
+        if (!isSpent) return super.settle()
+        // First the screen goes to the new page. If there is none, for example on a full tablet, the end comes back.
+        move {
+            delay(500)
+            viewport.settle()
+        }
+    }
+
+    override fun release(velocity: Velocity) {
+        val speed = Offset(velocity.x, velocity.y)
+        if (isSpent || viewport.filling == Filling.Whole || viewport.pull > 0f || speed.getDistance() < 60 * dp) return settle()
+        letGo()
+        val jumps = model.jumps
+        move {
+            isGliding = true
+            try {
+                // A button can lead to another page in the meantime.
+                viewport.fling(speed, decay) { if (model.jumps == jumps) look() else stopMotion() }
+            } finally {
+                isGliding = false
+            }
+            viewport.settle()
+        }
+    }
+
+    fun scrollBy(dy: Float) = move {
+        viewport.scrollBy(dy)
+        look()
+    }
+
+    // Pages beside each other
+
     /** True while the screen shows parts of two pages. */
-    val isTurning: Boolean get() = abs(pager.currentPageOffsetFraction) > 0.001f
+    val isTurning: Boolean get() = pager != null && abs(pager.currentPageOffsetFraction) > 0.001f
 
     fun dragPage(dx: Float) {
-        pager.dispatchRawDelta(-dx)
+        pager?.dispatchRawDelta(-dx)
     }
 
     /**
@@ -357,6 +675,7 @@ internal class TouchState(
      * It came down when page [from] was open or being turned to, so quick swipes turn a page each.
      */
     fun releasePage(from: Int, moved: Float, velocity: Float) {
+        if (pager == null) return
         val fast = abs(velocity) > 450 * dp
         val position = pager.currentPage + pager.currentPageOffsetFraction
         val target = when {
@@ -368,6 +687,7 @@ internal class TouchState(
     }
 
     fun turnTo(index: Int) {
+        if (pager == null) return
         val target = index.coerceIn(0, (pager.pageCount - 1).coerceAtLeast(0))
         turnedTo(target)
         move {
@@ -395,7 +715,8 @@ internal class TouchState(
             return
         }
         lastTapped = spread?.key
-        if (spread == null) {
+        if (spread == null || isOnFoot(position)) {
+            lastTapped = null
             actions.onEndTapped()
             return
         }
@@ -427,6 +748,13 @@ internal class TouchState(
         }
     }
 
+    /** What says that a page can be added also answers to a tap. */
+    private fun isOnFoot(position: Offset): Boolean {
+        val column = spread.takeIf { pager == null } ?: return false
+        val top = viewport.placement.toScreen(Offset(0f, column.size.height)).y
+        return position.y in top..top + 110 * dp && abs(position.x - viewport.area.center.x) < 120 * dp
+    }
+
     /** Waits until it is certain that no second tap follows. That one would zoom, and nothing else. */
     private fun ifNotTwice(act: () -> Unit) = move {
         viewport.settle()
@@ -441,15 +769,18 @@ internal class TouchState(
 
     /** A tap with two fingers undoes, with three it redoes. */
     override fun onFingersTapped(count: Int) {
-        if (!model.writing) return
+        if (!model.writing || isCatch) return
         if (count == 2) model.undo() else if (count == 3) model.redo()
     }
 
     /** Two fingers turn the page too, also while one finger draws. */
-    override fun onSwiped(dx: Float) = turnTo(pager.currentPage + if (dx < 0) 1 else -1)
+    override fun onSwiped(dx: Float) {
+        if (pager != null) turnTo(pager.currentPage + if (dx < 0) 1 else -1)
+    }
 
     private companion object {
         const val DOUBLE_TAP_MS = 320L
+        const val HOLD_MS = 600
     }
 }
 
@@ -474,11 +805,12 @@ private suspend fun PointerInputScope.handleTouches(touch: TouchState) = awaitEa
     val first = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
     val model = touch.model
     var pen: PointerInputChange? = null
+    touch.begin()
     when {
         first.isPen -> pen = first
-        // There is nothing to write on after the last page.
-        touch.spread == null -> pen = navigate(touch, first)
         touch.isRestingHand(first) -> Unit
+        // A finger that stops gliding pages does not draw.
+        touch.isAfterPages(first.position) || (touch.isGliding && first.isFinger) -> pen = navigate(touch, first)
         model.writing && first.isFinger && (touch.settings.drawWithFinger || touch.canMoveAt(first.position)) ->
             pen = useTool(touch, first)
         // A mouse writes too. Only the first button: the others are for scrolling and menus.
@@ -490,9 +822,25 @@ private suspend fun PointerInputScope.handleTouches(touch: TouchState) = awaitEa
     while (true) pen = usePen(touch, pen ?: awaitPen() ?: break)
 }
 
+/** A wheel moves the pages up and down. So do two fingers on a touchpad, which newer versions of Android tell apart. */
+private suspend fun PointerInputScope.handleWheel(touch: TouchState) = awaitPointerEventScope {
+    while (true) {
+        val event = awaitPointerEvent()
+        val isPad = event.type == PointerEventType.PanStart || event.type == PointerEventType.PanMove || event.type == PointerEventType.PanEnd
+        if ((event.type != PointerEventType.Scroll && !isPad) || !touch.viewport.goesOn || touch.viewport.isInUse) continue
+        val way = event.changes.fold(Offset.Zero) { sum, change ->
+            sum + if (isPad) change.historical.fold(change.panOffset) { all, past -> all + past.panOffset } else change.scrollDelta * (64f * touch.dp)
+        }
+        event.changes.forEach { it.consume() }
+        touch.stopMotion()
+        touch.viewport.pan(-way, pulls = false)
+        touch.look()
+    }
+}
+
 private suspend fun AwaitPointerEventScope.usePen(touch: TouchState, first: PointerInputChange): PointerInputChange? {
     touch.holdStill()
-    if (touch.spread == null) return navigate(touch, first)
+    if (touch.isAfterPages(first.position)) return navigate(touch, first)
     touch.actions.onPenSeen()
     if (!touch.model.writing) touch.model.startWriting()
     return useTool(touch, first)
@@ -538,7 +886,12 @@ private suspend fun AwaitPointerEventScope.erase(touch: TouchState, first: Point
     model.erase(placed.ref.id, last, last, radius, whole)
     touch.eraser = first.position
     try {
-        return follow(touch, first) { change ->
+        // The first of two fingers erases nothing, and neither does the hand that holds the pen.
+        val onPinch = {
+            touch.eraser = null
+            model.cancelGesture()
+        }
+        val end = follow(touch, first, onPinch) { change ->
             for (past in change.historical) {
                 val point = touch.toPoints(past.position) - placed.offset
                 model.erase(placed.ref.id, last, point, radius, whole)
@@ -548,7 +901,9 @@ private suspend fun AwaitPointerEventScope.erase(touch: TouchState, first: Point
             model.erase(placed.ref.id, last, point, radius, whole)
             last = point
             touch.eraser = change.position
-        }.pen
+        }
+        if (!first.isPen && end.pen != null) model.cancelGesture()
+        return end.pen
     } finally {
         touch.eraser = null
         model.endGesture()
@@ -646,29 +1001,32 @@ private suspend fun AwaitPointerEventScope.placeText(touch: TouchState, first: P
     return end.pen
 }
 
-/** One finger turns pages, or moves the page when it is zoomed in. Returns the pen when it takes over. */
+/** One finger moves the pages up and down, or turns them. Returns the pen when it takes over. */
 private suspend fun AwaitPointerEventScope.navigate(touch: TouchState, first: PointerInputChange): PointerInputChange? {
     first.consume()
-    val from = touch.pager.targetPage
+    val from = touch.pager?.targetPage ?: 0
+    // A finger also catches pages that are still turning or gliding.
+    var moving = touch.isGliding
+    var turning = touch.isTurning
     touch.stopMotion()
     val velocity = VelocityTracker()
     velocity.addPointerInputChange(first)
     var moved = Offset.Zero
-    // A finger also catches a page that is still turning.
-    var turning = touch.isTurning
-    var moving = false
     var ignored = false
+    // The hand that holds the pen comes down before it, and is not always still.
+    val slop = viewConfiguration.touchSlop * if (first.isFinger && touch.isPenNear) 3 else 1
     while (true) {
         val event = awaitPointerEvent(PointerEventPass.Initial)
         if (event.isCancelled) {
-            if (turning) touch.turnTo(touch.pager.currentPage) else touch.settle()
+            if (turning) touch.turnTo(touch.pager?.currentPage ?: 0) else touch.settle()
             return null
         }
         // What looked like a finger was the hand holding the pen.
         val pen = event.landingPen()
         event.changes.forEach { it.consume() }
         if (pen != null) return pen
-        if (event.changes.count { it.pressed } > 1) {
+        // A hand can rest beside the pen.
+        if (!first.isPen && event.changes.count { it.pressed } > 1) {
             // A page lies flat before two fingers zoom it.
             if (turning) touch.holdStill()
             return pinch(touch)
@@ -679,26 +1037,30 @@ private suspend fun AwaitPointerEventScope.navigate(touch: TouchState, first: Po
                 touch.releasePage(from, moved.x, velocity.calculateVelocity().x)
                 return null
             }
+            velocity.addPointerInputChange(change)
             // Also when the finger only stopped what was still moving.
-            touch.settle()
+            touch.release(if (moving) velocity.calculateVelocity() else Velocity.Zero)
             val isTap = !moving && !ignored && change.uptimeMillis - first.uptimeMillis < viewConfiguration.longPressTimeoutMillis
-            if (isTap) touch.tap(change.position, change.uptimeMillis)
+            // The hand that holds the pen adds no page.
+            val isHand = first.isFinger && touch.isPenNear && touch.isAfterPages(first.position)
+            if (isTap && !isHand) touch.tap(change.position, change.uptimeMillis)
             return null
         }
         velocity.addPointerInputChange(change)
         val step = change.positionChangeIgnoreConsumed()
         moved += step
-        if (!turning && !moving && !ignored && moved.getDistance() > viewConfiguration.touchSlop) {
+        if (!turning && !moving && !ignored && moved.getDistance() > slop) {
             when {
-                touch.viewport.isZoomed -> moving = true
+                touch.viewport.isZoomed || touch.pager == null -> moving = true
                 abs(moved.x) > abs(moved.y) -> {
                     touch.model.finishText()
                     turning = true
                 }
+                touch.viewport.goesOn -> moving = true
                 else -> ignored = true
             }
         }
         if (turning) touch.dragPage(step.x)
-        if (moving) touch.viewport.pan(step)
+        if (moving) touch.pan(step)
     }
 }

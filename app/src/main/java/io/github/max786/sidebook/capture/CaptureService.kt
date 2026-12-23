@@ -141,7 +141,7 @@ class CaptureService : Service() {
 
     /** Takes the place of the tab when Android has ended the sharing and does not let the tab stay. */
     internal fun offerToGoOn(target: CaptureTarget) {
-        val again = CaptureActivity.startFromOutside(this, target)
+        val again = CaptureActivity.goOn(this, target)
         notifications.notify(
             PAUSED,
             NotificationCompat.Builder(this, runningChannel())

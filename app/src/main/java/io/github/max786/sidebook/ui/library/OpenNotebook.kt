@@ -50,15 +50,20 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.github.max786.sidebook.capture.Access
 import io.github.max786.sidebook.capture.CaptureTarget
 import io.github.max786.sidebook.data.Hit
 import io.github.max786.sidebook.data.Lesson
 import io.github.max786.sidebook.data.Library
 import io.github.max786.sidebook.data.Notebook
 import io.github.max786.sidebook.data.Section
+import io.github.max786.sidebook.data.lessonsToContinue
+import io.github.max786.sidebook.data.oneLesson
 import io.github.max786.sidebook.data.placeOf
 import io.github.max786.sidebook.data.search
 import io.github.max786.sidebook.data.sectionForNew
+import io.github.max786.sidebook.data.shortenedInWords
 import io.github.max786.sidebook.graph
 import io.github.max786.sidebook.ui.kit.ButtonKind
 import io.github.max786.sidebook.ui.kit.Icons
@@ -209,7 +214,7 @@ internal fun OpenNotebook(
                                 onSearch = { onQuery("") }, onDelete, actions, onChoice, onDialog,
                             )
                             Entry.HowTo -> HowItWorks(Modifier.animateItem())
-                            Entry.Shortcuts -> Shortcuts(notebook, lessons, side.takeIf { tabsAbove }, actions, onDialog, Modifier.animateItem())
+                            Entry.Shortcuts -> Shortcuts(library, notebook, lessons, side.takeIf { tabsAbove }, actions, onDialog, Modifier.animateItem())
                             is Entry.Heading -> SectionHeading(
                                 entry.section,
                                 entry.lessons,
@@ -287,6 +292,7 @@ private fun NothingFound(query: String) {
 /** The quickest ways on from here. */
 @Composable
 private fun Shortcuts(
+    library: Library,
     notebook: Notebook,
     lessons: List<Lesson>,
     margin: Dp?,
@@ -296,9 +302,17 @@ private fun Shortcuts(
 ) {
     val last = remember(lessons) { lessons.filter { it.pages.isNotEmpty() }.maxByOrNull { it.usedAt }?.takeIf { lessons.size > 1 } }
     val flagged = remember(lessons) { lessons.sumOf { lesson -> lesson.pages.count { it.flagged } } }
+    val settings by LocalContext.current.graph.settings.state.collectAsStateWithLifecycle()
+    val one = settings.oneLesson(library)
     Chips(margin, modifier) {
+        // Large letters need more room before the first letters of a name can be read.
+        val longest = (if (margin == null) 360.dp else 250.dp) * LocalDensity.current.fontScale.coerceAtLeast(1f)
+        if (one != null) {
+            // What was set once is easily forgotten, and it decides where the notes end up.
+            val name = one.lesson?.title ?: "a new lesson"
+            SbChip("Captures go to $name", { onDialog(LibraryDialog.CapturePlace) }, Modifier.widthIn(max = longest), icon = Icons.Capture)
+        }
         if (last != null) {
-            val longest = if (margin == null) 360.dp else 250.dp
             SbChip("Continue ${last.title}", { actions.onOpenLesson(last.id, null, false) }, Modifier.widthIn(max = longest), icon = Icons.Forward)
         }
         if (flagged > 0) SbChip("Practise ${countOf(flagged, "marked page")}", { actions.onPractice(notebook.id, null) }, icon = Icons.FlagOn)
@@ -338,7 +352,8 @@ private fun Header(
     onChoice: (Choice) -> Unit,
     onDialog: (LibraryDialog) -> Unit,
 ) {
-    val notes = LocalContext.current.graph.notes
+    val context = LocalContext.current
+    val notes = context.graph.notes
     var menu by remember { mutableStateOf(false) }
     val section = notebook.sectionForNew()
 
@@ -379,12 +394,60 @@ private fun Header(
         if (capturing) {
             SbButton("Stop capturing", actions.onStopCapture, kind = ButtonKind.Quiet, icon = Icons.Stop)
         } else {
-            SbButton(
-                "Start capturing",
-                { actions.onStartCapture(CaptureTarget.NewLesson(notebook.id, section?.id)) },
-                kind = ButtonKind.Capture,
-                icon = Icons.Capture,
-            )
+            val settings by context.graph.settings.state.collectAsStateWithLifecycle()
+            val begun = remember(library, notebook.id, settings.captureLessonId) { library.lessonsToContinue(notebook.id, settings.captureLessonId) }
+            val one = settings.oneLesson(library)
+            val kept = one?.lesson
+            var asks by remember { mutableStateOf(false) }
+            fun start(target: CaptureTarget) {
+                asks = false
+                actions.onStartCapture(target)
+            }
+            val another = CaptureTarget.NewLesson(notebook.id, section?.id, isChosen = true)
+            val begin = {
+                when {
+                    // That everything goes to another notebook may be forgotten by now.
+                    kept != null -> if (kept.notebookId == notebook.id) start(CaptureTarget.Into(kept.id, isChosen = true)) else asks = true
+                    one != null -> start(another)
+                    // With the name of the video, its lesson is found without a question.
+                    begun.isEmpty() || Access.canFindVideo(context) -> start(another.copy(isChosen = false))
+                    else -> asks = true
+                }
+            }
+            Box(propagateMinConstraints = true) {
+                SbButton("Start capturing", begin, kind = ButtonKind.Capture, icon = Icons.Capture)
+                Popover(asks, onDismiss = { asks = false }) {
+                    if (kept != null) {
+                        MenuItem(
+                            "Continue ${kept.title.shortenedInWords(48)}",
+                            { start(CaptureTarget.Into(kept.id, isChosen = true)) },
+                            icon = Icons.Capture,
+                            detail = library.placeOf(kept),
+                        )
+                    }
+                    for (lesson in begun) {
+                        MenuItem(
+                            "Continue ${lesson.title.shortenedInWords(48)}",
+                            { start(CaptureTarget.Into(lesson.id, isChosen = true)) },
+                            icon = Icons.Capture,
+                            detail = listOfNotNull(notebook.section(lesson.sectionId)?.name, countOf(lesson.pages.size, "page")).joinToString(", "),
+                        )
+                    }
+                    MenuItem("New lesson", { start(another) }, icon = Icons.Plus, detail = "For another video")
+                    if (one == null) {
+                        MenuDivider()
+                        MenuItem(
+                            "One lesson for several videos",
+                            {
+                                asks = false
+                                onDialog(LibraryDialog.CapturePlace)
+                            },
+                            icon = Icons.Combine,
+                            detail = "Choose where everything goes",
+                        )
+                    }
+                }
+            }
         }
     }
 
@@ -421,11 +484,15 @@ internal fun ChoiceBar(
     onClose: () -> Unit,
     onMove: () -> Unit,
     onBring: (Section) -> Unit,
+    onCombine: () -> Unit,
     onShare: () -> Unit,
     onDelete: () -> Unit,
+    /** Of the window. A small phone has no room for every word. */
+    width: Dp,
     modifier: Modifier = Modifier,
 ) {
     val colors = Theme.colors
+    val isNarrow = width < 440.dp
     val count = choice.lessonIds.size
     val shape = RoundedCornerShape(20.dp)
     Row(
@@ -440,16 +507,21 @@ internal fun ChoiceBar(
             when {
                 choice.into != null -> "Choose lessons for ${choice.into.name}"
                 count == 0 -> "Choose lessons"
+                isNarrow -> "$count"
                 else -> "$count chosen"
             },
             style = Type.label,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f, fill = false).padding(start = 4.dp, end = 8.dp).widthIn(min = 116.dp),
+            modifier = Modifier.weight(1f, fill = false).padding(start = 4.dp, end = 8.dp)
+                .widthIn(min = if (isNarrow && choice.into == null) 24.dp else 116.dp),
         )
         if (choice.into != null) {
             SbButton(if (count == 0) "Bring here" else "Bring $count here", { onBring(choice.into) }, enabled = count > 0)
         } else {
+            if (width >= 600.dp) SbButton("Combine", onCombine, Modifier.padding(end = 6.dp), ButtonKind.Quiet, Icons.Combine, enabled = count > 1)
+            // On a phone the words need its place, as long as there is nothing to combine.
+            else if (!isNarrow || count > 1) SbIconButton(Icons.Combine, "Combine into one lesson", onCombine, enabled = count > 1)
             SbIconButton(Icons.Share, "Share, print or save", onShare, enabled = count > 0)
             SbIconButton(Icons.Trash, "Delete", onDelete, enabled = count > 0)
             SbButton("Move", onMove, Modifier.padding(start = 6.dp), enabled = count > 0)

@@ -77,6 +77,8 @@ internal fun ToolGroup(
     model: LessonModel,
     pen: PenSettings,
     onPen: ((PenSettings) -> PenSettings) -> Unit,
+    /** The page that is open, when others can be in sight as well. */
+    number: Int?,
     compact: Boolean,
     modifier: Modifier = Modifier,
 ) {
@@ -94,7 +96,7 @@ internal fun ToolGroup(
                     if (model.tool == tool && tool != Tool.Select) options = tool else model.pick(tool)
                 }
                 Popover(options == tool, onDismiss = { options = null }) {
-                    ToolOptions(tool, model, pen, onPen) { options = null }
+                    ToolOptions(tool, model, pen, onPen, number) { options = null }
                 }
             }
         }
@@ -143,7 +145,7 @@ internal fun ToolGroup(
                 SizeButton(model.tool, pen) { sizing = true }
                 Popover(sizing, onDismiss = { sizing = false }) {
                     val tool = if (usesColor) model.tool else Tool.Pen
-                    ToolOptions(tool, model, pen, onPen) { sizing = false }
+                    ToolOptions(tool, model, pen, onPen, number) { sizing = false }
                 }
             }
         }
@@ -215,6 +217,7 @@ private fun ToolOptions(
     model: LessonModel,
     pen: PenSettings,
     onPen: ((PenSettings) -> PenSettings) -> Unit,
+    number: Int?,
     onClose: () -> Unit,
 ) {
     Column(Modifier.width(300.dp).padding(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -239,7 +242,7 @@ private fun ToolOptions(
                 )
                 val pageId = if (model.behindLast) null else model.currentPageId
                 MenuItem(
-                    "Clear all ink on this page",
+                    if (number == null) "Clear all ink on this page" else "Clear all ink on page $number",
                     icon = Icons.Trash,
                     enabled = pageId != null && model.hasInk(pageId),
                     onClick = {

@@ -10,6 +10,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
+import java.io.IOException
 
 class NotesRepositoryTest {
     @get:Rule
@@ -365,5 +366,173 @@ class NotesRepositoryTest {
         assertEquals(listOf("Scales: Left hand: Étude in C", "Broken chords: Left hand: Étude in C"), find("etude"))
         assertEquals(2, find("slower").size)
         assertEquals(emptyList<String>(), find("  "))
+    }
+
+    @Test
+    fun `capturing goes on with the lesson that was changed last, or the one captured into last`() {
+        val piano = notes.addNotebook("Piano", Cover.Navy)
+        val french = notes.addNotebook("French", Cover.Navy)
+        val (one, two, three) = listOf("One", "Two", "Three").map { device.lesson(piano.id, it) }
+        val other = device.lesson(french.id, "Other")
+        val empty = notes.addLesson(piano.id, "Empty")
+        fun offered(lastCaptured: String?) = notes.library.value.lessonsToContinue(piano.id, lastCaptured).map { it.title }
+        assertEquals(listOf("Three"), offered(null))
+        assertEquals(listOf("Three", "One"), offered(one.id))
+        assertEquals(listOf("Three"), offered(three.id))
+        assertEquals("not from another notebook, and not without pages", listOf("Three"), offered(other.id) + offered(empty.id) - "Three")
+        notes.addPage(two.id, Page(newId()))
+        assertEquals(listOf("Two", "One"), offered(one.id))
+        notes.deleteLessons(listOf(one.id, two.id, three.id))
+        assertEquals(emptyList<String>(), offered(one.id))
+    }
+
+    @Test
+    fun `lessons become one with all their pages, and are apart again when that is undone`() = runBlocking {
+        val piano = notes.addNotebook("Piano", Cover.Navy)
+        val unit = notes.addSection(piano.id, "Unit 1")
+        val lessons = listOf("Lesson 1", "Broken chords", "Lesson 3").map { device.lesson(piano.id, it, unit.id) }
+        notes.updateLesson(lessons[2].id) { it.copy(source = VideoSource(title = "Chords for beginners")) }
+        val before = notes.library.value.lessons
+
+        val undo = notes.combineLessons(lessons.map { it.id })
+        fun check(device: Device) = runBlocking {
+            val notes = device.notes
+            assertEquals(listOf(null to emptyList(), "Unit 1" to listOf("Broken chords")), titles(piano.id, notes))
+            val all = notes.lesson(lessons[0].id)!!
+            assertEquals("Chords for beginners", all.source?.title)
+            assertEquals(3, all.pages.size)
+            for ((page, from) in all.pages.zip(lessons)) {
+                assertEquals("picture of ${from.title}", device.text(all, page.pictureNames().first()))
+                val old = from.pages.single()
+                assertEquals("ink of ${old.id}", notes.inkFile(all.id, page.id).readText())
+                val clip = page.elements.filterIsInstance<Clip>().single()
+                assertEquals("video of ${from.title}", device.text(all, clip.file))
+                assertEquals("ink of ${old.elements.filterIsInstance<Clip>().single().id}", notes.inkFile(all.id, clip.id).readText())
+            }
+            assertEquals(setOf("Broken chords", "Lesson 3"), notes.deletedLessons().map { it.lesson.title }.toSet())
+        }
+        check(device)
+        check(device.restarted())
+
+        undo()
+        val again = device.restarted()
+        assertEquals(before.associate { it.title to it.pages }, again.notes.library.value.lessons.associate { it.title to it.pages })
+        assertEquals(listOf(null to emptyList(), "Unit 1" to listOf("Lesson 1", "Broken chords", "Lesson 3")), titles(piano.id, again.notes))
+        assertNull(again.notes.lesson(lessons[0].id)?.source)
+        assertEquals("video of Lesson 3", again.text(lessons[2], lessons[2].mediaNames().first { it.endsWith("mp4") }))
+    }
+
+    @Test
+    fun `a lesson that was begun with the tab takes the link to the video from the others`() = runBlocking {
+        val piano = notes.addNotebook("Piano", Cover.Navy)
+        fun combined(first: VideoSource?, second: VideoSource?): VideoSource? {
+            val lessons = listOf(first, second).map { notes.addLesson(piano.id, "Lesson 1", it) }
+            runBlocking { notes.combineLessons(lessons.map { it.id }) }
+            return notes.lesson(lessons[0].id)!!.source
+        }
+        val link = VideoSource(url = "https://youtu.be/abc", title = "Chords")
+        assertEquals(link, combined(VideoSource(), link))
+        assertEquals(link, combined(link, VideoSource()))
+        assertEquals(link, combined(null, link))
+        assertEquals(link.copy(app = "player"), combined(VideoSource(title = "chords", app = "player"), link).let { it?.copy(title = "Chords") })
+        val other = VideoSource(title = "Scales", app = "player")
+        assertEquals("the link to another video is of no use", other, combined(other, link))
+        val nameless = VideoSource(url = "https://youtu.be/xyz")
+        assertEquals("two links are two videos", nameless, combined(nameless, link))
+        assertNull(combined(null, null))
+    }
+
+    @Test
+    fun `pages lead to their own video in another lesson, too`() = runBlocking {
+        val piano = notes.addNotebook("Piano", Cover.Navy)
+        val (one, two) = listOf("one", "two").map { name ->
+            val lesson = notes.addLesson(piano.id, name, VideoSource(url = "https://youtu.be/$name", title = "Lesson $name"))
+            notes.addPage(lesson.id, Page(newId(), flagged = true))
+            notes.addPage(lesson.id, Page(newId(), moment = Moment(60_000, "Lesson $name", app = "player")))
+            // While everything went into one lesson, another video was on.
+            notes.addPage(lesson.id, Page(newId(), moment = Moment(60_000, "Another", app = "player")))
+            notes.addPage(lesson.id, Page(newId(), moment = Moment(url = "https://youtu.be/other")))
+            notes.addPage(lesson.id, Page(newId(), createdAt = 5, editedAt = 5))
+            notes.addPage(lesson.id, Page(newId(), flagged = true))
+            lesson
+        }
+        fun links(lessonId: String) = notes.lesson(lessonId)!!.pages.map { it.moment?.url }
+        val own = listOf(null, null, null, "https://youtu.be/other", null, null)
+        val taken = listOf("https://youtu.be/two", "https://youtu.be/two", null, "https://youtu.be/other", null, "https://youtu.be/two")
+        val undo = notes.combineLessons(listOf(one.id, two.id))
+        assertEquals(own + taken, links(one.id))
+        assertEquals("https://youtu.be/one", notes.lesson(one.id)!!.source?.url)
+        val part = notes.splitLesson(one.id, notes.lesson(one.id)!!.pages[1].id)!!
+        assertEquals("without a name, a page can be about any video", listOf("https://youtu.be/one") + own.drop(2) + taken, links(part.lesson.id))
+        assertEquals("what its first pages are about", VideoSource("https://youtu.be/one", "Lesson one", "player"), part.lesson.source)
+        part.undo()
+        undo()
+        assertEquals(listOf(own, own), listOf(links(one.id), links(two.id)))
+    }
+
+    @Test
+    fun `what was written since lessons became one is not gone when that is undone`() = runBlocking {
+        val piano = notes.addNotebook("Piano", Cover.Navy)
+        val (one, two) = listOf("One", "Two").map { device.lesson(piano.id, it) }
+        val undo = notes.combineLessons(listOf(one.id, two.id))
+        val copy = notes.lesson(one.id)!!.pages.last()
+        notes.updatePage(one.id, copy.id) { it.copy(flagged = true) }
+        notes.updateLesson(one.id, NotesRepository.Touch.Details) { it.copy(title = "Both") }
+        undo()
+        assertEquals(two.pages, notes.lesson(two.id)?.pages)
+        val now = notes.lesson(one.id)!!
+        assertEquals("Both", now.title)
+        assertEquals(one.pages, now.pages)
+        assertEquals(listOf(copy.id), now.removed.map { it.page.id })
+    }
+
+    @Test
+    fun `when pages cannot be copied, everything stays as it was`() = runBlocking {
+        val piano = notes.addNotebook("Piano", Cover.Navy)
+        val (one, two) = listOf("One", "Two").map { device.lesson(piano.id, it) }
+        notes.addPage(two.id, Page(newId()))
+        notes.flush()
+        val before = notes.library.value.lessons.associate { it.title to it.pages }
+        val picture = two.pages.single().pictureNames().first()
+        // There is no room for it.
+        val blocked = notes.mediaFile(one.id, picture).apply { mkdirs() }
+        File(blocked, "in the way").writeText("")
+        val ink = notes.inkFile(one.id, "any").parentFile!!
+        val inkBefore = ink.list()!!.toSet()
+        assertTrue(runCatching { notes.combineLessons(listOf(one.id, two.id)) }.exceptionOrNull() is IOException)
+        assertEquals(before, notes.library.value.lessons.associate { it.title to it.pages })
+        assertEquals(inkBefore, ink.list()!!.toSet())
+        assertEquals(before, device.restarted().notes.library.value.lessons.associate { it.title to it.pages })
+
+        blocked.deleteRecursively()
+        notes.combineLessons(listOf(one.id, two.id))
+        assertEquals(listOf("One" to 3), notes.library.value.lessons.map { it.title to it.pages.size })
+    }
+
+    @Test
+    fun `a page and those that follow it become a lesson of their own`() = runBlocking {
+        val piano = notes.addNotebook("Piano", Cover.Navy)
+        val unit = notes.addSection(piano.id, "Unit 1")
+        val first = device.lesson(piano.id, "Lesson 1", unit.id)
+        device.lesson(piano.id, "Lesson 2", unit.id)
+        val second = Page(newId())
+        notes.addPage(first.id, second)
+        val picture = notes.newMediaFile(first.id, "webp").apply { writeText("of the third page") }.name
+        val third = Page(newId(), elements = listOf(Picture(newId(), Frame(0f, 0f, 10f, 10f), picture)))
+        notes.addPage(first.id, third)
+
+        assertNull("the first page has nothing before it", notes.splitLesson(first.id, first.pages.single().id))
+        assertNull(notes.splitLesson(first.id, "gone"))
+        val part = notes.splitLesson(first.id, second.id)!!
+        assertEquals(listOf(null to emptyList(), "Unit 1" to listOf("Lesson 1", "Lesson 3", "Lesson 2")), titles(piano.id))
+        val again = device.restarted()
+        assertEquals(1, again.notes.lesson(first.id)!!.pages.size)
+        val own = again.notes.lesson(part.lesson.id)!!
+        assertEquals(2, own.pages.size)
+        assertEquals("of the third page", again.text(own, own.pages[1].pictureNames().single()))
+
+        part.undo()
+        assertEquals(listOf(null to emptyList(), "Unit 1" to listOf("Lesson 1", "Lesson 2")), titles(piano.id))
+        assertEquals(first.pages + second + third, notes.lesson(first.id)!!.pages)
     }
 }

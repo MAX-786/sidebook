@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import java.io.File
@@ -27,7 +28,11 @@ data class Settings(
     val areas: List<ChosenArea> = emptyList(),
     /** The lesson that was captured into last. */
     val captureLessonId: String? = null,
-    /** Another video gets a lesson of its own. Works when the app may find the playing video. */
+    /**
+     * Otherwise everything goes into the lesson of [captureLessonId], see [oneLesson]. The first version stored a switch
+     * as "lessonPerVideo", which was only about the next video of a playlist.
+     */
+    @SerialName("captureByVideo")
     val lessonPerVideo: Boolean = true,
 
     // The tab at the edge of the screen
@@ -41,6 +46,7 @@ data class Settings(
     // Pages
     val layout: CaptureLayout = CaptureLayout.NotesBeside,
     val paper: Paper = Paper.Ruled,
+    val flow: PageFlow = PageFlow.Down,
 
     // Writing
     /** Null until the user decides: fingers draw until a pen touches the screen for the first time. */
@@ -74,6 +80,16 @@ enum class AfterCapture { OpenPage, KeepWatching }
 
 @Serializable
 enum class CaptureLayout { NotesBeside, NotesBelow, FullPage }
+
+/** How one gets from page to page. */
+@Serializable
+enum class PageFlow {
+    /** The pages lie below each other, as one long strip. */
+    Down,
+
+    /** They are turned one by one, like those of a book. */
+    Sideways,
+}
 
 @Serializable
 enum class ThemeChoice { System, Light, Dark }

@@ -48,7 +48,7 @@ class AppGraph(val app: Application) {
     // Not the cache folder: Android empties that when storage gets low, also before the lessons have been added.
     private val incoming = File(app.noBackupFilesDir, "incoming")
     val notebookFile = NotebookFile(notes, incoming)
-    val capture = CaptureControl(settings)
+    val capture = CaptureControl(settings) { !notes.library.value.loaded || notes.lesson(it) != null }
     val arrivals = Arrivals()
     val outbox = Outbox(app, notes, notebookFile, PdfFile(notes, images, app.cacheDir) { PagePainter(app) })
 

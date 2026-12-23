@@ -59,10 +59,15 @@ import io.github.max786.sidebook.capture.Access
 import io.github.max786.sidebook.capture.CaptureTile
 import io.github.max786.sidebook.data.AfterCapture
 import io.github.max786.sidebook.data.CaptureLayout
+import io.github.max786.sidebook.data.Library
 import io.github.max786.sidebook.data.NotesRepository
+import io.github.max786.sidebook.data.OneLesson
+import io.github.max786.sidebook.data.PageFlow
 import io.github.max786.sidebook.data.Settings
 import io.github.max786.sidebook.data.TapAction
 import io.github.max786.sidebook.data.ThemeChoice
+import io.github.max786.sidebook.data.oneLesson
+import io.github.max786.sidebook.data.placeOf
 import io.github.max786.sidebook.graph
 import io.github.max786.sidebook.ink.PageGeometry
 import io.github.max786.sidebook.ui.kit.ButtonKind
@@ -75,6 +80,7 @@ import io.github.max786.sidebook.ui.kit.Segmented
 import io.github.max786.sidebook.ui.kit.SwitchRow
 import io.github.max786.sidebook.ui.kit.pressable
 import io.github.max786.sidebook.ui.lesson.PaperPicker
+import io.github.max786.sidebook.ui.library.CapturePlaceDialog
 import io.github.max786.sidebook.ui.overlay.AccessSwitch
 import io.github.max786.sidebook.ui.overlay.AskForAccess
 import io.github.max786.sidebook.ui.overlay.tabShape
@@ -90,6 +96,8 @@ fun SettingsScreen(onBack: () -> Unit, onLicences: () -> Unit, onDeleted: () -> 
     val library by context.graph.notes.library.collectAsStateWithLifecycle()
     fun set(change: (Settings) -> Settings) = store.update(change)
     val colors = Theme.colors
+    var choosesPlace by rememberSaveable { mutableStateOf(false) }
+    if (choosesPlace) CapturePlaceDialog(library) { choosesPlace = false }
 
     Column(
         Modifier.fillMaxSize().background(colors.sheet)
@@ -109,6 +117,7 @@ fun SettingsScreen(onBack: () -> Unit, onLicences: () -> Unit, onDeleted: () -> 
             verticalArrangement = Arrangement.spacedBy(38.dp),
         ) {
             Section("Capturing") {
+                ActionRow("Captures go to", placeInWords(settings.oneLesson(library), library, isOn(AccessSwitch.Video)), "Change", isDone = true) { choosesPlace = true }
                 Choice("A tap on the tab takes") {
                     Segmented(TapAction.entries, settings.tap, { tap -> set { it.copy(tap = tap) } }, { if (it == TapAction.Area) "My area" else "The whole screen" })
                 }
@@ -118,7 +127,8 @@ fun SettingsScreen(onBack: () -> Unit, onLicences: () -> Unit, onDeleted: () -> 
                         { if (it == AfterCapture.OpenPage) "Open the page to write" else "Keep watching" },
                     )
                 }
-                Choice("Where the picture goes", "With room below it, pages are upright, and on a tablet held sideways two of them lie side by side.") {
+                val pairs = if (settings.flow == PageFlow.Sideways) ", and on a tablet held sideways two of them lie side by side" else ""
+                Choice("Where the picture goes", "With room below it, pages are upright$pairs.") {
                     LayoutPicker(settings.layout) { layout -> set { it.copy(layout = layout) } }
                 }
                 Choice("Paper") { PaperPicker(settings.paper, { paper -> set { it.copy(paper = paper) } }) }
@@ -126,13 +136,6 @@ fun SettingsScreen(onBack: () -> Unit, onLicences: () -> Unit, onDeleted: () -> 
                     "Pause the video while I write", settings.pauseVideo, { on -> set { it.copy(pauseVideo = on) } },
                     detail = "It plays on when you tap Done",
                 )
-                if (remember { Access.hasVideoSwitch(context) }) {
-                    SwitchRow(
-                        "A lesson for every video", settings.lessonPerVideo, { on -> set { it.copy(lessonPerVideo = on) } },
-                        detail = "When the next video of a playlist starts, its notes go to a lesson of their own" +
-                            if (isOn(AccessSwitch.Video)) "" else ". This needs \"Find my place in the video\" below.",
-                    )
-                }
                 val capture = context.graph.capture
                 val isSoundRefused = onResume(settings.hintsSeen) { capture.isSoundRefused(context) }
                 SwitchRow(
@@ -160,9 +163,15 @@ fun SettingsScreen(onBack: () -> Unit, onLicences: () -> Unit, onDeleted: () -> 
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) QuickButton()
             }
             Section("Writing") {
+                Choice("Pages", "Scroll through all of them, or turn them one by one.") {
+                    Segmented(
+                        PageFlow.entries, settings.flow, { flow -> set { it.copy(flow = flow) } },
+                        { if (it == PageFlow.Down) "Scroll down" else "Turn sideways" },
+                    )
+                }
                 SwitchRow(
                     "Draw with a finger", settings.drawWithFinger, { on -> set { it.copy(fingerDraws = on) } },
-                    detail = "A pen always writes. When this is off, fingers only turn, move and zoom pages.",
+                    detail = "A pen always writes. When this is off, fingers only move and zoom pages.",
                 )
             }
             AccessSection()
@@ -196,6 +205,15 @@ fun SettingsScreen(onBack: () -> Unit, onLicences: () -> Unit, onDeleted: () -> 
             }
         }
     }
+}
+
+private fun placeInWords(one: OneLesson?, library: Library, findsVideo: Boolean): String {
+    if (one != null) {
+        val name = one.lesson?.let { "${it.title}, ${library.placeOf(it)}" } ?: "A new lesson, which begins with the next capture"
+        return "$name. Everything goes there, whatever video plays."
+    }
+    val auto = "Auto: every video gets a lesson of its own."
+    return if (findsVideo) auto else "$auto Sidebook asks when you start. For the next video, hold the tab and tap Start a new lesson."
 }
 
 @Composable

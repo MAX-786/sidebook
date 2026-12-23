@@ -13,6 +13,7 @@ import io.github.max786.sidebook.data.Clip
 import io.github.max786.sidebook.data.Cover
 import io.github.max786.sidebook.data.Frame
 import io.github.max786.sidebook.data.Lesson
+import io.github.max786.sidebook.data.Moment
 import io.github.max786.sidebook.data.Page
 import io.github.max786.sidebook.data.Paper
 import io.github.max786.sidebook.data.Settings
@@ -70,6 +71,21 @@ class LessonModelTest {
     private fun page(id: String): Page = notes.library.value.lessons.flatMap { it.pages }.first { it.id == id }
 
     private fun pagesOf(lesson: Lesson): List<String> = notes.lesson(lesson.id)!!.pages.map { it.id }
+
+    @Test
+    fun `a page added by hand is about the video of the page beside it`() {
+        val moments = mapOf(
+            "a" to null, "b" to Moment(60_000, "Scales", "https://youtu.be/scales", "player"),
+            "c" to Moment(60_000, "Chords", app = "player"), "d" to Moment(title = "Buy a new car", app = "player"),
+        )
+        val lesson = lessonWith(*moments.map { (id, moment) -> Page(id, moment = moment) }.toTypedArray())
+        val model = open(lesson)
+        fun added(after: String) = page(model.addPage(after)!!).moment
+        assertNull(added("a"))
+        assertEquals("not about the same second", Moment(title = "Scales", url = "https://youtu.be/scales", app = "player"), added("b"))
+        assertEquals(Moment(title = "Chords", app = "player"), added("c"))
+        assertNull(added("d"))
+    }
 
     private fun textsOn(id: String): List<String> = page(id).elements.filterIsInstance<TextBox>().map { it.text }
 
@@ -445,18 +461,36 @@ class LessonModelTest {
     }
 
     @Test
+    fun `undo tells where on the page something changes`() {
+        val lesson = lessonWith(Page("a", paper = Paper.Plain), Page("b"))
+        val model = open(lesson)
+        model.write("a", Offset(100f, 400f), "Left hand")
+        val words = page("a").elements.single().frame.rect
+        model.undo()
+        assertTrue("only when it cannot be seen", model.jumpsToSee)
+        assertTrue("${model.partToSee}", words.inflate(1f).run { contains(model.partToSee!!.topLeft) && contains(model.partToSee!!.bottomRight) })
+        model.show("b")
+        assertNull("a page is seen as a whole", model.partToSee)
+        model.redo()
+        assertEquals("a", model.currentPageId)
+        assertEquals(words.top, model.partToSee!!.top, 1f)
+    }
+
+    @Test
     fun `undo turns to the page it changes`() {
         val lesson = lessonWith(Page("a", paper = Paper.Plain), Page("b"))
         val model = open(lesson)
         model.setPaper("a", Paper.Grid)
         model.undo()
         assertEquals("the page is open already", 0, model.jumps)
+        assertFalse(model.jumpsToSee)
         model.redo()
         model.show("b")
         val jumps = model.jumps
         model.undo()
         assertEquals("a", model.currentPageId)
         assertEquals("the screen follows", jumps + 1, model.jumps)
+        assertTrue("unless it can be seen", model.jumpsToSee)
         // The same page, but the finger went on past the last one.
         model.turnedTo(null)
         model.redo()

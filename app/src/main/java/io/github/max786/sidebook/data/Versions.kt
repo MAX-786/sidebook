@@ -22,12 +22,15 @@ internal fun copyId(lessonId: String, changedAt: Long): String =
  */
 internal class SecondVersion private constructor(val lesson: Lesson, private val ids: Map<String, String>) {
     /** Gives the ink in [folder] the new names, too. It also keeps the old ones, in case this ends half way. */
-    fun copyInk(folder: File) {
+    fun copyInk(folder: File, to: File = folder) {
         for ((old, new) in ids) {
             val ink = File(folder, "ink/$old.ink")
-            if (ink.exists()) ink.copyTo(File(folder, "ink/$new.ink"), overwrite = true)
+            if (ink.exists()) ink.copyTo(File(to, "ink/$new.ink"), overwrite = true)
         }
     }
+
+    /** Calls [action] with the old and the new id of everything that can have ink. */
+    fun forEachInk(action: (old: String, new: String) -> Unit) = ids.forEach { (old, new) -> action(old, new) }
 
     companion object {
         fun of(lesson: Lesson, id: String, title: String): SecondVersion {

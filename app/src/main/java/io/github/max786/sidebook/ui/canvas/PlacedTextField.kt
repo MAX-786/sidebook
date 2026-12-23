@@ -80,13 +80,14 @@ fun PlacedTextField(
     val focus = remember(box.id) { FocusRequester() }
     LaunchedEffect(box.id) { focus.requestFocus() }
 
-    // Keeps the line with the cursor in sight above the keyboard, however long the text is.
+    // Keeps the line with the cursor in sight above the keyboard, however long the text is. Some keyboards are not on
+    // the screen, or float over it. Then the line only has to stay on the screen.
     var layout by remember(box.id) { mutableStateOf<() -> TextLayoutResult?>({ null }) }
     var moves by remember { mutableIntStateOf(0) }
     LaunchedEffect(box.id, keyboard, screen, viewport.base, moves) {
-        if (keyboard == 0) return@LaunchedEffect
-        val lowest = screen.height + below - keyboard - with(density) { 20.dp.toPx() }
-        viewport.makeRoom(viewport.area.bottom - lowest)
+        if (keyboard == 0 && viewport.filling == Filling.Whole) return@LaunchedEffect
+        val lowest = min(viewport.area.bottom, screen.height + below - keyboard) - with(density) { 20.dp.toPx() }
+        if (keyboard > 0) viewport.makeRoom(viewport.area.bottom - lowest)
         var zoom = viewport.zoom
         snapshotFlow { layout()?.run { getCursorRect(field.selection.end.coerceAtMost(layoutInput.text.length)) } }.collect { line ->
             // Fingers that zoom decide themselves what is in sight.

@@ -23,8 +23,8 @@ android {
         applicationId = "io.github.max786.sidebook"
         minSdk = 29
         targetSdk = 36
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "1.1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Pen strokes are computed by native code. No Android device with a 32 bit x86 processor is left.
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }

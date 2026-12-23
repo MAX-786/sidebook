@@ -7,11 +7,13 @@ import android.content.pm.PackageManager
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.unit.IntRect
 import io.github.max786.sidebook.data.SettingsStore
+import io.github.max786.sidebook.data.VideoSource
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withTimeoutOrNull
 
 /** Where this app is on the screen. */
@@ -47,7 +49,11 @@ internal enum class SoundAnswer {
 }
 
 /** What the screens of the app and [CaptureService] know about each other. Only for the main thread. */
-class CaptureControl(private val settings: SettingsStore) {
+class CaptureControl(
+    private val settings: SettingsStore,
+    /** False once a lesson is deleted. */
+    private val isThere: (lessonId: String) -> Boolean = { true },
+) {
     private val aim = MutableStateFlow<CaptureTarget?>(null)
     private val sharing = MutableStateFlow(false)
     private var questionSeen = CompletableDeferred<Unit>()
@@ -106,8 +112,64 @@ class CaptureControl(private val settings: SettingsStore) {
     internal suspend fun placeOfPicture(): Rect = pictureOnPage.await()
 
     fun aimAt(target: CaptureTarget) {
-        aim.value = target
-        if (target is CaptureTarget.Into) settings.update { it.copy(captureLessonId = target.lessonId) }
+        aim.value = target.withVideo()
+        remember((target as? CaptureTarget.Into)?.lessonId)
+    }
+
+    /** The same lesson again: as far as anyone can tell, the video that plays is still the one that was shared. */
+    private fun CaptureTarget.withVideo(): CaptureTarget {
+        val now = aim.value as? CaptureTarget.Into
+        return if (this is CaptureTarget.Into && video == null && lessonId == now?.lessonId) copy(video = now.video) else this
+    }
+
+    /**
+     * One can go on in this lesson the next time. If everything goes into one lesson, it is this one from now on.
+     * Null stands for a new one, which is made with the next capture.
+     */
+    internal fun remember(lessonId: String?) = settings.update {
+        // The lesson that was to get everything is deleted, and with it that wish.
+        val isOver = it.captureLessonId?.let(isThere) == false
+        val perVideo = it.lessonPerVideo || isOver
+        it.copy(captureLessonId = lessonId ?: it.captureLessonId.takeIf { perVideo }, lessonPerVideo = perVideo)
+    }
+
+    /** From now on everything goes there, whatever video plays. */
+    fun keepTo(target: CaptureTarget) {
+        // In place of a lesson that was deleted meanwhile, the next capture makes a new one.
+        val lessonId = (target as? CaptureTarget.Into)?.lessonId?.takeIf(isThere)
+        settings.update { it.copy(lessonPerVideo = false, captureLessonId = lessonId) }
+        if (aim.value != null) aim.value = target.withVideo()
+    }
+
+    /** Every video gets a lesson of its own again, beginning with the next one. */
+    fun goByVideo() {
+        settings.update { it.copy(lessonPerVideo = true) }
+        aim.update { if (it is CaptureTarget.Into) it.copy(isChosen = false) else it }
+    }
+
+    /**
+     * The pages of a lesson are in another one now. What would be captured into [from] goes there, too. If only the old
+     * lesson knew how to get back to the video that plays, that is the [video].
+     */
+    fun follow(from: List<String>, to: String, video: VideoSource? = null) {
+        aim.update { if (it is CaptureTarget.Into && it.lessonId in from) it.copy(lessonId = to, video = it.video ?: video) else it }
+        settings.update { if (it.captureLessonId in from) it.copy(captureLessonId = to) else it }
+    }
+
+    /** The lesson that captures go to, or went to last. */
+    val lastLessonId: String? get() = (aim.value as? CaptureTarget.Into)?.lessonId ?: settings.value.captureLessonId
+
+    /** A stretch can be over for hours. Its pages may be in another lesson by now, or another place was chosen. */
+    fun goOnFrom(target: CaptureTarget): CaptureTarget {
+        val last = lastLessonId
+        val into = target as? CaptureTarget.Into
+        return when {
+            settings.value.lessonPerVideo -> if (into != null && last != null) into.copy(lessonId = last) else target
+            last != null -> into?.copy(lessonId = last) ?: CaptureTarget.Into(last, isChosen = true)
+            // A new one, where new ones go.
+            into != null -> CaptureTarget.NewLesson("", isChosen = true)
+            else -> target
+        }
     }
 
     /** The same as a tap on the tab. False when the screen is not shared, which only the user can change. */

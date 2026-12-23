@@ -37,12 +37,14 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
@@ -50,10 +52,15 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.dp
 import io.github.max786.sidebook.AppGraph
+import io.github.max786.sidebook.capture.Access
 import io.github.max786.sidebook.capture.CaptureTarget
 import io.github.max786.sidebook.capture.OverlayActions
+import io.github.max786.sidebook.capture.nameOf
 import io.github.max786.sidebook.data.Library
 import io.github.max786.sidebook.data.TapAction
+import io.github.max786.sidebook.data.notebookForNew
+import io.github.max786.sidebook.data.oneLesson
+import io.github.max786.sidebook.data.sectionForNew
 import io.github.max786.sidebook.ui.kit.EaseOutStrong
 import io.github.max786.sidebook.ui.kit.Icons
 import io.github.max786.sidebook.ui.kit.MenuDivider
@@ -82,7 +89,7 @@ fun CapturePanel(
     val reducedMotion = LocalReducedMotion.current
     val density = LocalDensity.current
     // A phone on its side, the way videos are watched, has no room for a list of everything.
-    val isLow = with(density) { safeArea.height.toDp() } < 450.dp
+    val isLow = with(density) { safeArea.height.toDp() } < 500.dp
     // Large letters need more room, up to all there is.
     val width = 284.dp * density.fontScale.coerceIn(1f, 1.5f)
     val appear = remember { Animatable(0f) }
@@ -130,12 +137,20 @@ fun CapturePanel(
                 .verticalScroll(rememberScrollState()),
         ) {
             val library by graph.notes.library.collectAsState()
-            val target by graph.capture.target.collectAsState()
+            val aim by graph.capture.target.collectAsState()
             val settings by graph.settings.state.collectAsState()
+            // Its lesson can be deleted by now. Then the next capture makes a new one, where new ones go.
+            val here = library.notebookForNew(settings.lastNotebookId)
+            val target = aim?.takeIf { !library.loaded || library.nameOf(it) != null }
+                ?: CaptureTarget.NewLesson(here?.id.orEmpty(), here?.sectionForNew()?.id)
             var isChoosing by remember { mutableStateOf(false) }
+            // The lesson that was left for a new one, as long as that can be taken back.
+            var before by remember { mutableStateOf<CaptureTarget?>(null) }
             Header(library, target, isChoosing, isLow) { isChoosing = !isChoosing }
             if (isChoosing) {
+                KeepToOne(graph, settings.oneLesson(library) != null, target)
                 Lessons(library, target) {
+                    before = null
                     actions.onAim(it)
                     isChoosing = false
                 }
@@ -169,15 +184,32 @@ fun CapturePanel(
                 val area = if (hasArea) "Change my area" else "Choose an area"
                 val write = "Write without capture"
                 val stop = "Stop capturing"
+                // For the next video. A second tap goes on with the lesson of before.
+                val lesson = (target as? CaptureTarget.Into)?.let { library.lesson(it.lessonId) }
+                val canBegin = before != null || lesson?.pages?.isNotEmpty() == true
+                val begin = "Start a new lesson"
+                val beginIcon = if (before == null) Icons.Plus else Icons.Check
+                val onBegin = {
+                    val left = before
+                    if (left != null) {
+                        before = null
+                        actions.onAim(left)
+                    } else if (lesson != null) {
+                        before = target
+                        actions.onAim(CaptureTarget.NewLesson(lesson.notebookId, lesson.sectionId, isChosen = true))
+                    }
+                }
                 if (isLow) {
                     Row {
                         Tile(Icons.Area, "Area", area, onClick = actions::onChooseArea)
                         Tile(Icons.Write, "Write", write, onClick = actions::onWrite)
+                        if (canBegin) Tile(beginIcon, "New", begin, isOn = before != null, onClick = onBegin)
                         Tile(Icons.Stop, "Stop", stop, color = colors.inkSoft, onClick = actions::onStop)
                     }
                 } else {
                     Line(Icons.Area, area, onClick = actions::onChooseArea)
                     Line(Icons.Write, write, onClick = actions::onWrite)
+                    if (canBegin) Line(beginIcon, begin, Modifier.semantics { selected = before != null }, onClick = onBegin)
                     MenuDivider()
                     Line(Icons.Stop, stop, color = colors.inkSoft, onClick = actions::onStop)
                 }
@@ -187,7 +219,7 @@ fun CapturePanel(
 }
 
 @Composable
-private fun Header(library: Library, target: CaptureTarget?, isOpen: Boolean, isLow: Boolean, onClick: () -> Unit) {
+private fun Header(library: Library, target: CaptureTarget, isOpen: Boolean, isLow: Boolean, onClick: () -> Unit) {
     val lesson = (target as? CaptureTarget.Into)?.let { library.lesson(it.lessonId) }
     val place = target as? CaptureTarget.NewLesson
     val notebook = library.notebook(lesson?.notebookId ?: place?.notebookId ?: "")
@@ -211,9 +243,37 @@ private fun Header(library: Library, target: CaptureTarget?, isOpen: Boolean, is
     }
 }
 
+/** The same choice as in the settings, for the lesson that is open here. */
+@Composable
+private fun KeepToOne(graph: AppGraph, isOn: Boolean, target: CaptureTarget) {
+    val context = LocalContext.current
+    val findsVideo = remember { Access.canFindVideo(context) }
+    Segmented(
+        options = listOf(false, true),
+        selected = isOn,
+        onSelect = { keeps ->
+            when {
+                !keeps -> graph.capture.goByVideo()
+                target is CaptureTarget.Into -> graph.capture.keepTo(target.copy(isChosen = true))
+                target is CaptureTarget.NewLesson -> graph.capture.keepTo(target.copy(isChosen = true))
+            }
+        },
+        label = { if (it) "One lesson" else "Auto" },
+        modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = 2.dp),
+    )
+    Text(
+        when {
+            isOn -> "Everything goes there, whatever video plays."
+            findsVideo -> "Another video gets a lesson of its own."
+            else -> "For another video, tap New lesson."
+        },
+        style = Type.meta, color = Theme.colors.inkSoft, modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+    )
+}
+
 /** The lessons next to the current one, the ones used last first. */
 @Composable
-private fun Lessons(library: Library, target: CaptureTarget?, onAim: (CaptureTarget) -> Unit) {
+private fun Lessons(library: Library, target: CaptureTarget, onAim: (CaptureTarget) -> Unit) {
     val current = (target as? CaptureTarget.Into)?.let { library.lesson(it.lessonId) }
     val place = target as? CaptureTarget.NewLesson
     val notebookId = current?.notebookId ?: place?.notebookId ?: return
@@ -260,13 +320,24 @@ private fun Line(
 
 /** One of a few beside each other, where a [Line] each would take too much height. */
 @Composable
-private fun RowScope.Tile(icon: ImageVector, text: String, description: String, color: Color = Theme.colors.ink, onClick: () -> Unit) {
+private fun RowScope.Tile(
+    icon: ImageVector,
+    text: String,
+    description: String,
+    color: Color = Theme.colors.ink,
+    /** Null when it is not something that stays on. */
+    isOn: Boolean? = null,
+    onClick: () -> Unit,
+) {
     Column(
         Modifier
             .weight(1f)
             .pressable(RoundedCornerShape(14.dp), onClick = onClick)
             .height(56.dp)
-            .clearAndSetSemantics { contentDescription = description },
+            .clearAndSetSemantics {
+                contentDescription = description
+                if (isOn != null) selected = isOn
+            },
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically),
     ) {

@@ -65,7 +65,8 @@ object VideoLinks {
     fun linkTo(source: VideoSource?, moment: Moment?): String? {
         val title = moment?.title ?: source?.title
         // The page may be about another video than the one the lesson began with.
-        val url = moment?.url ?: source?.url?.takeIf { title == null || source.title == null || source.isNamed(title) } ?: return null
+        val isItsOwn = title == null || (if (source?.title == null) moment?.video == null else source.isNamed(title))
+        val url = moment?.url ?: source?.url?.takeIf { isItsOwn } ?: return null
         return at(url, moment?.positionMs?.let(::before))
     }
 

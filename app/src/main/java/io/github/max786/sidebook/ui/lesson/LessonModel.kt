@@ -21,6 +21,7 @@ import io.github.max786.sidebook.data.Element
 import io.github.max786.sidebook.data.Frame
 import io.github.max786.sidebook.data.Lesson
 import io.github.max786.sidebook.data.Library
+import io.github.max786.sidebook.data.Moment
 import io.github.max786.sidebook.data.NotesRepository
 import io.github.max786.sidebook.data.NotesRepository.Touch
 import io.github.max786.sidebook.data.Page
@@ -39,6 +40,7 @@ import io.github.max786.sidebook.ink.isTouchedAt
 import io.github.max786.sidebook.ink.isTouchedBy
 import io.github.max786.sidebook.ink.rect
 import io.github.max786.sidebook.ink.surrounds
+import io.github.max786.sidebook.ui.canvas.Viewport
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import java.io.File
@@ -138,6 +140,17 @@ class LessonModel(
     var jumps by mutableIntStateOf(0)
         private set
 
+    /** True when that is only necessary as long as the page cannot be seen. */
+    var jumpsToSee = false
+        private set
+
+    /** What there is to see on that page. Null when it is all of it. */
+    var partToSee: Rect? = null
+        private set
+
+    /** Where the pages are on the screen. Kept here for the way back from a clip. */
+    var viewport: Viewport? = null
+
     val canUndo: Boolean get() = done.any(::canTakeBack)
     val canRedo: Boolean get() = undone.any(::canRepeat)
 
@@ -204,14 +217,16 @@ class LessonModel(
         }
     }
 
-    /** Of two pages lying side by side, the one touched last is the current one. */
+    /** Of pages that can be seen together, the one touched last is the current one. Typing goes on. */
     fun touched(pageId: String) {
         currentPageId = pageId
     }
 
-    /** Goes to a page. The screen follows. */
-    fun show(pageId: String) {
+    /** Goes to a page, or a [part] of it. The screen follows, or only when that is not [toSee] there already. */
+    fun show(pageId: String, toSee: Boolean = false, part: Rect? = null) {
         turnedTo(pageId)
+        jumpsToSee = toSee
+        partToSee = part
         jumps++
     }
 
@@ -273,6 +288,13 @@ class LessonModel(
             before.flatMap { it.erasePart(from, to, radius) }
         }
         if (after.size != before.size || after.indices.any { after[it] !== before[it] }) inkState(pageId).value = after
+    }
+
+    /** The finger was only the first of two, or the hand that holds the pen. */
+    fun cancelGesture() {
+        val (pageId, before) = gestureStart ?: return
+        gestureStart = null
+        inkState(pageId).value = before.ink
     }
 
     fun endGesture() {
@@ -559,6 +581,8 @@ class LessonModel(
             width = model?.width ?: width,
             height = model?.height ?: height,
             paper = paper ?: model?.paper ?: settings().paper,
+            // It is about the same video, but not about the same second.
+            moment = model?.moment?.let { Moment(title = it.video, url = it.url, app = it.app) }?.takeIf { it.title != null || it.url != null },
             createdAt = time,
             editedAt = time,
         )
@@ -673,6 +697,7 @@ class LessonModel(
         finishText()
         val ref = find(pageId) ?: return
         val picture = Picture(newId(), PageGeometry.place(ref.page, size.width, size.height), file.name)
+        show(pageId, toSee = true, part = picture.frame.rect)
         edit(pageId) { it.copy(elements = it.elements + picture) }
         tool = Tool.Select
         select(ref.page, emptyList(), listOf(picture))
@@ -729,8 +754,19 @@ class LessonModel(
         val ref = find(pageId) ?: return
         selection = null
         // Nothing changes behind the user's back.
-        if (behindLast || currentPageId != pageId) show(pageId)
+        val part = differenceOf(contentOf(ref.page), content, ref.page)
+        if (behindLast || currentPageId != pageId || part != null) show(pageId, toSee = true, part)
         apply(ref, content)
+    }
+
+    /** The part of a page that is not the same in two states of it. Null when that is all of it. */
+    private fun differenceOf(one: Content, other: Content, page: Page): Rect? {
+        fun <T> differing(a: Collection<T>, b: Collection<T>) = (a - b.toSet()) + (b - a.toSet())
+        val rects = differing(one.ink.orEmpty(), other.ink.orEmpty()).map { it.bounds } +
+            differing(one.elements, other.elements).map { areaOf(it, page) }
+        return rects.reduceOrNull { all, rect ->
+            Rect(minOf(all.left, rect.left), minOf(all.top, rect.top), maxOf(all.right, rect.right), maxOf(all.bottom, rect.bottom))
+        }
     }
 
     private fun contentOf(page: Page) = Content(page.elements, page.paper, page.width, page.height, inkOf(page.id))

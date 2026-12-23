@@ -38,6 +38,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalAccessibilityManager
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -65,6 +66,19 @@ class Notices {
 
     /** Stays until it is taken away again. The others come in front of it. */
     var standing by mutableStateOf<String?>(null)
+
+    /** What the app is doing at the moment that must not be disturbed. Nothing can be touched until it is done. */
+    var busy by mutableStateOf<String?>(null)
+        private set
+
+    suspend fun <T> whileBusy(words: String, work: suspend () -> T): T {
+        busy = words
+        return try {
+            work()
+        } finally {
+            busy = null
+        }
+    }
 
     /** How far the controls at the bottom reach up, for each screen that has some. Two screens overlap while one follows the other. */
     private val controls = mutableStateMapOf<Any, Dp>()
@@ -148,6 +162,8 @@ fun NoticeHost(notices: Notices, modifier: Modifier = Modifier) {
                     .widthIn(max = 520.dp)
                     .background(colors.ink, RoundedCornerShape(16.dp))
                     .heightIn(min = 52.dp)
+                    // A tap beside the button must not reach what lies below.
+                    .pointerInput(Unit) { }
                     .padding(start = 18.dp, end = if (item.action != null) 6.dp else 18.dp)
                     .semantics { liveRegion = LiveRegionMode.Polite },
                 verticalAlignment = Alignment.CenterVertically,

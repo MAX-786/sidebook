@@ -167,6 +167,12 @@ class ClipModel(
         if (changed) ink = after
     }
 
+    /** The finger that erases was only the first of two, or the hand that holds the pen. */
+    fun cancelErasing() {
+        ink = gestureStart?.ink ?: return
+        gestureStart = null
+    }
+
     /** Ends a sweep of the eraser, or the dragging of a note along the timeline. */
     fun endGesture() {
         val before = gestureStart ?: return

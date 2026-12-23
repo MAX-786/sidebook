@@ -6,6 +6,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import io.github.max786.sidebook.data.Page
 import kotlin.math.max
+import kotlin.math.min
 
 /** A page together with the lesson it belongs to. */
 @Immutable
@@ -59,6 +60,34 @@ fun spreadsFor(pages: List<PageRef>, screen: Size, allowPairs: Boolean): List<Sp
     return result
 }
 
+/** All pages one below the other, with a line between them. The widest is as wide as the column. Null without pages. */
+fun columnOf(pages: List<PageRef>): Spread? {
+    if (pages.isEmpty()) return null
+    val width = pages.maxOf { it.page.width }
+    var y = 0f
+    val placed = pages.map { ref ->
+        PlacedPage(ref, Offset((width - ref.page.width) / 2, y)).also { y += ref.page.height + COLUMN_GAP }
+    }
+    return Spread(placed, Size(width, y - COLUMN_GAP))
+}
+
+/** The height at which a page begins. */
+fun Spread.topOf(pageId: String?): Float = pages.firstOrNull { it.ref.id == pageId }?.offset?.y ?: 0f
+
+/** How much of a page lies between [top] and [bottom]. */
+private fun PlacedPage.heightBetween(top: Float, bottom: Float): Float = (min(bottom, bounds.bottom) - max(top, bounds.top)).coerceAtLeast(0f)
+
+/**
+ * The page of a column that one looks at: the one that takes most of the screen between [top] and [bottom]. Where that
+ * is not certain it stays the [current] one. At one end it is always the first, at the other the last.
+ */
+fun Spread.pageInSight(top: Float, bottom: Float, current: String?, isAtStart: Boolean, isAtEnd: Boolean): PlacedPage {
+    if (isAtStart != isAtEnd) return if (isAtStart) pages.first() else pages.last()
+    val most = pages.maxOf { it.heightBetween(top, bottom) }
+    val candidates = pages.filter { it.heightBetween(top, bottom) > most - 1f }
+    return candidates.firstOrNull { it.ref.id == current } ?: candidates.first()
+}
+
 private fun besides(first: PageRef, second: PageRef) = Spread(
     pages = listOf(PlacedPage(first, Offset.Zero), PlacedPage(second, Offset(first.page.width, 0f))),
     size = Size(first.page.width + second.page.width, max(first.page.height, second.page.height)),
@@ -70,3 +99,4 @@ private fun stacked(first: PageRef, second: PageRef) = Spread(
 )
 
 private const val STACK_GAP = 14f
+private const val COLUMN_GAP = 2.5f

@@ -46,14 +46,19 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.max786.sidebook.capture.CaptureTarget
 import io.github.max786.sidebook.capture.SharedVideo
 import io.github.max786.sidebook.capture.VideoLinks
+import io.github.max786.sidebook.data.LONGEST_NAME
 import io.github.max786.sidebook.data.Lesson
 import io.github.max786.sidebook.data.Library
 import io.github.max786.sidebook.data.Notebook
 import io.github.max786.sidebook.data.NotesRepository.Touch
 import io.github.max786.sidebook.data.VideoSource
+import io.github.max786.sidebook.data.isNumberedLesson
 import io.github.max786.sidebook.data.nextCover
 import io.github.max786.sidebook.data.nextLessonName
+import io.github.max786.sidebook.data.notebookForNew
+import io.github.max786.sidebook.data.oneLesson
 import io.github.max786.sidebook.data.placeOf
+import io.github.max786.sidebook.data.shortened
 import io.github.max786.sidebook.graph
 import io.github.max786.sidebook.ui.kit.ButtonKind
 import io.github.max786.sidebook.ui.kit.EaseOutStrong
@@ -132,23 +137,44 @@ fun StartSheet(
             // Notes are read from the storage first. That takes a moment when the app was not running.
             if (library.loaded) {
                 val known = remember { video.lessonIn(library) }
-                var startsNew by rememberSaveable { mutableStateOf(known == null) }
-                if (known != null && !startsNew) {
-                    Known(
-                        library, known,
-                        onContinue = {
-                            if (video.url != null && known.source?.url == null) {
-                                // Its notes were started from the tab. Now there is a way back to the video.
-                                graph.notes.updateLesson(known.id, Touch.Details) {
-                                    it.copy(source = (it.source ?: VideoSource()).copy(url = VideoLinks.clean(video.url)))
-                                }
-                            }
-                            start { CaptureTarget.Into(known.id, isChosen = true) }
+                // Everything goes there, whatever video this is.
+                val one = remember { graph.settings.value.oneLesson(library)?.lesson }
+                val last = remember { graph.settings.value.captureLessonId?.let(library::lesson)?.takeIf(video::canBeIn) }
+                // From the quick settings nobody knows which video it is. Most of the time it is still the one of before.
+                val offered = one ?: known ?: last.takeIf { video.url == null && video.title == null }
+                var startsNew by rememberSaveable { mutableStateOf(offered == null) }
+                fun goOnWith(lesson: Lesson) {
+                    val source = lesson.source
+                    val link = video.url?.let(VideoLinks::clean)
+                    val isItsOwn = video.title?.let { source?.isNamed(it) } == true
+                    // Its pages may be about several videos. Then only the new ones get this link.
+                    val hasSeveral = lesson.pages.isNotEmpty() && (lesson == one || lesson.pages.any { it.moment?.url != null })
+                    if (link != null && source?.url == null && (isItsOwn || (video.canBeIn(lesson) && !hasSeveral))) {
+                        // Its notes were started from the tab. Now there is a way back to the video, and maybe a name.
+                        val hasNoName = source?.isKnown == false && isNumberedLesson(lesson.title)
+                        graph.notes.updateLesson(lesson.id, Touch.Details) {
+                            val before = it.source ?: VideoSource()
+                            it.copy(
+                                title = video.title?.takeIf { hasNoName }?.shortened(LONGEST_NAME) ?: it.title,
+                                source = before.copy(url = link, title = before.title ?: video.title),
+                            )
+                        }
+                    }
+                    start { CaptureTarget.Into(lesson.id, isChosen = true, link?.let { VideoSource(it, video.title) }) }
+                }
+                if (offered != null && !startsNew) {
+                    GoOn(
+                        title = when {
+                            offered == known -> "You have notes on this video"
+                            video.url != null -> "Take notes on this video"
+                            else -> "Take notes on a video"
                         },
+                        library, offered,
+                        onContinue = { goOnWith(offered) },
                         onNew = { startsNew = true },
                     )
                 } else {
-                    NewLesson(library, video, start, save)
+                    NewLesson(library, video, last.takeIf { offered == null }, ::goOnWith, start, save)
                 }
             }
         }
@@ -156,8 +182,8 @@ fun StartSheet(
 }
 
 @Composable
-private fun Known(library: Library, lesson: Lesson, onContinue: () -> Unit, onNew: () -> Unit) {
-    Text("You have notes on this video", style = Type.title, modifier = Modifier.semantics { heading() })
+private fun GoOn(title: String, library: Library, lesson: Lesson, onContinue: () -> Unit, onNew: () -> Unit) {
+    Text(title, style = Type.title, modifier = Modifier.semantics { heading() })
     Text(lesson.title, style = Type.name, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 18.dp))
     Text(
         "${library.placeOf(lesson)}, ${countOf(lesson.pages.size, "page", none = "no")}",
@@ -170,11 +196,19 @@ private fun Known(library: Library, lesson: Lesson, onContinue: () -> Unit, onNe
 }
 
 @Composable
-private fun NewLesson(library: Library, video: SharedVideo, onStart: (() -> CaptureTarget) -> Unit, onSave: (() -> String) -> Unit) {
+private fun NewLesson(
+    library: Library,
+    video: SharedVideo,
+    /** The lesson that was captured into last, when it can be about this video, too. */
+    last: Lesson?,
+    onContinue: (Lesson) -> Unit,
+    onStart: (() -> CaptureTarget) -> Unit,
+    onSave: (() -> String) -> Unit,
+) {
     val context = LocalContext.current
     val graph = context.graph
     val settings by graph.settings.state.collectAsStateWithLifecycle()
-    var notebookId by rememberSaveable { mutableStateOf((library.notebook(settings.lastNotebookId ?: "") ?: library.notebooks.firstOrNull())?.id) }
+    var notebookId by rememberSaveable { mutableStateOf(library.notebookForNew(settings.lastNotebookId)?.id) }
     var sectionId by rememberSaveable { mutableStateOf(notebookId?.let(library::notebook)?.currentSectionId) }
     val notebook = notebookId?.let(library::notebook)
     var notebookName by rememberSaveable { mutableStateOf("") }
@@ -188,16 +222,13 @@ private fun NewLesson(library: Library, video: SharedVideo, onStart: (() -> Capt
         return graph.notes.addLesson(place.id, name, source, place.section(sectionId)?.id) to place
     }
 
-    // From the quick settings, going on with the last lesson is as likely as a new one.
-    val last = if (video.url == null) settings.captureLessonId?.let(library::lesson) else null
-
     Text(if (video.url == null) "Take notes on a video" else "Take notes on this video", style = Type.title, modifier = Modifier.semantics { heading() })
     if (last != null) {
         Row(
             Modifier
                 .padding(top = 18.dp)
                 .fillMaxWidth()
-                .pressable(RoundedCornerShape(14.dp), pressedScale = 0.985f) { onStart { CaptureTarget.Into(last.id, isChosen = true) } }
+                .pressable(RoundedCornerShape(14.dp), pressedScale = 0.985f) { onContinue(last) }
                 .border(1.5.dp, Theme.colors.line, RoundedCornerShape(14.dp))
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,

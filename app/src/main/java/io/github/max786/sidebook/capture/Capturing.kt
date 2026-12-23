@@ -619,12 +619,15 @@ internal class Capturing(private val service: CaptureService, private val graph:
     /** Goes on in the same lesson. */
     private fun aim(made: NewPage) {
         val target = if (isClosing) lastTarget else control.target.value
+        val same = (target as? CaptureTarget.Into)?.takeIf { it.lessonId == made.lesson.id }
         // Without a video, for example during an advertisement, the choice is still to come true.
-        val isStillChosen = made.page.moment?.video == null && target == CaptureTarget.Into(made.lesson.id, isChosen = true)
-        val next = CaptureTarget.Into(made.lesson.id, isStillChosen)
+        val isStillChosen = made.page.moment?.video == null && same?.isChosen == true
+        // The first page tells the name if the link came without one.
+        val video = same?.video?.let { it.copy(title = it.title ?: made.page.moment?.video) }
+        val next = CaptureTarget.Into(made.lesson.id, isStillChosen, video)
         if (!isClosing) return onAim(next)
         lastTarget = next
-        if (control.target.value == null) graph.settings.update { it.copy(captureLessonId = made.lesson.id) }
+        if (control.target.value == null) control.remember(made.lesson.id)
     }
 
     private suspend fun open(made: NewPage, words: String? = null) {

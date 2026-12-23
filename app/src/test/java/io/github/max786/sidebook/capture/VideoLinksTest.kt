@@ -3,6 +3,7 @@ package io.github.max786.sidebook.capture
 import io.github.max786.sidebook.data.Lesson
 import io.github.max786.sidebook.data.Library
 import io.github.max786.sidebook.data.Moment
+import io.github.max786.sidebook.data.Page
 import io.github.max786.sidebook.data.VideoSource
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -72,6 +73,11 @@ class VideoLinksTest {
         // Lessons can take notes on several videos, and only the first one has a link.
         assertNull(VideoLinks.linkTo(source, Moment(60_000, "Lesson 2")))
         assertNull(VideoLinks.linkTo(null, Moment(60_000, "Lesson 1")))
+        // Nobody knows the name that belongs to this link. The name of an advertisement says nothing.
+        val nameless = VideoSource(url = clean)
+        assertNull(VideoLinks.linkTo(nameless, Moment(60_000, "Lesson 2")))
+        assertEquals(clean, VideoLinks.linkTo(nameless, Moment(title = "Buy a new car")))
+        assertEquals(clean, VideoLinks.linkTo(nameless, null))
     }
 
     @Test
@@ -103,5 +109,32 @@ class VideoLinksTest {
         assertEquals(byName, SharedVideo("https://youtu.be/abcdefghijk", "lesson  5").lessonIn(library))
         assertNull(SharedVideo("https://youtu.be/abcdefghijk", "Lesson 4").lessonIn(library))
         assertNull(SharedVideo(null, null).lessonIn(library))
+    }
+
+    @Test
+    fun `a lesson with notes on several videos is found by each of them`() {
+        fun page(id: String, moment: Moment) = Page(id, moment = moment)
+        val own = VideoSource(url = "https://youtu.be/another1234", title = "Lesson 1")
+        val one = Lesson(
+            "1", "n", "Both hands", source = own,
+            pages = listOf(page("a", Moment(1_000, "Lesson 1")), page("b", Moment(1_000, "Lesson 2")), page("c", Moment(url = clean))),
+        )
+        val library = Library(lessons = listOf(one), loaded = true)
+        assertEquals(one, SharedVideo("https://youtu.be/abcdefghijk", "lesson 2").lessonIn(library))
+        assertEquals(one, SharedVideo("https://youtu.be/$id?si=new", null).lessonIn(library))
+        assertNull("only the same name", SharedVideo("https://youtu.be/abcdefghijk", "Lesson 1").lessonIn(library))
+        assertNull(SharedVideo(null, null).lessonIn(library))
+    }
+
+    @Test
+    fun `a video whose name nobody knows can belong to the lesson that is under way`() {
+        fun lesson(source: VideoSource?) = Lesson("a", "piano", "A", source = source)
+        val nameless = SharedVideo(null, null)
+        val linked = SharedVideo(clean, null)
+        assertEquals(true, nameless.canBeIn(lesson(null)))
+        assertEquals(true, nameless.canBeIn(lesson(VideoSource(url = clean, title = "Scales"))))
+        assertEquals(true, linked.canBeIn(lesson(VideoSource(title = "Scales"))))
+        assertEquals("two links are two videos", false, linked.canBeIn(lesson(VideoSource(url = "https://youtu.be/another1234"))))
+        assertEquals(false, SharedVideo(clean, "Chords").canBeIn(lesson(VideoSource(title = "Scales"))))
     }
 }

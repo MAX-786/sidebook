@@ -1,5 +1,6 @@
 package io.github.max786.sidebook.ui.lesson
 
+import android.util.Log
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsIgnoringVisibility
 import androidx.compose.foundation.layout.offset
@@ -32,14 +34,17 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -75,9 +80,13 @@ import io.github.max786.sidebook.capture.Access
 import io.github.max786.sidebook.capture.VideoLinks
 import io.github.max786.sidebook.data.Clip
 import io.github.max786.sidebook.data.Cover
+import io.github.max786.sidebook.data.Lesson
 import io.github.max786.sidebook.data.NotesRepository.Touch
+import io.github.max786.sidebook.data.PageFlow
 import io.github.max786.sidebook.data.PenSettings
+import io.github.max786.sidebook.data.splitLesson
 import io.github.max786.sidebook.graph
+import io.github.max786.sidebook.ui.canvas.Filling
 import io.github.max786.sidebook.ui.canvas.Viewport
 import io.github.max786.sidebook.ui.canvas.fit
 import io.github.max786.sidebook.ui.kit.ButtonKind
@@ -99,7 +108,9 @@ import io.github.max786.sidebook.ui.theme.Type
 import io.github.max786.sidebook.ui.theme.color
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
+import java.io.IOException
 import kotlin.math.roundToInt
 
 /** A lesson as a book: read it, or write in it. */
@@ -113,6 +124,8 @@ fun LessonScreen(
     onOpenClip: (PageRef, Clip, notesHidden: Boolean) -> Unit,
     onShare: (lessonId: String) -> Unit,
     onOpenLesson: (lessonId: String, pageId: String?) -> Unit,
+    /** Goes on in the same way in another lesson, which some pages of this one have moved to. */
+    onFollowPages: (fromId: String, toId: String, pageId: String?, writing: Boolean) -> Unit,
     onCapture: (lessonId: String) -> Unit,
     /** Set when the page was opened from the tab over a video. Done then goes back to the video. */
     onReturnToVideo: (() -> Unit)? = null,
@@ -151,7 +164,6 @@ fun LessonScreen(
     var renaming by rememberSaveable { mutableStateOf(false) }
     var asksForVideo by rememberSaveable { mutableStateOf(false) }
     var chrome by rememberSaveable { mutableStateOf(true) }
-    val viewport = remember { Viewport() }
     val focus = remember { FocusRequester() }
 
     val pickPicture = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
@@ -163,6 +175,28 @@ fun LessonScreen(
             if (size == null) notices.show("That picture could not be opened") else {
                 model.startWriting()
                 model.addPicture(at, file, size)
+            }
+        }
+    }
+
+    /** A page and all that follow it become a lesson of their own, for example when they are about the next video. */
+    fun split(from: Lesson, at: String) {
+        // Or it would stay behind.
+        model.finishText()
+        graph.scope.launch {
+            try {
+                val part = notices.whileBusy("Moving the pages") { graph.notes.splitLesson(from.id, at) } ?: return@launch
+                // They are about the video one is watching now.
+                graph.capture.follow(listOf(from.id), part.lesson.id)
+                onFollowPages(from.id, part.lesson.id, null, model.writing)
+                notices.show("These pages are a lesson of their own now", "Undo") {
+                    onFollowPages(part.lesson.id, from.id, at, false)
+                    part.undo()
+                    graph.capture.follow(listOf(part.lesson.id), from.id)
+                }
+            } catch (failure: IOException) {
+                Log.w("Sidebook", "Could not split a lesson", failure)
+                notices.show("The pages could not be moved. The storage may be full.")
             }
         }
     }
@@ -218,49 +252,81 @@ fun LessonScreen(
         // The page stays where it is when the bar is hidden for a finger that draws.
         val bottomInset = WindowInsets.navigationBarsIgnoringVisibility.asPaddingValues().calculateBottomPadding()
 
-        // The page stays clear of all controls, and in the same place when they come and go.
-        val side = if (wide) 68.dp else 14.dp
-        val forTools = if (width < ToolsInBar) 56.dp else 0.dp
-        val below = bottomInset + forTools + if (wide) 18.dp else 72.dp
+        val isColumn = settings.flow == PageFlow.Down
+        val filling = if (isColumn) Filling.Column else if (wide) Filling.Width else Filling.Whole
+        // A whole page stays clear of all controls, and in the same place when they come and go. One that is as wide
+        // as the window has them on its margins, and can be moved.
+        val isWhole = filling == Filling.Whole
+        val side = if (isWhole) 14.dp else 0.dp
+        val forTools = if (width < ToolsInBar) ToolsHeight else 0.dp
+        val below = bottomInset + forTools + if (isWhole) 72.dp else 0.dp
         val area = with(density) {
-            val top = (BarHeight + 6.dp).toPx()
+            val top = (BarHeight + if (isWhole) 6.dp else 0.dp).toPx()
             Rect(side.toPx(), top, (width - side).toPx(), (maxHeight - below).toPx().coerceAtLeast(top + 60f))
         }
-        SideEffect { viewport.area = area }
+        // Room to pull the last page up, and for the button that opens the next lesson.
+        val foot = with(density) { ((if (maxHeight >= 500.dp) 176.dp else 156.dp) + if (wide) 0.dp else 62.dp).toPx() }
+
+        val newest = remember(pages, isColumn) { if (isColumn) columnOf(pages) else null }
+        val viewport = remember(isColumn) {
+            // Whoever comes back from a clip finds the pages as they were. When the tablet was turned in the meantime,
+            // that is noticed below.
+            val before = model.viewport?.takeIf { (it.filling == Filling.Column) == isColumn }
+            (before ?: Viewport(filling).also { it.foot = foot; it.arrange(filling, area) }).also {
+                model.viewport = it
+                if (newest != null && !it.isOpen(COLUMN, newest.size)) {
+                    it.open(COLUMN, newest.size)
+                    it.jumpTo(newest.topOf(model.currentPageId))
+                }
+            }
+        }
+        // Under the pen nothing gets another size, as it would when a capture adds the first wide page. Not between two
+        // strokes that belong together, either.
+        val writes by produceState(false, viewport) {
+            snapshotFlow { viewport.isInUse }.collectLatest { inUse ->
+                if (!inUse) delay(1_000)
+                value = inUse
+            }
+        }
+        val shown = remember(isColumn) { arrayOfNulls<Spread>(1) }
+        val column = shown[0]?.takeIf { old ->
+            newest != null && old.size.width != newest.size.width && (viewport.isInUse || writes) &&
+                old.pages.any { it.ref.id == model.currentPageId }
+        } ?: newest
+        SideEffect {
+            shown[0] = column
+            viewport.foot = foot
+            viewport.canPull = isColumn && !practising
+            if (viewport.area == area && viewport.filling == filling) return@SideEffect
+            // What was at the top is there again. On a turned tablet that can be the end of a page that nobody looked at.
+            viewport.arrange(filling, area)
+            val page = column?.pages?.firstOrNull { it.ref.id == model.currentPageId }
+            if (page != null && !viewport.sees(page.bounds)) viewport.jumpTo(page.offset.y)
+        }
 
         val screen = Size(area.width, area.height)
         val pairs = min(maxWidth, maxHeight) >= 560.dp
-        val spreads = remember(pages, screen, pairs) { spreadsFor(pages, screen, pairs) }
+        val spreads = remember(pages, column, screen, pairs) { if (isColumn) listOfNotNull(column) else spreadsFor(pages, screen, pairs) }
         // Where the model is. Pages are turned to and from there, so that they can be turned quickly.
         val open = if (model.behindLast) spreads.size else spreads.indexOfFirst { spread -> spread.pages.any { it.ref.id == model.currentPageId } }
         val pagesToTurn by rememberUpdatedState(spreads.size + 1)
-        val pager = remember { PagerState(currentPage = open.coerceAtLeast(0)) { pagesToTurn } }
-        val reducedMotion = LocalReducedMotion.current
-
-        // The screen follows the model, for example to a page that was just added.
-        val arrangement = remember(spreads) { spreads.map { spread -> spread.pages.map { it.ref.id } } }
-        var followed by remember { mutableIntStateOf(model.jumps) }
-        LaunchedEffect(model.jumps, arrangement) {
-            if (followed == model.jumps) return@LaunchedEffect
-            // Where pages were added or removed, the pager first follows the page it was on.
-            withFrameNanos { }
-            if (open < 0) return@LaunchedEffect
-            if (reducedMotion) pager.scrollToPage(open) else pager.animateScrollToPage(open, animationSpec = tween(280))
-            followed = model.jumps
-        }
-        // The same page stays open when pages are put together in another way: on a turned tablet, or
-        // after a page was made upright. Left alone, the pager looks for the first page of the old pair.
-        DisposableEffect(arrangement) {
-            if (followed == model.jumps && open >= 0) pager.requestScrollToPage(open)
-            onDispose { }
-        }
-        if (open < 0 && spreads.isNotEmpty()) {
-            val closest = spreads[pager.currentPage.coerceAtMost(spreads.lastIndex)]
-            SideEffect { model.show(closest.pages.first().ref.id) }
-        }
+        val pager = remember(isColumn) { if (isColumn) null else PagerState(currentPage = open.coerceAtLeast(0)) { pagesToTurn } }
+        if (pager == null) ScrollWithModel(model, viewport, column) else TurnWithModel(model, viewport, pager, spreads, open)
 
         fun turn(by: Int) {
             spreads.getOrNull((open + by).coerceIn(0, spreads.lastIndex.coerceAtLeast(0)))?.let { model.show(it.pages.first().ref.id) }
+        }
+
+        /** What keys and pedals do: they go on by almost a screen, and to the next page where one ends. */
+        fun goOn(by: Int) {
+            val isThrough = if (by > 0) viewport.isAtEnd else viewport.isAtStart
+            when {
+                viewport.goesOn && !isThrough -> scope.launch {
+                    viewport.scrollBy(by * 0.85f * area.height)
+                    if (column != null) model.touched(viewport.pageInSight(column, model.currentPageId).ref.id)
+                }
+                pager != null -> turn(by)
+            }
         }
 
         fun addPage() {
@@ -268,6 +334,10 @@ fun LessonScreen(
         }
 
         val current = if (model.behindLast) null else pages.firstOrNull { it.id == model.currentPageId }
+        val number = pages.indexOfFirst { it.id == model.currentPageId } + 1
+        // Where several pages can be in sight, everything that is about one of them says about which.
+        val isOneOfSeveral = if (pager == null) pages.size > 1 else (spreads.getOrNull(open)?.pages?.size ?: 0) > 1
+        val named = number.takeIf { it > 0 && isOneOfSeveral }
         val openMoment: (PageRef) -> Unit = { ref ->
             val from = library.lesson(ref.lessonId)?.source
             if (!VideoLinks.open(context, from, ref.page.moment)) {
@@ -278,7 +348,7 @@ fun LessonScreen(
             override fun onPenSeen() {
                 if (settings.penSeen) return
                 graph.settings.update { it.copy(penSeen = true) }
-                if (settings.fingerDraws == null) notices.show("The pen writes now. Fingers turn pages and zoom.")
+                if (settings.fingerDraws == null) notices.show("The pen writes now. Fingers move and zoom the pages.")
             }
 
             override fun onOpenClip(ref: PageRef, clip: Clip) = onOpenClip(ref, clip, model.notesHidden)
@@ -300,7 +370,7 @@ fun LessonScreen(
             if (model.writing && settings.drawWithFinger && FINGER_HINT !in settings.hintsSeen) {
                 // What a capture has to say comes first.
                 notices.awaitSilence()
-                notices.show("Draw with one finger. Two fingers move, zoom and turn pages.")
+                notices.show("Draw with one finger. Two fingers move and zoom the pages.")
                 graph.settings.update { it.copy(hintsSeen = it.hintsSeen + FINGER_HINT) }
             }
         }
@@ -317,13 +387,15 @@ fun LessonScreen(
             onDuplicate = if (practising) null else ({ model.currentPageId?.let(model::duplicatePage) }),
             onDelete = {
                 val undo = model.currentPageId?.let(model::deletePage)
-                if (undo != null) notices.show("Page deleted", "Undo", onAction = undo)
+                if (undo != null) notices.show(if (named == null) "Page deleted" else "Page $named deleted", "Undo", onAction = undo)
             },
             onOverview = { overview = true },
-            onOpenVideo = if (current != null && lesson?.source?.isKnown == true) ({ openMoment(current) }) else null,
+            onOpenVideo = if (current != null && (lesson?.source?.isKnown == true || current.page.moment?.url != null)) ({ openMoment(current) }) else null,
             onHideNotes = if (hidesInMenu) onHideNotes else null,
             onCapture = if (practising || width >= CaptureInBar) null else lesson?.let { { onCapture(it.id) } },
             onShare = lesson?.let { { onShare(it.id) } },
+            onSplit = if (practising || lesson == null || current == null || lesson.pages.first().id == current.id) null else ({ split(lesson, current.id) }),
+            onFlow = { flow -> graph.settings.update { it.copy(flow = flow) } },
             onFingerDraws = { on -> graph.settings.update { it.copy(fingerDraws = on) } },
         )
         val onPen: ((PenSettings) -> PenSettings) -> Unit = graph.settings::updatePen
@@ -348,7 +420,7 @@ fun LessonScreen(
                         event.isCtrlPressed && event.key == Key.Z -> if (event.isShiftPressed) model.redo() else model.undo()
                         event.isCtrlPressed && event.key == Key.Y -> model.redo()
                         // Held down, it still turns only one page.
-                        turns != 0 -> if (event.nativeKeyEvent.repeatCount == 0) turn(turns)
+                        turns != 0 -> if (event.nativeKeyEvent.repeatCount == 0) goOn(turns)
                         event.key == Key.Delete && model.selection != null -> model.deleteSelection()
                         else -> return@onKeyEvent false
                     }
@@ -362,23 +434,19 @@ fun LessonScreen(
                 AfterLastPage(viewport, spreads.lastOrNull()?.size ?: Size(842f, 595f), practising, empty = spreads.isEmpty())
             }
 
-            val atEnd = pager.currentPage >= spreads.size
-            val spreadSize = (spreads.getOrNull(pager.currentPage) ?: spreads.lastOrNull())?.size
-            val base = spreadSize?.let { fit(it, area) }
-            val number = pages.indexOfFirst { it.id == model.currentPageId } + 1
             val showsTabs = wide && !model.writing && width >= 700.dp
+            // Over a whole page that is zoomed in there is no margin for it.
+            val hasRoom by remember(viewport, isWhole) { derivedStateOf { !isWhole || !viewport.isZoomed } }
             if (!showsTabs && pages.isNotEmpty()) {
-                val left = base?.origin?.x ?: area.left
-                val pillWidth = with(density) { 52.dp.toPx() }
                 Fade(
-                    (chrome || model.writing) && !viewport.isZoomed,
+                    (chrome || model.writing) && hasRoom,
                     modifier = if (wide) {
                         Modifier
                             .align(Alignment.TopStart)
-                            .offset { IntOffset((left - pillWidth - 16.dp.toPx()).coerceAtLeast(8.dp.toPx()).roundToInt(), area.top.roundToInt()) }
+                            .offset { IntOffset(0, area.top.roundToInt()) }
                             .height(with(density) { area.height.toDp() })
                             // In a low window it is taller than the page. Its last button would be squeezed to nothing.
-                            .wrapContentSize(Alignment.Center, unbounded = true)
+                            .wrapContentSize(Alignment.CenterStart, unbounded = true)
                     } else {
                         Modifier
                             .align(Alignment.BottomCenter)
@@ -388,9 +456,10 @@ fun LessonScreen(
                     PagePill(
                         number = number.coerceAtLeast(1),
                         count = pages.size,
-                        vertical = wide,
-                        onPrevious = if (pager.currentPage > 0) ({ turn(-1) }) else null,
-                        onNext = if (pager.currentPage < spreads.lastIndex) ({ turn(1) }) else null,
+                        atSide = wide,
+                        hasArrows = pager != null,
+                        onPrevious = if (pager != null && pager.currentPage > 0) ({ turn(-1) }) else null,
+                        onNext = if (pager != null && pager.currentPage < spreads.lastIndex) ({ turn(1) }) else null,
                         onOverview = {
                             model.finishText()
                             overview = true
@@ -403,20 +472,20 @@ fun LessonScreen(
                     )
                 }
             }
-            if (showsTabs && base != null) {
+            if (showsTabs) {
+                // One for each page, or for each pair that lies open together.
+                val parts = if (pager == null) pages.map { listOf(it) } else spreads.map { spread -> spread.pages.map { it.ref } }
                 Fade(
-                    chrome && !viewport.isZoomed,
-                    modifier = Modifier.offset {
-                        IntOffset((base.origin.x + spreadSize.width * base.scale).roundToInt(), (base.origin.y + 22.dp.toPx()).roundToInt())
-                    },
+                    chrome,
+                    modifier = Modifier.align(Alignment.TopEnd).offset { IntOffset(0, (area.top + 22.dp.toPx()).roundToInt()) },
                 ) {
                     IndexTabs(
-                        numbers = spreads.map { spread -> pages.indexOfFirst { it.id == spread.key } + 1 },
-                        current = pager.currentPage,
-                        flagged = spreads.indices.filterTo(HashSet()) { i -> spreads[i].pages.any { it.ref.page.flagged } },
+                        numbers = parts.map { part -> pages.indexOfFirst { it.id == part.first().id } + 1 },
+                        current = pager?.currentPage ?: (number - 1),
+                        flagged = parts.indices.filterTo(HashSet()) { i -> parts[i].any { it.page.flagged } },
                         cover = (notebook?.cover ?: Cover.Slate).color,
-                        height = with(density) { (spreadSize.height * base.scale).toDp() } - 44.dp,
-                        onOpen = { i -> model.show(spreads[i].pages.first().ref.id) },
+                        height = with(density) { area.height.toDp() } - 44.dp,
+                        onOpen = { i -> model.show(parts[i].first().id) },
                         onOverview = { overview = true },
                     )
                 }
@@ -427,33 +496,39 @@ fun LessonScreen(
                 else library.lessonsIn(lesson.notebookId).let { all -> all.getOrNull(all.indexOfFirst { it.id == lesson.id } + 1) }
             }
             if (next != null) {
+                val isAtEnd by remember(viewport, pager, spreads.size) {
+                    derivedStateOf { if (pager == null) viewport.isAtEnd else pager.currentPage >= spreads.size && !pager.isScrollInProgress }
+                }
+                if (pager == null && isAtEnd && !model.writing) KeepNoticesAbove(if (wide) 70.dp else 132.dp)
                 Fade(
-                    atEnd && !model.writing && !pager.isScrollInProgress,
-                    modifier = Modifier.align(Alignment.TopCenter).offset { IntOffset(0, (area.center.y + 62.dp.toPx()).roundToInt()) },
+                    isAtEnd && !model.writing,
+                    modifier = if (pager == null) Modifier.align(Alignment.BottomCenter).padding(bottom = bottomInset + if (wide) 22.dp else 84.dp)
+                    else Modifier.align(Alignment.TopCenter).offset { IntOffset(0, (area.center.y + 62.dp.toPx()).roundToInt()) },
                 ) {
                     SbButton("Next: ${next.title}", { onOpenLesson(next.id, next.pages.firstOrNull()?.id) }, Modifier.widthIn(max = 360.dp))
                 }
             }
+            // The pages below are neither seen nor written on here.
+            val cover = Modifier.background(colors.desk).pointerInput(Unit) { }
             if (toolsBelow) {
-                ToolGroup(
-                    model, settings.pen, onPen,
-                    compact = true,
-                    modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = bottomInset + 10.dp),
-                )
+                Box(
+                    Modifier.align(Alignment.BottomCenter).then(cover).fillMaxWidth().height(ToolsHeight + bottomInset).padding(bottom = bottomInset),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    ToolGroup(model, settings.pen, onPen, named, compact = true)
+                }
             }
             Box(Modifier.height(BarHeight)) {
-                // The page below is neither seen nor written on here.
-                val cover = Modifier.background(colors.desk).pointerInput(Unit) { }
                 if (model.writing) Box(cover) {
                     WriteBar(
-                        model, title, subtitle, width, settings.pen, onPen,
+                        model, title, subtitle, width, settings.pen, onPen, named,
                         onBack = {
                             model.finishText()
                             onBack()
                         },
                         onTitle = if (practising) null else ({ renaming = true }),
                         onDone = ::done,
-                    ) { close -> PageMenu(current?.page, settings.drawWithFinger, writing = true, menuActions, close) }
+                    ) { close -> PageMenu(current?.page, named, settings, writing = true, menuActions, close) }
                 } else {
                     Fade(chrome) {
                         Box(cover) {
@@ -462,11 +537,17 @@ fun LessonScreen(
                                 onBack = onBack,
                                 onTitle = if (practising) null else ({ renaming = true }),
                                 onOpenMoment = { current?.let(openMoment) },
-                                onFlag = { current?.let { model.toggleFlag(it.id) } },
+                                onFlag = {
+                                    current?.let { model.toggleFlag(it.id) }
+                                    // The numbered tabs show it. Without them, it could be any of the pages in sight.
+                                    if (named != null && !showsTabs) {
+                                        notices.show(if (current?.page?.flagged == true) "Page $named is no longer marked" else "Page $named is marked for practice")
+                                    }
+                                },
                                 onHideNotes = if (hidesInMenu) null else onHideNotes,
                                 onCapture = if (practising || width < CaptureInBar) null else lesson?.let { { onCapture(it.id) } },
                                 onWrite = model::startWriting,
-                            ) { close -> PageMenu(current?.page, settings.drawWithFinger, writing = false, menuActions, close) }
+                            ) { close -> PageMenu(current?.page, named, settings, writing = false, menuActions, close) }
                         }
                     }
                 }
@@ -498,6 +579,67 @@ fun LessonScreen(
     }
 }
 
+/** The screen follows the model, for example to a page that was just added. */
+@Composable
+private fun TurnWithModel(model: LessonModel, viewport: Viewport, pager: PagerState, spreads: List<Spread>, open: Int) {
+    val reducedMotion = LocalReducedMotion.current
+    val arrangement = remember(spreads) { spreads.map { spread -> spread.pages.map { it.ref.id } } }
+    var followed by remember { mutableIntStateOf(model.jumps) }
+    LaunchedEffect(model.jumps, arrangement) {
+        if (followed == model.jumps) return@LaunchedEffect
+        // Where pages were added or removed, the pager first follows the page it was on.
+        withFrameNanos { }
+        if (open < 0) return@LaunchedEffect
+        if (reducedMotion) pager.scrollToPage(open) else pager.animateScrollToPage(open, animationSpec = tween(280))
+        followed = model.jumps
+        val spread = spreads.getOrNull(open) ?: return@LaunchedEffect
+        val part = model.partToSee ?: return@LaunchedEffect
+        // The canvas may not have noticed yet that this page is open.
+        if (viewport.openKey != spread.key) viewport.open(spread.key, spread.size)
+        val page = spread.pages.firstOrNull { it.ref.id == model.currentPageId } ?: return@LaunchedEffect
+        viewport.goTo(part.translate(page.offset), onlyToSee = true, reducedMotion)
+    }
+    // The same page stays open when pages are put together in another way: on a turned tablet, or
+    // after a page was made upright. Left alone, the pager looks for the first page of the old pair.
+    DisposableEffect(arrangement) {
+        if (followed == model.jumps && open >= 0) pager.requestScrollToPage(open)
+        onDispose { }
+    }
+    if (open < 0 && spreads.isNotEmpty()) {
+        val closest = spreads[pager.currentPage.coerceAtMost(spreads.lastIndex)]
+        SideEffect { model.show(closest.pages.first().ref.id) }
+    }
+}
+
+/** The same for pages that lie one below the other. */
+@Composable
+private fun ScrollWithModel(model: LessonModel, viewport: Viewport, column: Spread?) {
+    val reducedMotion = LocalReducedMotion.current
+    val arrangement = remember(column) { column?.pages?.map { it.ref.id to it.offset } }
+    var followed by remember { mutableIntStateOf(model.jumps) }
+    LaunchedEffect(model.jumps, arrangement) {
+        if (followed == model.jumps) return@LaunchedEffect
+        // First the canvas keeps in its place what is in sight.
+        withFrameNanos { }
+        val page = column?.pages?.firstOrNull { it.ref.id == model.currentPageId } ?: return@LaunchedEffect
+        val part = model.partToSee?.translate(page.offset)
+        if (part != null) viewport.goTo(part, model.jumpsToSee, reducedMotion)
+        else viewport.goTo(page.bounds, model.jumpsToSee, reducedMotion, above = 0f)
+        followed = model.jumps
+    }
+    // Somebody else took the page away, or the finger was behind the last one when the pages were still turned.
+    if (column != null && (model.behindLast || column.pages.none { it.ref.id == model.currentPageId })) {
+        SideEffect { model.show(viewport.pageInSight(column, model.currentPageId).ref.id, toSee = true) }
+    }
+}
+
+/** Brings a [part] of the content into sight, with some room [above] it. Or only when it is not there already. */
+private suspend fun Viewport.goTo(part: Rect, onlyToSee: Boolean, reducedMotion: Boolean, above: Float = 0.25f) {
+    if (onlyToSee && sees(part)) return
+    val room = (sight.height - part.height).coerceIn(0f, above * sight.height)
+    if (reducedMotion) jumpTo(part.top - room) else scrollTo(part.top - room)
+}
+
 private const val FINGER_HINT = "finger"
 private const val VIDEO_HINT = "find video"
 private val HideInBar = 400.dp
@@ -524,7 +666,8 @@ fun RenameDialog(title: String, name: String, confirm: String = "Save", onDismis
 private fun AfterLastPage(viewport: Viewport, size: Size, practising: Boolean, empty: Boolean) {
     val density = LocalDensity.current
     val colors = Theme.colors
-    val placement = fit(size, viewport.area)
+    val margin = with(density) { 14.dp.toPx() }
+    val placement = fit(size, if (viewport.filling == Filling.Whole) viewport.area else viewport.area.deflate(margin))
     Box(
         Modifier
             .fillMaxSize()

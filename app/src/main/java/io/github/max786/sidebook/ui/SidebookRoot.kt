@@ -5,6 +5,7 @@ import android.content.Intent
 import android.net.Uri
 import android.provider.DocumentsContract
 import android.util.Log
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.EnterTransition
@@ -34,6 +35,7 @@ import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.runtime.toMutableStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -69,6 +71,7 @@ import io.github.max786.sidebook.ui.theme.SidebookTheme
 import io.github.max786.sidebook.ui.theme.Theme
 import io.github.max786.sidebook.ui.theme.WindowLook
 import io.github.max786.sidebook.ui.theme.colors
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import java.io.File
@@ -118,11 +121,14 @@ fun SidebookRoot(host: AppHost) {
             Box(Modifier.fillMaxSize().background(Theme.colors.desk).ignoreHandWhilePenWrites()) {
                 Screens(host)
                 NoticeHost(notices, Modifier.align(Alignment.BottomCenter))
+                if (notices.busy != null) NothingToTouch()
             }
             val saveFailed by graph.notes.saveFailed.collectAsStateWithLifecycle()
             val isBackingUp by graph.outbox.isBackingUp.collectAsStateWithLifecycle()
-            LaunchedEffect(saveFailed, isBackingUp) {
-                notices.standing = when {
+            LaunchedEffect(saveFailed, isBackingUp, notices.busy) {
+                // Most of the time it is over before anybody could read about it.
+                if (notices.busy != null) delay(400)
+                notices.standing = notices.busy ?: when {
                     saveFailed -> "Your notes cannot be saved. The storage may be full."
                     isBackingUp -> "Saving the backup"
                     else -> null
@@ -130,6 +136,17 @@ fun SidebookRoot(host: AppHost) {
             }
         }
     }
+}
+
+/** Lies over everything else while something must not be disturbed. */
+@Composable
+private fun NothingToTouch() {
+    BackHandler { }
+    Box(
+        Modifier.fillMaxSize().pointerInput(Unit) {
+            awaitPointerEventScope { while (true) awaitPointerEvent().changes.forEach { it.consume() } }
+        },
+    )
 }
 
 @Composable
@@ -152,6 +169,13 @@ private fun Screens(host: AppHost) {
     }
     fun back() {
         if (stack.size > 1) stack.removeAt(stack.lastIndex)
+    }
+    /** A screen that is still on its way out must not close the next one, for example when its lesson is gone. */
+    fun backFrom(place: Destination): () -> Unit = { if (stack.lastOrNull() == place) back() }
+    // While pages move, something else can have been opened, for example a capture.
+    val followPages: (String, String, String?, Boolean) -> Unit = { fromId, toId, pageId, writing ->
+        val place = stack.lastOrNull() as? LessonDestination
+        if (place?.lessonId == fromId) stack[stack.lastIndex] = place.copy(lessonId = toId, pageId = pageId, write = place.write || writing)
     }
     /** The video is in front again, but Android has not put this app away yet. */
     var wentBack by remember { mutableStateOf(false) }
@@ -250,10 +274,11 @@ private fun Screens(host: AppHost) {
                     source = PageSource.OfLesson(place.lessonId),
                     pageId = place.pageId,
                     write = place.write,
-                    onBack = ::back,
+                    onBack = backFrom(place),
                     onOpenClip = openClip,
                     onShare = shareLesson,
                     onOpenLesson = openLesson,
+                    onFollowPages = followPages,
                     onCapture = capture,
                     onReturnToVideo = returnToVideo.takeIf { place.fromCapture },
                 )
@@ -267,6 +292,7 @@ private fun Screens(host: AppHost) {
                     onOpenClip = openClip,
                     onShare = shareLesson,
                     onOpenLesson = openLesson,
+                    onFollowPages = followPages,
                     onCapture = capture,
                 )
             }

@@ -7,7 +7,7 @@
 
 **Write on any video lesson.**
 
-Sidebook is an Android app for people who learn from videos. While a lesson plays, a faint tab waits at the edge of the screen. One tap turns the moment into a page, the video pauses, and you write on it with a pen, a finger or the keyboard. *Done* takes you back to the video. The pages about a video become a lesson, lessons fill a notebook, and later you read it like a book.
+Sidebook is an Android app for people who learn from videos. While a lesson plays, a faint tab waits at the edge of the screen. One tap turns the moment into a page, the video pauses, and you write on it with a pen, a finger or the keyboard. *Done* takes you back to the video, and the next tap adds the next page. The pages about a video are a lesson, lessons fill a notebook, and later you read it like a book.
 
 It began with learning the piano from YouTube on a tablet. It works for every subject, with almost every video app, and on phones too.
 
@@ -23,14 +23,19 @@ It began with learning the piano from YouTube on a tablet. It works for every su
 |---|---|
 | ![The tab at the edge of a playing video, with its panel open](docs/pictures/capture.png) | ![A notebook with its lessons in sections](docs/pictures/library.png) |
 | The tab over a video. Hold it for a clip or a part of the screen. | A notebook. Lessons are filed by themselves and can be dragged anywhere. |
-| ![Two facing pages of a lesson](docs/pictures/read.png) | ![A clip with notes that appear at their second](docs/pictures/clip.png) |
-| Reading, with two pages side by side and index tabs. | A clip with notes at the second they belong to, as slow as you need. |
+| ![The end of one page and the beginning of the next, as they are scrolled](docs/pictures/read.png) | ![A clip with notes that appear at their second](docs/pictures/clip.png) |
+| Reading. The pages go on without a break, and tabs lead to each of them. | A clip with notes at the second they belong to, as slow as you need. |
 
 ## A lesson with Sidebook
 
 1. Open your notebook, tap **Start capturing**, and open the video.
 2. Tap the tab when something matters. The page opens, and the video waits.
 3. Write, then tap **Done**. The video plays on.
+4. Tap the tab again whenever something matters. Each time, the lesson gets another page.
+
+For the next video, hold the tab and tap **Start a new lesson**. If you stop and come back later, **Start capturing** asks whether to go on with the same lesson.
+
+If the notes on several videos belong together, choose one lesson for all of them, a new one or one that you have. It is the first of the settings, **Captures go to**. While you watch, hold the tab and tap the name of the lesson.
 
 You can also begin in the video app: tap Share and choose Sidebook, or put its button into Android's quick settings. On a tablet, split screen works as well: the video on one side, your page on the other.
 
@@ -43,13 +48,16 @@ You can also begin in the video app: tap Share and choose Sidebook, or put its b
 - The status bar and black edges are cut off.
 
 **Write**
-- Pen with pressure, highlighter, eraser, text and lasso. Your hand can rest on the screen. Fingers move, zoom and turn pages.
-- Add pages before or after: lines, grid, dots, music staves or plain paper.
+- Pen with pressure, highlighter, eraser, text and lasso. Your hand can rest on the screen. Fingers scroll and zoom.
+- Pages lie one below the other, as wide as the screen, with only a line between them. If you would rather turn them, there is a switch in the menu of the page.
+- At the end, pull the last page up and hold it for a moment to add another one. Or tap **+** to choose the paper: lines, grid, dots, music staves or plain.
 - On a clip, a note appears at its second, or stays for the whole clip. Play it at half or a quarter of the speed, and repeat a part.
 
 **Keep**
-- Notebooks, sections such as Unit 1 and Unit 2, and lessons. All notes on one video go to the same lesson.\*
-- Hold a lesson to drag it to another section or notebook. Choose several to move, send or delete them together.
+- Notebooks, sections such as Unit 1 and Unit 2, and lessons.
+- A lesson for every video, or one lesson that you choose for everything. The full version notices when another video is on, and begins a new lesson for it.\*
+- Hold a lesson to drag it to another section or notebook. Choose several to move, send or delete them together, or to combine them into one.
+- A lesson can be divided at any page.
 - Search finds lessons, sections and typed notes.
 - Deleted lessons and pages can be put back for 30 days.
 

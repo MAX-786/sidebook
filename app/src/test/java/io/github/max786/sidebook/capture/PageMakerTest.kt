@@ -3,14 +3,17 @@ package io.github.max786.sidebook.capture
 import io.github.max786.sidebook.Device
 import io.github.max786.sidebook.data.CaptureLayout
 import io.github.max786.sidebook.data.Cover
+import io.github.max786.sidebook.data.Lesson
 import io.github.max786.sidebook.data.Moment
 import io.github.max786.sidebook.data.NotesRepository
 import io.github.max786.sidebook.data.Page
 import io.github.max786.sidebook.data.Settings
 import io.github.max786.sidebook.data.VideoSource
+import io.github.max786.sidebook.data.sectionForNew
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -113,6 +116,89 @@ class PageMakerTest {
         add(CaptureTarget.Into(one.id), at("Lesson 2"))
         assertEquals(listOf("Lesson 1" to 2), titles())
         assertEquals("Lesson 1", notes.lesson(one.id)!!.source!!.title)
+    }
+
+    @Test
+    fun `a page knows the way back to its video when the lesson began with another one`() {
+        settings = settings.copy(lessonPerVideo = false)
+        val lesson = notes.addLesson(piano.id, "Chords", VideoSource(url = "https://youtu.be/one", title = "Chords in G"))
+        var target = CaptureTarget.Into(lesson.id, isChosen = true, video = VideoSource("https://youtu.be/two", "Chords in D"))
+        fun link(moment: Moment?) = VideoLinks.linkTo(notes.lesson(lesson.id)!!.source, add(target, moment).page.moment)
+        assertEquals("https://youtu.be/two", link(null))
+        assertEquals("https://youtu.be/two", link(at("chords in D")))
+        // By then the user has gone on to another video.
+        assertNull(link(at("The next one")))
+        // The link can come without a name, and another video can have the same.
+        target = target.copy(video = VideoSource("https://youtu.be/two"))
+        assertEquals("https://youtu.be/two", link(at("Chords in G")))
+    }
+
+    @Test
+    fun `a lesson for several videos still learns about the one it began with`() {
+        fun source(lesson: Lesson) = notes.lesson(lesson.id)!!.source
+        fun link(made: NewPage) = VideoLinks.linkTo(source(made.lesson), made.page.moment)
+        for (name in listOf("Lesson 1", null)) {
+            settings = settings.copy(lessonPerVideo = false)
+            val one = notes.addLesson(piano.id, "Scales", VideoSource(url = "https://youtu.be/one", title = name))
+            assertEquals("https://youtu.be/one", link(add(CaptureTarget.Into(one.id), at("Lesson 1", positionMs = 0))))
+            assertNull(link(add(CaptureTarget.Into(one.id), at("Lesson 2"))))
+            assertEquals(VideoSource("https://youtu.be/one", "Lesson 1", player), source(one))
+            // Every video gets its own again.
+            settings = settings.copy(lessonPerVideo = true)
+            val next = add(CaptureTarget.Into(one.id), at("Lesson 3 after $name"))
+            assertTrue(next.isNewLesson)
+            assertEquals(VideoSource("https://youtu.be/one", "Lesson 1", player), source(one))
+        }
+        // Nobody knew the name of the video when the first page was made.
+        settings = settings.copy(lessonPerVideo = false)
+        val late = notes.addLesson(piano.id, "Chords", VideoSource(url = "https://youtu.be/one"))
+        assertEquals("https://youtu.be/one", link(add(CaptureTarget.Into(late.id), at(null))))
+        assertEquals("https://youtu.be/one", link(add(CaptureTarget.Into(late.id), at("Lesson 1"))))
+        assertNull(link(add(CaptureTarget.Into(late.id), at("Lesson 2"))))
+    }
+
+    @Test
+    fun `another video that was shared leaves the lesson its own`() {
+        settings = settings.copy(lessonPerVideo = false)
+        val own = VideoSource(url = "https://youtu.be/one", title = "Lesson 1")
+        val one = notes.addLesson(piano.id, "Scales", own)
+        val second = CaptureTarget.Into(one.id, isChosen = true, video = VideoSource("https://youtu.be/two"))
+        assertEquals("https://youtu.be/two", VideoLinks.linkTo(own, add(second, at("Lesson 2")).page.moment))
+        assertEquals("https://youtu.be/two", VideoLinks.linkTo(own, add(second, null).page.moment))
+        assertEquals(own, notes.lesson(one.id)!!.source)
+        settings = settings.copy(lessonPerVideo = true)
+        assertTrue(add(CaptureTarget.Into(one.id), at("Lesson 3")).isNewLesson)
+        assertEquals(own, notes.lesson(one.id)!!.source)
+        assertFalse(add(CaptureTarget.Into(one.id), at("Lesson 1")).isNewLesson)
+        assertEquals(own.copy(app = player), notes.lesson(one.id)!!.source)
+    }
+
+    @Test
+    fun `an emptied lesson does not keep the link when it is used for another video`() {
+        val one = notes.addLesson(piano.id, "Scales", VideoSource(url = "https://youtu.be/one"))
+        val page = add(CaptureTarget.Into(one.id), at("Lesson 1")).page
+        assertEquals(VideoSource("https://youtu.be/one", "Lesson 1", player), notes.lesson(one.id)!!.source)
+        notes.deletePage(one.id, page.id)
+        add(CaptureTarget.Into(one.id), at("Lesson 2"))
+        assertEquals(VideoSource(null, "Lesson 2", player), notes.lesson(one.id)!!.source)
+    }
+
+    @Test
+    fun `without the one lesson for everything, a video goes on in its own`() {
+        val first = add(CaptureTarget.NewLesson(piano.id), at("Lesson 1")).lesson
+        settings = settings.copy(lessonPerVideo = false, captureLessonId = "deleted", lastNotebookId = piano.id)
+        assertEquals(first.id, add(CaptureTarget.Into("deleted"), at("Lesson 1")).lesson.id)
+        assertEquals(listOf("Lesson 1" to 2), titles())
+    }
+
+    @Test
+    fun `a new lesson without a place goes where new ones go`() {
+        val unit = notes.addSection(piano.id, "Unit 1")
+        add(CaptureTarget.NewLesson(piano.id, unit.id), at("Lesson 1"))
+        settings = settings.copy(lastNotebookId = piano.id)
+        val new = add(CaptureTarget.NewLesson("", isChosen = true), null).lesson
+        assertEquals(piano.id to notes.library.value.notebook(piano.id)!!.sectionForNew()?.id, new.notebookId to new.sectionId)
+        assertEquals(unit.id, new.sectionId)
     }
 
     @Test

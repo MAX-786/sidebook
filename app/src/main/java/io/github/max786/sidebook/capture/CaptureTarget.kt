@@ -1,6 +1,7 @@
 package io.github.max786.sidebook.capture
 
 import io.github.max786.sidebook.data.Library
+import io.github.max786.sidebook.data.VideoSource
 import kotlinx.serialization.Serializable
 
 /** Where captured pages go. */
@@ -11,6 +12,8 @@ sealed interface CaptureTarget {
         val lessonId: String,
         /** Chosen by hand for the video that plays now, even when the lesson is about another one. */
         val isChosen: Boolean = false,
+        /** The video that plays now, if its link is known. The lesson can have notes on several. */
+        val video: VideoSource? = null,
     ) : CaptureTarget
 
     /** The lesson is made with the first capture, so changing one's mind leaves nothing behind. */

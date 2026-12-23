@@ -6,6 +6,7 @@ import io.github.max786.sidebook.data.Clip
 import io.github.max786.sidebook.data.Cover
 import io.github.max786.sidebook.data.Element
 import io.github.max786.sidebook.data.Frame
+import io.github.max786.sidebook.data.LONGEST_NAME
 import io.github.max786.sidebook.data.Lesson
 import io.github.max786.sidebook.data.Library
 import io.github.max786.sidebook.data.Moment
@@ -19,6 +20,9 @@ import io.github.max786.sidebook.data.isNumberedLesson
 import io.github.max786.sidebook.data.isSameVideo
 import io.github.max786.sidebook.data.newId
 import io.github.max786.sidebook.data.nextLessonName
+import io.github.max786.sidebook.data.notebookForNew
+import io.github.max786.sidebook.data.oneLesson
+import io.github.max786.sidebook.data.sectionForNew
 import io.github.max786.sidebook.data.shortened
 import io.github.max786.sidebook.data.writeJpeg
 import io.github.max786.sidebook.ink.PageGeometry
@@ -59,7 +63,7 @@ class PageMaker(
         val (lesson, isNew) = lessonFor(target, moment)
         val time = now()
         val (width, height) = PageGeometry.emptyPage(settings().layout)
-        val page = Page(newId(), width, height, settings().paper, moment = moment, createdAt = time, editedAt = time)
+        val page = Page(newId(), width, height, settings().paper, moment = target.linked(moment), createdAt = time, editedAt = time)
         put(lesson, page)
         return NewPage(lesson, page, isNewLesson = isNew)
     }
@@ -81,9 +85,17 @@ class PageMaker(
             return null
         }
         val time = now()
-        val page = Page(newId(), pageWidth, pageHeight, settings().paper, listOf(content), moment = moment, createdAt = time, editedAt = time)
+        val page = Page(newId(), pageWidth, pageHeight, settings().paper, listOf(content), moment = target.linked(moment), createdAt = time, editedAt = time)
         put(lesson, page)
         return NewPage(lesson, page, (content as? Clip)?.id, isNew)
+    }
+
+    /** Adds the link that was shared, unless another name tells that the next video is on by now. */
+    private fun CaptureTarget.linked(moment: Moment?): Moment? {
+        val shared = (this as? CaptureTarget.Into)?.video
+        val link = shared?.url ?: return moment
+        val isNext = shared.title != null && moment?.video?.let(shared::isNamed) == false
+        return if (isNext) moment else (moment ?: Moment()).copy(url = link)
     }
 
     /** A lesson made by hand starts with an empty page. A capture takes its place while nothing is on it. */
@@ -110,36 +122,50 @@ class PageMaker(
         val lesson = (target as? CaptureTarget.Into)?.let { library.lesson(it.lessonId) }
         if (lesson == null) {
             val place = target as? CaptureTarget.NewLesson
-            val notebook = place?.let { library.notebook(it.notebookId) }
-                ?: settings().lastNotebookId?.let(library::notebook)
-                ?: library.notebooks.firstOrNull()
-                ?: notes.addNotebook("Notes", Cover.Green)
+            val chosen = place?.let { library.notebook(it.notebookId) }
+            val notebook = chosen ?: library.notebookForNew(settings().lastNotebookId) ?: notes.addNotebook("Notes", Cover.Green)
             if (place?.isChosen != true) library.lessonOn(title, notebook.id)?.let { return it to false }
-            return newLesson(library, notebook.id, notebook.section(place?.sectionId)?.id, title, moment) to true
+            val section = if (chosen != null) chosen.section(place.sectionId) else notebook.sectionForNew()
+            return newLesson(library, notebook.id, section?.id, title, moment) to true
         }
         val known = lesson.source
         if (title == null || (known?.isNamed(title) == true && known.app != null)) return lesson to false
-        if (known?.title == null || known.app == null || lesson.pages.isEmpty()) {
+        val takesAll = settings().oneLesson(library) != null
+        val isOpen = when {
+            known?.isKnown != true || known.isNamed(title) -> true
+            // Once there are notes on several videos, the next one need not be the video that the lesson began with.
+            lesson.hasOthers(target.video?.url) -> false
+            else -> lesson.pages.isEmpty() || known.title == null || (!takesAll && known.app == null)
+        }
+        if (isOpen) {
             // The first capture tells which video the lesson is about. Its player may use another name than the link did.
             val isUnnamed = known != null && !known.isKnown && isNumberedLesson(lesson.title)
+            // When the last name came from a player, too, this is another video, and the link does not lead to it.
+            val link = known?.url.takeIf { known?.app == null || known.isNamed(title) }
             notes.updateLesson(lesson.id, Touch.Details) {
                 it.copy(
                     title = if (isUnnamed) title.shortened(LONGEST_NAME) else it.title,
-                    source = (it.source ?: VideoSource()).copy(title = title, app = moment.app),
+                    source = VideoSource(link, title, moment.app),
                 )
             }
             return (notes.lesson(lesson.id) ?: lesson) to false
         }
         // One page is enough to say that this video belongs here, too. Even one that was deleted again.
-        if (!settings().lessonPerVideo || target.isChosen || lesson.withRemoved().hasNotesOn(title)) return lesson to false
+        if (takesAll || target.isChosen || lesson.withRemoved().hasNotesOn(title)) return lesson to false
         library.lessonOn(title, lesson.notebookId)?.let { return it to false }
         return newLesson(library, lesson.notebookId, lesson.sectionId, title, moment) to true
+    }
+
+    /** True with notes on another video than the one it began with. [link] leads to the one that plays now, if it was shared. */
+    private fun Lesson.hasOthers(link: String?): Boolean {
+        val own = source?.url?.let(VideoLinks::clean)
+        return (link ?: own) != own || pages.any { it.moment?.video != null || (it.moment?.url ?: own) != own }
     }
 
     private fun Lesson.hasNotesOn(video: String): Boolean = pages.any { page -> page.moment?.video?.let { isSameVideo(it, video) } == true }
 
     private fun Library.lessonOn(video: String?, notebookId: String): Lesson? {
-        if (video == null || !settings().lessonPerVideo) return null
+        if (video == null || settings().oneLesson(this) != null) return null
         val inNotebook = lessons.filter { it.notebookId == notebookId }
         return inNotebook.filter { it.source?.isNamed(video) == true }
             .ifEmpty { inNotebook.filter { it.hasNotesOn(video) } }
@@ -154,6 +180,5 @@ class PageMaker(
 
     private companion object {
         const val QUALITY = 92
-        const val LONGEST_NAME = 90
     }
 }

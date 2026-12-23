@@ -1,10 +1,16 @@
 package io.github.max786.sidebook.data
 
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 
 class SettingsTest {
+    @get:Rule
+    val folder = TemporaryFolder()
     private val keys = Area(0f, 0.6f, 1f, 1f)
     private val sheet = Area(0.1f, 0f, 0.9f, 0.4f)
 
@@ -39,5 +45,28 @@ class SettingsTest {
         val many = (1..40).fold(settings) { all, i -> all.withArea(keys, i * 200, 1600) }
         assertEquals(keys, many.areaFor(8000, 1600))
         assertEquals(8, many.areas.size)
+    }
+
+    @Test
+    fun `everything goes into one lesson for as long as it is there`() {
+        val lesson = Lesson("chords", "piano", title = "Chords")
+        val library = Library(loaded = true, lessons = listOf(lesson))
+        assertNull(Settings(captureLessonId = "chords").oneLesson(library))
+        val settings = Settings(captureLessonId = "chords", lessonPerVideo = false)
+        assertEquals(OneLesson(lesson), settings.oneLesson(library))
+        assertNull("deleted", settings.oneLesson(Library(loaded = true)))
+        assertEquals("not made yet", OneLesson(null), settings.copy(captureLessonId = null).oneLesson(library))
+    }
+
+    @Test
+    fun `settings of an older version stay, and pages are scrolled`() {
+        fun read(text: String) = SettingsStore(folder.newFile().apply { writeText(text) }, CoroutineScope(Job())).value
+        val old = read("""{"penSeen":true,"somethingOld":3}""")
+        assertEquals(true, old.penSeen)
+        assertEquals(PageFlow.Down, old.flow)
+        assertEquals(PageFlow.Sideways, read("""{"flow":"Sideways"}""").flow)
+        assertEquals(true, read("""{"lessonPerVideo":false,"captureLessonId":"chords"}""").lessonPerVideo)
+        assertEquals(false, read("""{"captureByVideo":false}""").lessonPerVideo)
+        assertEquals("of a newer version", PageFlow.Down, read("""{"flow":"Spiral"}""").flow)
     }
 }

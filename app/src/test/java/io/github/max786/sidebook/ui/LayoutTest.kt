@@ -12,10 +12,13 @@ import io.github.max786.sidebook.data.formatTime
 import io.github.max786.sidebook.ui.clip.lanesOf
 import io.github.max786.sidebook.ui.lesson.Grip
 import io.github.max786.sidebook.ui.lesson.PageRef
+import io.github.max786.sidebook.ui.lesson.columnOf
 import io.github.max786.sidebook.ui.lesson.gripOn
 import io.github.max786.sidebook.ui.lesson.inWords
 import io.github.max786.sidebook.ui.lesson.indexTabs
+import io.github.max786.sidebook.ui.lesson.pageInSight
 import io.github.max786.sidebook.ui.lesson.spreadsFor
+import io.github.max786.sidebook.ui.lesson.topOf
 import io.github.max786.sidebook.ui.library.dayOf
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -145,5 +148,38 @@ class LayoutTest {
         assertEquals("4:07", formatTime(247_500))
         assertEquals("1:02:03", formatTime(3_723_000))
         assertEquals("0:09.4", formatTenths(9_430))
+    }
+
+    @Test
+    fun `all pages lie one below the other, as wide as the widest`() {
+        assertNull(columnOf(emptyList()))
+        val pages = listOf(
+            PageRef("lesson", Page("0", Page.A4_LONG, Page.A4_SHORT)),
+            PageRef("lesson", Page("1", Page.A4_SHORT, Page.A4_LONG)),
+            PageRef("lesson", Page("2", Page.A4_LONG, Page.A4_SHORT)),
+        )
+        val column = columnOf(pages)!!
+        assertEquals(Page.A4_LONG, column.size.width, 0f)
+        assertEquals("the narrow one is in the middle", (Page.A4_LONG - Page.A4_SHORT) / 2, column.pages[1].offset.x, 0.01f)
+        val gap = column.topOf("1") - Page.A4_SHORT
+        assertTrue("only a line between them", gap in 1f..4f)
+        assertEquals(column.pages[2].bounds.bottom, column.size.height, 0.01f)
+        assertEquals("a page that is gone", 0f, column.topOf("9"), 0f)
+    }
+
+    @Test
+    fun `the page one looks at is the one that takes most of the screen`() {
+        val column = columnOf(List(4) { PageRef("lesson", Page("$it", 800f, 600f)) })!!
+        fun inSight(top: Float, bottom: Float, current: String? = null, isAtStart: Boolean = false, isAtEnd: Boolean = false) =
+            column.pageInSight(top, bottom, current, isAtStart, isAtEnd).ref.id
+        assertEquals("1", inSight(500f, 1_200f))
+        assertEquals("0", inSight(100f, 800f))
+        // Both can be seen as a whole. Then it is the one that was touched last.
+        assertEquals("0", inSight(0f, 1_300f))
+        assertEquals("1", inSight(0f, 1_300f, current = "1"))
+        assertEquals("not one that is out of sight", "0", inSight(0f, 1_300f, current = "3"))
+        assertEquals("0", inSight(0f, 1_900f, current = "1", isAtStart = true))
+        assertEquals("3", inSight(600f, 2_500f, current = "1", isAtEnd = true))
+        assertEquals("all of them fit", "1", inSight(0f, 2_500f, current = "1", isAtStart = true, isAtEnd = true))
     }
 }

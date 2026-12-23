@@ -18,6 +18,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.github.max786.sidebook.data.VideoSource
 import io.github.max786.sidebook.graph
 import io.github.max786.sidebook.ui.overlay.AccessDialog
 import io.github.max786.sidebook.ui.overlay.AccessSwitch
@@ -32,7 +33,10 @@ import kotlinx.serialization.json.Json
  * whatever was open before stays in sight.
  */
 class CaptureActivity : ComponentActivity() {
-    private val target by lazy { intent.getStringExtra(EXTRA_TARGET)?.let { Json.decodeFromString(CaptureTarget.serializer(), it) } }
+    private val target by lazy {
+        val asked = intent.getStringExtra(EXTRA_TARGET)?.let { Json.decodeFromString(CaptureTarget.serializer(), it) }
+        if (asked != null && intent.getBooleanExtra(EXTRA_GOES_ON, false)) graph.capture.goOnFrom(asked) else asked
+    }
     private val wasRefused by lazy { intent.getBooleanExtra(EXTRA_TAB, false) }
     private var asksForTab by mutableStateOf(false)
 
@@ -183,14 +187,25 @@ class CaptureActivity : ComponentActivity() {
     /** Makes room for the video, and opens it if it is known. On a divided screen it is there already. */
     private fun leave(target: CaptureTarget) {
         if (intent.getBooleanExtra(EXTRA_FROM_APP, false) && !isInMultiWindowMode) {
-            val lesson = (target as? CaptureTarget.Into)?.let { graph.notes.lesson(it.lessonId) }
-            val last = lesson?.pages?.lastOrNull { it.moment?.positionMs != null }?.moment
-            // Only with a link. Without one, the video is most likely the app that was open before.
-            if (lesson?.source?.url == null || !VideoLinks.open(this, lesson.source, last)) moveTaskToBack(true)
+            if (!openVideo(target)) moveTaskToBack(true)
             // The tab does not wait until Android has put the app away.
             graph.capture.appIs(AppPlace.Hidden)
         }
         finish()
+    }
+
+    /** Only with a link. Without one, the video is most likely the app that was open before. */
+    private fun openVideo(target: CaptureTarget): Boolean {
+        val into = target as? CaptureTarget.Into ?: return false
+        val lesson = graph.notes.lesson(into.lessonId) ?: return false
+        val last = lesson.pages.lastOrNull { it.moment?.positionMs != null || it.moment?.url != null }?.moment
+        if (lesson.source?.url == null && last?.url == null) return false
+        // When the lesson has notes and takes those on every video, nobody knows which one is next.
+        if (!graph.settings.value.lessonPerVideo && lesson.pages.any { !it.isUntouched }) return false
+        if (!VideoLinks.open(this, lesson.source, last)) return false
+        // What is captured now is about the video that was opened here.
+        if (last?.url != null) graph.capture.aimAt(into.copy(video = VideoSource(last.url, last.video)))
+        return true
     }
 
     companion object {
@@ -199,6 +214,7 @@ class CaptureActivity : ComponentActivity() {
         private const val EXTRA_TARGET = "target"
         private const val EXTRA_FROM_APP = "from app"
         private const val EXTRA_TAB = "asks for tab"
+        private const val EXTRA_GOES_ON = "goes on"
         private const val NOTIFICATIONS = "notifications"
 
         /** Without what may still lie there from the last time. */
@@ -213,6 +229,9 @@ class CaptureActivity : ComponentActivity() {
 
         /** The same from the tab or a notification, while another app is in front. */
         internal fun startFromOutside(context: Context, target: CaptureTarget): Intent = start(context, target).addFlags(ON_ITS_OWN)
+
+        /** For the notification that takes the place of the tab: goes on where the last capture went. */
+        internal fun goOn(context: Context, target: CaptureTarget): Intent = startFromOutside(context, target).putExtra(EXTRA_GOES_ON, true)
 
         /** When Android did not let the tab appear, although the screen was shared. */
         internal fun askForTab(context: Context, target: CaptureTarget): Intent = startFromOutside(context, target).putExtra(EXTRA_TAB, true)
