@@ -1,6 +1,6 @@
 # Sidebook
 
-Copyright 2026 MAX-786. The source code of Sidebook is available under the MIT License at github.com/MAX-786/sidebook.
+Copyright 2026 MAX-786. Sidebook is free for personal use and for every other noncommercial purpose, under the PolyForm Noncommercial License 1.0.0 (https://polyformproject.org/licenses/noncommercial/1.0.0). Commercial use is not allowed. The source code is at github.com/MAX-786/sidebook.
 
 # Software
 
@@ -13,6 +13,8 @@ Kotlin, kotlinx.coroutines and kotlinx.serialization. Copyright JetBrains s.r.o.
 Guava. Copyright The Guava Authors.
 
 JSpecify. Copyright The JSpecify Authors.
+
+The app from Google Play also contains the Play In-App Update library. Copyright Google LLC, under the Play Core Software Development Kit Terms of Service (https://developer.android.com/guide/playcore/license).
 
 Abseil and Ink Stroke Modeler, which are parts of Ink. Copyright The Abseil Authors and Google LLC.
 

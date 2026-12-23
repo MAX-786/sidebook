@@ -9,7 +9,7 @@
 
 Sidebook is an Android app for people who learn from videos. While a lesson plays, a faint tab waits at the edge of the screen. One tap turns the moment into a page, the video pauses, and you write on it with a pen, a finger or the keyboard. *Done* takes you back to the video, and the next tap adds the next page. The pages about a video are a lesson, lessons fill a notebook, and later you read it like a book.
 
-It began with learning the piano from YouTube on a tablet. It works for every subject, with almost every video app, and on phones too.
+It began with learning the piano from YouTube on a tablet. It works for every subject, with almost every video app, and on phones too. It is free for personal use.
 
 ### [Download Sidebook](https://github.com/MAX-786/sidebook/releases/latest/download/sidebook.apk)
 
@@ -131,7 +131,13 @@ From 2027, Android checks, one region after the other, whether the developer of 
 
 ## Privacy
 
-There is no account, no server and no tracking. Sidebook does not even have the permission to use the internet. Your notes are files in the app's own folder. They leave the device only when you send or save them, or when you set up a new device from the old one. Uninstalling Sidebook deletes them, so save a backup first.
+There is no account, no server and no tracking. The only thing Sidebook asks the internet for is whether there is a new version: once a day at most, it reads [a small file](latest.json) here on GitHub. You can turn that off in the settings. Your notes are files in the app's own folder. They leave the device only when you send or save them, or when you set up a new device from the old one. Uninstalling Sidebook deletes them, so save a backup first. An update never touches them.
+
+The whole [privacy policy](PRIVACY.md) is short, too.
+
+## Support Sidebook
+
+Sidebook is made by one person in their free time. A star, a word to a friend and [a report when something goes wrong](https://github.com/MAX-786/sidebook/issues/new) all help. [More ways to help](SUPPORT.md)
 
 ## Building it
 
@@ -143,7 +149,7 @@ You need JDK 17 and the Android SDK.
 ./gradlew :app:connectedDebugAndroidTest  # tests on a device: pen strokes, sound, PDF
 ```
 
-To sign a release, put a `keystore.properties` with `storeFile`, `storePassword`, `keyAlias` and `keyPassword` beside `settings.gradle.kts`, then run `./gradlew :app:assembleRelease` for the full version, or `:app:assembleBasic` for the one without notification access.
+To sign a release, put a `keystore.properties` with `storeFile`, `storePassword`, `keyAlias` and `keyPassword` beside `settings.gradle.kts`, then run `./gradlew :app:assembleRelease` for the full version, `:app:assembleBasic` for the one without notification access, or `:app:bundlePlay` for Google Play.
 
 The app is written in Kotlin with Jetpack Compose and has one module. The packages below `io.github.max786.sidebook`:
 
@@ -153,10 +159,18 @@ The app is written in Kotlin with Jetpack Compose and has one module. The packag
 | `capture` | The shared screen, the tab, pictures and clips, and what the video app is playing. |
 | `ink` | Pen strokes and the painting of pages. |
 | `export` | `.sidebook` files and PDF. |
+| `update` | Looks for a new version. |
 | `ui` | The screens. `ui/canvas` holds the path from the pen to the screen. |
 
 A `.sidebook` file is a zip archive with the same files. [NotebookFile.kt](app/src/main/java/io/github/max786/sidebook/export/NotebookFile.kt) describes it.
 
 ## Licence
 
-[MIT](LICENSE). The libraries and fonts inside have [licences of their own](app/src/main/res/raw/licences.txt).
+Copyright 2026 MAX-786. The source is open to read, use, change and share under the [PolyForm Noncommercial License 1.0.0](LICENSE.md):
+
+- **Free** for yourself, for learning and hobbies, and for schools, charities and other noncommercial organisations.
+- **Not allowed** is commercial use, for example selling Sidebook or a changed version of it, or using it in a business.
+
+Versions 1.0 and 1.1 were released under the MIT License, and stay under it.
+
+The libraries and fonts inside have [licences of their own](app/src/main/res/raw/licences.txt).
