@@ -118,7 +118,7 @@ function write(svg, event, pen, place) {
   function show(i) {
     load(order[i])
     turn(false)
-    later(3.4, () => { turn(true); if (i + 1 < order.length) later(5.6, () => show(i + 1)) })
+    later(3.4, () => { turn(true); if (i + 1 < order.length) later(9.5, () => show(i + 1)) })
   }
   const mine = () => { tour = false; next?.kill() }
 
