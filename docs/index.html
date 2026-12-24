@@ -3,23 +3,31 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Sidebook: write on any video lesson</title>
-<meta name="description" content="An Android app for people who learn from videos. One tap turns the moment into a page, and you write on it while the video waits.">
+<title>Sidebook: write while you watch</title>
+<meta name="description" content="An Android app for notes on videos: cooking, maths, drawing, code, music or anything else. One tap turns the moment into a page, and you write on it while the video waits.">
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#ebecec" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#121416" media="(prefers-color-scheme: dark)">
 <meta property="og:title" content="Sidebook">
-<meta property="og:description" content="Write on any video lesson. Free, without ads and without an account.">
+<meta property="og:description" content="Write while you watch. Notes on videos about anything, free, without ads and without an account.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://max-786.github.io/sidebook/">
-<meta property="og:image" content="https://max-786.github.io/sidebook/play/feature.png">
+<meta property="og:image" content="https://max-786.github.io/sidebook/site/share.png">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="canonical" href="https://max-786.github.io/sidebook/">
 <link rel="icon" href="logo/favicon.svg" type="image/svg+xml">
 <link rel="icon" href="logo/favicon.ico" sizes="32x32">
 <link rel="apple-touch-icon" href="logo/apple-touch-icon.png">
 <link rel="preload" href="site/schibsted.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="site/kalam.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="site/style.css">
+<script>document.documentElement.classList.add('js')</script>
+<script src="site/lib/gsap.min.js" defer></script>
+<script src="site/lib/ScrollTrigger.min.js" defer></script>
+<script src="site/lib/Draggable.min.js" defer></script>
+<script src="site/lib/InertiaPlugin.min.js" defer></script>
+<script src="site/lib/DrawSVGPlugin.min.js" defer></script>
+<script src="site/page.js" type="module"></script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to the content</a>
@@ -29,95 +37,120 @@
 </header>
 
 <main id="main">
-  <section class="wrap hero">
+  <section class="wrap hero" data-ink>
+    <h1><span class="hand">Write</span> <span class="rest">while you watch.</span></h1>
     <div class="say">
-      <h1>Write on any video lesson.</h1>
-      <p class="lead">One tap at the edge of the screen turns the moment into a page. The video waits while you write, and goes on when you are done.</p>
+      <p class="lead">Tap the edge of the screen, and the moment becomes a page. The video waits while you write on it.</p>
       <p class="acts"><a class="btn" href="https://github.com/MAX-786/sidebook/releases/latest/download/sidebook.apk">Download for Android</a></p>
-      <p class="small">8 MB, for Android 10 and newer. Free for personal use, without ads and without an account.</p>
+      <p class="small">Free for personal use. No ads, no account.</p>
     </div>
-
-    <div class="demo is-page" id="demo">
-      <div class="tablet"><div class="screen">
+    <div class="subjects js-only">
+      <p>Notes on videos about</p>
+      <div role="group" aria-label="Choose a video">
+        <button type="button" data-scene="cook" aria-pressed="false"><span>Cooking</span><svg viewBox="0 0 200 60" preserveAspectRatio="none" aria-hidden="true"><path pathLength="1" d="M28 12C70 2 160 2 186 20S150 58 88 56 2 44 10 24 80 4 132 10"/></svg></button>
+        <button type="button" data-scene="maths" aria-pressed="false"><span>Maths</span><svg viewBox="0 0 200 60" preserveAspectRatio="none" aria-hidden="true"><path pathLength="1" d="M28 12C70 2 160 2 186 20S150 58 88 56 2 44 10 24 80 4 132 10"/></svg></button>
+        <button type="button" data-scene="drawing" aria-pressed="false"><span>Drawing</span><svg viewBox="0 0 200 60" preserveAspectRatio="none" aria-hidden="true"><path pathLength="1" d="M28 12C70 2 160 2 186 20S150 58 88 56 2 44 10 24 80 4 132 10"/></svg></button>
+        <button type="button" data-scene="code" aria-pressed="false"><span>Code</span><svg viewBox="0 0 200 60" preserveAspectRatio="none" aria-hidden="true"><path pathLength="1" d="M28 12C70 2 160 2 186 20S150 58 88 56 2 44 10 24 80 4 132 10"/></svg></button>
+        <button type="button" data-scene="piano" aria-pressed="false"><span>Piano</span><svg viewBox="0 0 200 60" preserveAspectRatio="none" aria-hidden="true"><path pathLength="1" d="M28 12C70 2 160 2 186 20S150 58 88 56 2 44 10 24 80 4 132 10"/></svg></button>
+      </div>
+      <p class="hand any">or anything else you watch</p>
+    </div>
+    <div class="demo js-only" id="demo">
+      <div class="tablet"><div class="screen" id="screen">
         <div class="page">
-          <div class="bar"><span><b>C major scale</b><br>Piano</span><button type="button" class="done" id="done">Done</button></div>
-          <div class="ink" aria-hidden="true">
-            <i class="red" style="--n:0;--x:68%;--y:20.5%">1 2 3 1 2 3 4 5</i>
-            <i style="--n:1;--x:68%;--y:32.5%">thumb goes under</i>
-            <i style="--n:2;--x:68%;--y:38.5%">after E, not after F</i>
-            <i style="--n:3;--x:68%;--y:44.5%">wrist stays low</i>
-            <i style="--n:4;--x:3.6%;--y:80.5%">Down again: 5 4 3 2 1 3 2 1</i>
-            <i class="mark" style="--n:5;--x:3.6%;--y:86.5%">the 3rd finger goes over the thumb</i>
-          </div>
+          <div class="bar"><span><b id="heading"></b><br><span id="book"></span></span><button type="button" class="done" id="done">Done</button></div>
+          <div class="ink" id="notes" aria-hidden="true"></div>
         </div>
-        <div class="video"><svg viewBox="0 0 1600 1000" aria-hidden="true">
-          <defs><clipPath id="air"><rect width="1600" height="700"/></clipPath></defs>
-          <rect width="1600" height="1000" fill="#141b2d"/>
-          <g clip-path="url(#air)"><g class="fall"><g transform="translate(355 580)"><rect width="88" height="120" rx="12"/><text x="44" y="76">1</text></g><g transform="translate(469 430)"><rect width="88" height="120" rx="12"/><text x="44" y="76">2</text></g><g transform="translate(583 280)"><rect width="88" height="120" rx="12"/><text x="44" y="76">3</text></g><g transform="translate(698 130)"><rect width="88" height="120" rx="12"/><text x="44" y="76">1</text></g><g transform="translate(812 -20)"><rect width="88" height="120" rx="12"/><text x="44" y="76">2</text></g><g transform="translate(926 -170)"><rect width="88" height="120" rx="12"/><text x="44" y="76">3</text></g><g transform="translate(1041 -320)"><rect width="88" height="120" rx="12"/><text x="44" y="76">4</text></g><g transform="translate(1155 -470)"><rect width="88" height="120" rx="12"/><text x="44" y="76">5</text></g><g transform="translate(355 -620)"><rect width="88" height="120" rx="12"/><text x="44" y="76">1</text></g><g transform="translate(469 -770)"><rect width="88" height="120" rx="12"/><text x="44" y="76">2</text></g><g transform="translate(583 -920)"><rect width="88" height="120" rx="12"/><text x="44" y="76">3</text></g><g transform="translate(698 -1070)"><rect width="88" height="120" rx="12"/><text x="44" y="76">1</text></g><g transform="translate(812 -1220)"><rect width="88" height="120" rx="12"/><text x="44" y="76">2</text></g><g transform="translate(926 -1370)"><rect width="88" height="120" rx="12"/><text x="44" y="76">3</text></g><g transform="translate(1041 -1520)"><rect width="88" height="120" rx="12"/><text x="44" y="76">4</text></g><g transform="translate(1155 -1670)"><rect width="88" height="120" rx="12"/><text x="44" y="76">5</text></g></g></g>
-          <rect width="1600" height="196" fill="#1b2439"/><text class="t1" x="64" y="94">C major, one octave</text><text class="t2" x="64" y="146">right hand, finger numbers on the notes</text>
-          <g fill="#f4f4f2"><rect x="0" y="704" width="111" height="296" rx="8"/><rect x="114" y="704" width="111" height="296" rx="8"/><rect x="229" y="704" width="111" height="296" rx="8"/><rect x="343" y="704" width="111" height="296" rx="8"/><rect x="457" y="704" width="111" height="296" rx="8"/><rect x="571" y="704" width="111" height="296" rx="8"/><rect x="686" y="704" width="111" height="296" rx="8"/><rect x="800" y="704" width="111" height="296" rx="8"/><rect x="914" y="704" width="111" height="296" rx="8"/><rect x="1029" y="704" width="111" height="296" rx="8"/><rect x="1143" y="704" width="111" height="296" rx="8"/><rect x="1257" y="704" width="111" height="296" rx="8"/><rect x="1371" y="704" width="111" height="296" rx="8"/><rect x="1486" y="704" width="111" height="296" rx="8"/></g><rect class="lit" style="--i:0" x="343" y="704" width="111" height="296" rx="8"/><rect class="lit" style="--i:1" x="457" y="704" width="111" height="296" rx="8"/><rect class="lit" style="--i:2" x="571" y="704" width="111" height="296" rx="8"/><rect class="lit" style="--i:3" x="686" y="704" width="111" height="296" rx="8"/><rect class="lit" style="--i:4" x="800" y="704" width="111" height="296" rx="8"/><rect class="lit" style="--i:5" x="914" y="704" width="111" height="296" rx="8"/><rect class="lit" style="--i:6" x="1029" y="704" width="111" height="296" rx="8"/><rect class="lit" style="--i:7" x="1143" y="704" width="111" height="296" rx="8"/><g fill="#17191c"><rect x="80" y="704" width="64" height="182" rx="6"/><rect x="195" y="704" width="64" height="182" rx="6"/><rect x="423" y="704" width="64" height="182" rx="6"/><rect x="537" y="704" width="64" height="182" rx="6"/><rect x="766" y="704" width="64" height="182" rx="6"/><rect x="880" y="704" width="64" height="182" rx="6"/><rect x="995" y="704" width="64" height="182" rx="6"/><rect x="1223" y="704" width="64" height="182" rx="6"/><rect x="1337" y="704" width="64" height="182" rx="6"/><rect x="1566" y="704" width="64" height="182" rx="6"/></g>
-          <rect y="698" width="1600" height="7" fill="#e07a10"/>
-        </svg></div>
+        <div class="video" id="video">
+          <svg id="picture" aria-hidden="true"></svg>
+          <svg id="marks" viewBox="0 0 1600 1000" aria-hidden="true"><g fill="none" stroke-width="13" stroke-linecap="round" stroke-linejoin="round"></g></svg>
+          <div class="player"><button type="button" id="play" aria-label="Pause the video"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="pause" d="M7 5v14M17 5v14"/><path class="go" d="M7 4l13 8-13 8z"/></svg></button><span class="track"><i id="progress"></i></span><span id="length"></span></div>
+        </div>
+        <svg class="own" id="own" aria-hidden="true"></svg>
         <button type="button" class="edge" id="edge" aria-label="Capture this moment"><span></span></button>
+        <div class="blink" id="blink"></div>
       </div></div>
-      <p class="hint" id="hint" aria-live="polite">Your page. The video waits beside it.</p>
+      <p class="hint hand" id="hint" role="status"></p>
     </div>
   </section>
 
-  <section class="cover navy">
+  <section class="desk js-only" id="desk" data-ink aria-label="Pages become notebooks">
+    <div class="tell">
+      <div class="t1"><h2>Every tap leaves a page.</h2><p>The picture, and what you thought about it. <span class="mouse">Push the pages around if you like.</span></p></div>
+      <div class="t2"><h2>The pages fill your notebooks.</h2><p>The pages of one video are a lesson, and lessons fill a notebook. One for each thing you learn.</p></div>
+    </div>
+    <div class="shelf backs" aria-hidden="true"></div>
+    <div class="pages"></div>
+    <div class="shelf fronts"></div>
+  </section>
+
+  <section class="cover navy" id="clip" data-ink>
     <div class="wrap split">
       <div>
-        <h2>When a picture is not enough, take a clip.</h2>
-        <p>A note on a clip appears at its second. Play it at half or a quarter of the speed, and repeat the part that will not go in.</p>
+        <h2>Some things only make sense in motion.</h2>
+        <p>Then take a clip instead of a picture. A note appears at its second. Play it at a quarter of the speed, and repeat it until you have it.</p>
       </div>
-      <img class="shot" src="site/clip.webp" width="1280" height="800" loading="lazy" alt="A clip of a piano video. Written over it: left hand holds C and E. Below it is a timeline with the notes.">
+      <div class="clip js-only">
+        <svg id="juggler" viewBox="0 0 1600 900" role="img" aria-label="Somebody juggles three balls. Notes appear over the clip."></svg>
+        <div class="deck">
+          <button type="button" id="clipplay" aria-label="Play the clip"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="pause" d="M7 5v14M17 5v14"/><path class="go" d="M7 4l13 8-13 8z"/></svg></button>
+          <output id="cliptime">0:00.0</output>
+          <div class="speeds" role="group" aria-label="Speed"><button type="button" data-speed="1" aria-pressed="true">1×</button><button type="button" data-speed="0.5" aria-pressed="false">½×</button><button type="button" data-speed="0.25" aria-pressed="false">¼×</button></div>
+          <div class="line"><canvas id="film" aria-hidden="true"></canvas><input type="range" id="scrub" min="0" max="1000" value="0" aria-label="Place in the clip"><button type="button" class="bit" data-at="1.5" style="left:18.5%;width:29.6%">next throw</button><button type="button" class="bit" data-at="5" style="left:61.7%;width:30.8%">hands low</button></div>
+        </div>
+      </div>
     </div>
   </section>
 
-  <section class="cover brick">
+  <section class="wrap recall" data-ink>
+    <div class="card js-only" id="recall"><svg id="volcano" aria-hidden="true"></svg><svg id="labels" viewBox="0 0 1600 1000" role="img" aria-label="Handwritten names for the parts of a volcano"></svg></div>
+    <div>
+      <h2>What was that called again?</h2>
+      <p>Hide your notes and say them out loud. One tap takes the handwriting away, another brings it back. Mark the pages that are still hard, and practise only those.</p>
+      <p class="js-only"><button type="button" class="btn quiet" id="hide" aria-pressed="false">Hide my notes</button></p>
+    </div>
+  </section>
+
+  <section class="paper lines" id="paper" data-ink>
+    <div class="wrap">
+      <h2>Any paper, any pen.</h2>
+      <p>Your hand can rest on the screen while the pen writes. A finger or the keyboard will do, too.</p>
+      <div class="kinds js-only" role="group" aria-label="Paper">
+        <button type="button" data-paper="lines" aria-pressed="true">Lines</button><button type="button" data-paper="grid" aria-pressed="false">Grid</button><button type="button" data-paper="dots" aria-pressed="false">Dots</button><button type="button" data-paper="music" aria-pressed="false">Music</button><button type="button" data-paper="plain" aria-pressed="false">Plain</button>
+      </div>
+      <p class="js-only"><button type="button" class="btn" id="take">Try a pen on this page</button></p>
+    </div>
+    <p class="go-on hand js-only" aria-hidden="true">go on, write something</p>
+  </section>
+
+  <section class="cover brick" data-ink>
     <div class="wrap split flip">
       <div>
-        <h2>Later, read it like a book.</h2>
-        <p>The pages about a video are a lesson, and lessons fill a notebook. Drag them into sections, search the titles and what you typed, or send a whole notebook as one file or a PDF.</p>
+        <h2>The app itself looks like this.</h2>
+        <p>These are the notebooks of somebody who learns the piano, some theory, drawing and calculus. Yours will be about something else.</p>
+        <p>Drag lessons into sections, search what you typed, or send a whole notebook as one file or a PDF. Deleted lessons can be put back for 30 days.</p>
       </div>
-      <img class="shot" src="site/library.webp" width="1280" height="800" loading="lazy" alt="A notebook called Piano, with lessons in the sections First steps and Chords.">
+      <img class="shot" src="site/library.webp" width="1280" height="800" loading="lazy" alt="The app on a tablet: a list of notebooks on the left, and the lessons of the open notebook on the right.">
     </div>
   </section>
 
-  <section class="wrap recall">
-    <div class="phone" id="recall">
-      <img src="site/hidden.webp" width="648" height="1152" loading="lazy" alt="">
-      <img class="over" src="site/notes.webp" width="648" height="1152" loading="lazy" alt="A page with chords and fingerings written on music paper.">
-    </div>
-    <div>
-      <h2>Hide your notes, and see what stayed.</h2>
-      <p>Mark the pages you want to practise and go through only those. One tap takes your handwriting away, another brings it back.</p>
-      <p><button type="button" class="btn quiet" id="hide" aria-pressed="false">Hide the notes</button></p>
-      <ul class="rest">
-        <li>Your hand can rest on the screen while the pen writes. A finger or the keyboard will do, too.</li>
-        <li>Lines, grid, dots, music staves or plain paper.</li>
-        <li>On a tablet, the video on one side and your page on the other.</li>
-        <li>Deleted lessons can be put back for 30 days.</li>
-      </ul>
-    </div>
-  </section>
-
-  <section class="cover green" id="privacy">
+  <section class="cover green" id="privacy" data-ink>
     <div class="wrap private">
       <h2>Your notes stay on your device.</h2>
       <div>
         <p>There is no account, no server and no tracking. The app goes online for one thing: once a day it looks whether there is a new version, and you can switch that off.</p>
         <p>Android asks you before Sidebook may see the screen, each time you start capturing, and shows a notification for as long as it does.</p>
+        <p class="js-only">What you wrote on this page went nowhere, either. It is gone when you close it.</p>
         <p><a href="https://github.com/MAX-786/sidebook/blob/main/PRIVACY.md">Read the privacy policy</a></p>
       </div>
     </div>
   </section>
 
-  <section class="wrap get">
+  <section class="wrap get" data-ink>
     <div id="install">
       <h2>Install it</h2>
       <ol>
-        <li><a href="https://github.com/MAX-786/sidebook/releases/latest/download/sidebook.apk">Download the app</a> on your tablet or phone, and open the file.</li>
+        <li><a href="https://github.com/MAX-786/sidebook/releases/latest/download/sidebook.apk">Download the app</a> on your tablet or phone (Android 10 or newer, 8 MB), and open the file.</li>
         <li>Android asks once whether your browser may install apps. Allow it.</li>
         <li>Play Protect does not know Sidebook yet. Tap <b>Scan app</b>, then <b>Install</b>.</li>
         <li>Each time you start capturing, choose <b>Share entire screen</b>.</li>
@@ -138,9 +171,16 @@
 </main>
 
 <footer class="wrap foot">
-  <p>Made by MAX-786, one person who was learning the piano from videos.</p>
+  <p>Made by MAX-786, one person who was learning the piano from videos and wanted to write on them.</p>
   <p>The source is open for noncommercial use, on GitHub as MAX-786/sidebook.</p>
 </footer>
-<script src="site/page.js" defer></script>
+
+<div class="pens js-only" id="pens">
+  <div class="tray" id="tray" role="group" aria-label="Pens">
+    <button type="button" data-pen="blue" aria-pressed="true" aria-label="Blue pen"><i style="background:var(--blue)"></i></button><button type="button" data-pen="red" aria-pressed="false" aria-label="Red pen"><i style="background:#de3426"></i></button><button type="button" data-pen="marker" aria-pressed="false" aria-label="Yellow marker"><i style="background:#ffd23f"></i></button>
+    <button type="button" id="undo">Undo</button><button type="button" id="clear">Clear</button>
+  </div>
+  <button type="button" class="take" id="pen" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1.2-4.6L16.4 4.2a2 2 0 0 1 2.8 0l.6.6a2 2 0 0 1 0 2.8L8.6 18.8z"/><path d="M14.4 6.2l3.4 3.4"/></svg><span>Write on this page</span></button>
+</div>
 </body>
 </html>
