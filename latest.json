@@ -1,8 +1,8 @@
 {
-  "versionCode": 3,
-  "versionName": "1.2.0",
+  "versionCode": 4,
+  "versionName": "1.2.1",
   "news": [
-    "Sidebook now tells you when there is a new version."
+    "A nicer place to support Sidebook, at the end of the settings."
   ],
   "playVersionCode": 0
 }
