@@ -100,7 +100,7 @@ internal fun NotebookDialog(
             SbButton(confirm, save, enabled = text.isNotBlank())
         },
     ) {
-        SbTextField(text, { text = it }, label = "What is it about?", placeholder = "Piano", focusAtStart = true, onDone = save)
+        SbTextField(text, { text = it }, label = "What is it about?", placeholder = "For example cooking or maths", focusAtStart = true, onDone = save)
         Text("Cover", style = Type.meta, color = Theme.colors.inkSoft, modifier = Modifier.padding(top = 18.dp, bottom = 8.dp))
         CoverPicker(picked, { picked = it })
     }

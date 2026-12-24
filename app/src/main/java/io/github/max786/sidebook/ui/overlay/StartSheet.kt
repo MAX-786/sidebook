@@ -253,7 +253,7 @@ private fun NewLesson(
         }
     }
     if (notebook == null) {
-        SbTextField(notebookName, { notebookName = it }, Modifier.padding(top = if (library.notebooks.isEmpty()) 0.dp else 10.dp), placeholder = "Piano", focusAtStart = true)
+        SbTextField(notebookName, { notebookName = it }, Modifier.padding(top = if (library.notebooks.isEmpty()) 0.dp else 10.dp), placeholder = "For example cooking or maths", focusAtStart = true)
     } else if (notebook.sections.isNotEmpty()) {
         SectionPicker(notebook.sections, sectionId, { sectionId = it }, Modifier.padding(top = 18.dp))
     }

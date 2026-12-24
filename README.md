@@ -5,7 +5,7 @@
 
 # Sidebook
 
-**Write on any video lesson.**
+**Write on any video.**
 
 Sidebook is an Android app for people who learn from videos. While a lesson plays, a faint tab waits at the edge of the screen. One tap turns the moment into a page, the video pauses, and you write on it with a pen, a finger or the keyboard. *Done* takes you back to the video, and the next tap adds the next page. The pages about a video are a lesson, lessons fill a notebook, and later you read it like a book.
 
@@ -17,7 +17,7 @@ It began with learning the piano from YouTube on a tablet. It works for every su
 
 [The full version](#the-full-version) also knows the name and the time of the video. It takes one more step to install.
 
-![A captured moment of a piano lesson with handwritten notes around it](docs/pictures/write.png)
+![A captured moment of a cooking video with handwritten notes around it](docs/pictures/write.png)
 
 | | |
 |---|---|

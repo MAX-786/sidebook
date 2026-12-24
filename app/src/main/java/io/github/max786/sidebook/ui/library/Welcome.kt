@@ -77,7 +77,7 @@ internal fun Welcome(
                     color = colors.inkSoft,
                 )
             }
-            SbTextField(name, { name = it }, label = "What are you learning?", placeholder = "Piano", onDone = start)
+            SbTextField(name, { name = it }, label = "What are you learning?", placeholder = "For example cooking or maths", onDone = start)
             CoverPicker(cover, { cover = it })
             FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 SbButton("Make my first notebook", start, enabled = name.isNotBlank())
