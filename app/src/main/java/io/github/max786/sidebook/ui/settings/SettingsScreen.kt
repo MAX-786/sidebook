@@ -74,6 +74,7 @@ import io.github.max786.sidebook.data.placeOf
 import io.github.max786.sidebook.graph
 import io.github.max786.sidebook.ink.PageGeometry
 import io.github.max786.sidebook.ui.Links
+import io.github.max786.sidebook.ui.SupportCard
 import io.github.max786.sidebook.ui.kit.ButtonKind
 import io.github.max786.sidebook.ui.kit.Icons
 import io.github.max786.sidebook.ui.kit.LocalNotices
@@ -211,6 +212,7 @@ fun SettingsScreen(onBack: () -> Unit, onLicences: () -> Unit, onDeleted: () -> 
                     detail = "Looks once a day, in a small file on GitHub. Nothing about you or your notes is sent.",
                 )
             }
+            SupportCard()
             About(onLicences)
         }
     }
@@ -223,7 +225,6 @@ private fun About(onLicences: () -> Unit) {
     val soft = Theme.colors.inkSoft
     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            SbButton("Support Sidebook", { context.openLink(Links.SUPPORT, notices) }, kind = ButtonKind.Quiet, icon = Icons.Heart)
             SbButton("Privacy", { context.openLink(Links.PRIVACY, notices) }, kind = ButtonKind.Quiet)
             SbButton("Licences", onLicences, kind = ButtonKind.Quiet)
         }
@@ -232,7 +233,7 @@ private fun About(onLicences: () -> Unit) {
             withStyle(SpanStyle(color = Theme.colors.ink, textDecoration = TextDecoration.Underline)) { append("MAX-786") }
         }
         Box(
-            Modifier.pressable(RoundedCornerShape(12.dp), label = "Open on GitHub") { context.openLink(Links.AUTHOR, notices) }
+            Modifier.pressable(RoundedCornerShape(12.dp), label = "Open on GitHub") { context.openLink(Links.MAKER, notices) }
                 .heightIn(min = 48.dp).padding(horizontal = 14.dp),
             contentAlignment = Alignment.Center,
         ) { Text(credit, style = Type.body, color = soft) }

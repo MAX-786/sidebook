@@ -66,6 +66,11 @@ data class Settings(
     /** The version that the user was told about last, and when that was. */
     val versionDeclined: Int = 0,
     val versionDeclinedAt: Long = 0,
+
+    // Support
+    val asksForSupport: Boolean = true,
+    /** The time from which on the user may be asked for support. 0 until the app was opened once. */
+    val supportAskAfter: Long = 0,
 ) {
     val drawWithFinger: Boolean get() = fingerDraws ?: !penSeen
 

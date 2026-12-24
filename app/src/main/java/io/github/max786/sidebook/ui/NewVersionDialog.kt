@@ -23,14 +23,17 @@ import io.github.max786.sidebook.update.Origin
 
 /** The places on the web that the app leads to. */
 object Links {
-    const val AUTHOR = "https://github.com/MAX-786"
+    private const val AUTHOR = "https://github.com/MAX-786"
     private const val REPOSITORY = "$AUTHOR/sidebook"
 
-    /**
-     * The same page for every build. Google Play lets no app lead to other ways to pay, so there must be no link to give
-     * money on it. The place for that is the README, and the button that GitHub shows in the repository.
-     */
-    const val SUPPORT = "$REPOSITORY/blob/main/SUPPORT.md"
+    /** Ways to help that cost nothing. The app from Google Play opens it, so there must be no link to give money on it. */
+    private const val HELP = "$REPOSITORY/blob/main/SUPPORT.md"
+
+    /** Google Play lets no app lead to a payment that is not its own. */
+    val SUPPORT = if (Origin.IS_PLAY) HELP else "https://github.com/sponsors/MAX-786"
+
+    /** Who made this. The profile has a button to sponsor, so the app from Google Play opens the other page. */
+    val MAKER = if (Origin.IS_PLAY) HELP else AUTHOR
 
     const val PRIVACY = "$REPOSITORY/blob/main/PRIVACY.md"
 

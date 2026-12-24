@@ -15,9 +15,11 @@ import io.github.max786.sidebook.ui.Arrivals
 import io.github.max786.sidebook.ui.kit.Notices
 import io.github.max786.sidebook.update.NewVersions
 import io.github.max786.sidebook.update.Origin
+import io.github.max786.sidebook.update.SupportAsk
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import java.io.File
 
@@ -53,6 +55,7 @@ class AppGraph(val app: Application) {
     val capture = CaptureControl(settings) { !notes.library.value.loaded || notes.lesson(it) != null }
     val arrivals = Arrivals()
     val newVersions = NewVersions(settings, scope, BuildConfig.VERSION_CODE, Origin.IS_PLAY) { Origin.newest() }
+    val supportAsk = SupportAsk(settings, scope) { SupportAsk.capturesIn(notes.library.first { it.loaded }) }
     val outbox = Outbox(app, notes, notebookFile, PdfFile(notes, images, app.cacheDir) { PagePainter(app) })
 
     /** Here, so that work that goes on without a window can still tell how it ended. */

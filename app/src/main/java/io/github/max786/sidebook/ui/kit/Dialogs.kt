@@ -44,6 +44,8 @@ fun SbDialog(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
     maxWidth: Dp = 460.dp,
+    /** A picture over the title. */
+    above: @Composable () -> Unit = {},
     actions: @Composable () -> Unit = {},
     content: @Composable ColumnScope.() -> Unit,
 ) {
@@ -78,6 +80,7 @@ fun SbDialog(
                 .then(if (isLow) Modifier.clip(shape).verticalScroll(rememberScrollState()) else Modifier)
                 .padding(if (isLow) 20.dp else 26.dp),
         ) {
+            above()
             Text(title, style = Type.title, modifier = Modifier.semantics { heading() })
             Column(
                 Modifier

@@ -222,6 +222,7 @@ private fun Screens(host: AppHost) {
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         tidyUp()
         graph.newVersions.look()
+        graph.supportAsk.look()
     }
     val openLesson: (String, String?) -> Unit = { lessonId, pageId -> stack[stack.lastIndex] = LessonDestination(lessonId, pageId) }
     val openClip: (PageRef, Clip, Boolean) -> Unit = { ref, clip, notesHidden ->
@@ -357,5 +358,14 @@ private fun Screens(host: AppHost) {
     // Never in the way of a lesson: only in the library, and not while something else is going on.
     val newVersion by graph.newVersions.offer.collectAsStateWithLifecycle()
     val isIdle = stack.lastOrNull() == LibraryDestination && document == null && sharing == null && captureTarget == null
-    newVersion?.takeIf { isIdle }?.let { NewVersionDialog(it, onDone = graph.newVersions::answered) }
+    val asksForSupport by graph.supportAsk.isDue.collectAsStateWithLifecycle()
+    val version = newVersion
+    if (isIdle && version != null) {
+        NewVersionDialog(version) {
+            graph.newVersions.answered()
+            graph.supportAsk.putOff()
+        }
+    } else if (isIdle && asksForSupport) {
+        SupportDialog(graph.supportAsk)
+    }
 }

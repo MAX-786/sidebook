@@ -23,8 +23,8 @@ android {
         applicationId = "io.github.max786.sidebook"
         minSdk = 29
         targetSdk = 36
-        versionCode = 3
-        versionName = "1.2.0"
+        versionCode = 4
+        versionName = "1.2.1"
         buildConfigField("boolean", "IS_PLAY", "false")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Pen strokes are computed by native code. No Android device with a 32 bit x86 processor is left.
